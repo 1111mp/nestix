@@ -6,12 +6,15 @@ import (
 	"time"
 
 	"github.com/1111mp/gin-app/prototype/a02/internal/catalog"
+	"github.com/1111mp/gin-app/prototype/a02/internal/orders"
 	"github.com/1111mp/gin-app/prototype/a02/internal/users"
 	"github.com/1111mp/gin-app/prototype/a02/server"
 )
 
 func main() {
-	app, err := server.Build(nil, users.NewModule(), catalog.NewModule())
+	u := users.NewModule()
+	svc := orders.NewService(u.Lookup(), orders.NewMemoryRepository())
+	app, err := server.Build(nil, u, catalog.NewModule(), orders.NewModule(svc))
 	if err != nil {
 		log.Fatal(err)
 	}

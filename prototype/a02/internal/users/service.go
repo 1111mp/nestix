@@ -21,3 +21,19 @@ func (*service) Get(ctx context.Context, id string) (User, error) {
 	}
 	return User{ID: id}, nil
 }
+
+func (s *service) Exists(ctx context.Context, id string) (bool, error) {
+	_, err := s.Get(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *service) List(ctx context.Context, limit int) ([]User, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	all := []User{{ID: "u1"}}
+	return all[:min(len(all), limit)], nil
+}

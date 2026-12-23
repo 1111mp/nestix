@@ -1,0 +1,19 @@
+
+type createInput struct {
+ Name string `json:"name" binding:"required"`
+}
+
+// @POST / 201
+func (Controller) Create(ctx context.Context, in createInput) (string, error) {
+ return in.Name, nil
+}
+// second endpoint
+type updateInput struct {
+ ID string `uri:"id" binding:"required"`
+ Name string `json:"name" binding:"required"`
+}
+
+// @POST /:id
+func (Controller) Update(ctx context.Context, in updateInput) (string, error) {
+ return in.ID + ":" + in.Name, nil
+}
