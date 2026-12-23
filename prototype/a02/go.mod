@@ -42,6 +42,7 @@ require (
 )
 
 require (
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gin-gonic/gin v1.12.0
 	go.uber.org/fx v1.24.0
 	golang.org/x/mod v0.41.0 // indirect

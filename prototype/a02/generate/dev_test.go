@@ -16,6 +16,11 @@ import (
 )
 
 func TestDevHTTP(t *testing.T) {
+	t.Run("events", func(t *testing.T) { testDevHTTP(t, false) })
+	t.Run("poll", func(t *testing.T) { testDevHTTP(t, true) })
+}
+
+func testDevHTTP(t *testing.T, poll bool) {
 	d := sample(t)
 	const handler = "internal/orders/handler.go"
 	original := d.read(t, handler)
@@ -31,6 +36,9 @@ func TestDevHTTP(t *testing.T) {
 	addr := ln.Addr().String()
 	tmp := t.TempDir()
 	cmd := exec.Command(cli, "dev")
+	if poll {
+		cmd.Args = append(cmd.Args, "--watch=poll")
+	}
 	cmd.Dir = string(d)
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GIN_MODE=release", "GINAPP_DEV_ADDR="+addr, "TMPDIR="+tmp)
 	r, w, err := os.Pipe()
@@ -125,6 +133,11 @@ func TestDevHTTP(t *testing.T) {
 		d.write(t, handler, src)
 		return time.Now()
 	}
+	mode := "watch=fsnotify"
+	if poll {
+		mode = "watch=poll (1s)"
+	}
+	require(t, until("dev: watch="), mode)
 	require(t, until("not listening"), "generate:", handler+":", "@POTS")
 	save(original)
 	until("dev: not listening")
@@ -139,7 +152,12 @@ func (h Controller) More(ctx context.Context, in input) (Order, error) {
  return h.Create(ctx,in)
 }
 `
-	start := save(second)
+	// Replace the inode as an editor doing an atomic save would.
+	d.write(t, ".save", second)
+	if err := os.Rename(filepath.Join(string(d), ".save"), filepath.Join(string(d), handler)); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
 	serving("v4")
 	post("/more", 201, `"id":"1"`)
 	t.Log("add POST", time.Since(start))
@@ -167,8 +185,12 @@ func (h Controller) More(ctx context.Context, in input) (Order, error) {
 		t.Fatal(err)
 	}
 	moved := strings.Replace(second, "/more", "/moved", 1)
-	save(original)
-	save(bad)
+	if !poll {
+		for i := 0; i < 9; i++ {
+			save(fmt.Sprintf("%s\n// edit %d\n", original, i))
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	start = save(moved)
 	serving("v7")
 	post("/moved", 201, `"id":"1"`)
@@ -194,7 +216,12 @@ func (Controller) Clash(context.Context,empty)(string,error){return "",nil}
 	post("/more", 404, "")
 	t.Log("delete all during rebuild", time.Since(start))
 	require(t, d.read(t, "internal/orders/routes_gen.go"), "return []ginappRoute.Route{}")
+	save(d.read(t, handler))
+	d.write(t, "internal/orders/routes_gen.go", d.read(t, "internal/orders/routes_gen.go")+"\n")
 	quiet := time.After(650 * time.Millisecond)
+	if poll {
+		quiet = time.After(1200 * time.Millisecond)
+	}
 	for {
 		select {
 		case line, ok := <-lines:
