@@ -1,0 +1,103 @@
+package gin_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/1111mp/gin-app/internal/adapter/gin"
+	"github.com/1111mp/gin-app/route"
+)
+
+type input struct {
+	ID string `uri:"id" binding:"required"`
+}
+
+func get(ctx context.Context, in input) (any, error) {
+	switch in.ID {
+	case "missing":
+		return nil, fmt.Errorf("private detail: %w", &route.Error{Status: 404, Code: "USER_NOT_FOUND"})
+	case "error":
+		return nil, errors.New("private detail")
+	case "invalid":
+		return nil, &route.Error{Status: 200, Code: "private detail"}
+	case "panic":
+		panic("private detail")
+	case "badjson":
+		return make(chan int), nil
+	}
+	return map[string]string{"id": in.ID}, ctx.Err()
+}
+
+func TestGET(t *testing.T) {
+	h, err := gin.Build("/api/", []route.Route{
+		route.Of("/users/:id", get),
+		route.Of("/no-id", get),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for _, tc := range []struct {
+		path   string
+		status int
+		body   string
+	}{
+		{"/api/users/u1", 200, `{"id":"u1"}`},
+		{"/api/users/missing", 404, `{"code":"USER_NOT_FOUND"}`},
+		{"/users/u1", 404, "404 page not found"},
+		{"/api/no-id", 400, `{"code":"INVALID_ARGUMENT"}`},
+		{"/api/users/error", 500, `{"code":"INTERNAL"}`},
+		{"/api/users/invalid", 500, `{"code":"INTERNAL"}`},
+		{"/api/users/panic", 500, `{"code":"INTERNAL"}`},
+		{"/api/users/badjson", 500, `{"code":"INTERNAL"}`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			resp, err := srv.Client().Get(srv.URL + tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != tc.status || string(body) != tc.body {
+				t.Fatalf("HTTP %d %s %v", resp.StatusCode, body, err)
+			}
+			t.Logf("HTTP %d %s", resp.StatusCode, body)
+		})
+	}
+}
+
+func TestInvalidRegistration(t *testing.T) {
+	r := route.Of("/users/:id", get)
+	for _, tc := range []struct {
+		prefix string
+		routes []route.Route
+	}{
+		{"api", nil},
+		{"", []route.Route{{Path: "/users"}}},
+		{"/api", []route.Route{r, r}},
+	} {
+		if h, err := gin.Build(tc.prefix, tc.routes); err == nil || h != nil {
+			t.Fatalf("expected registration error, got %v, %v", h, err)
+		}
+	}
+}
+
+func TestRequestCancellation(t *testing.T) {
+	h, err := gin.Build("", []route.Route{route.Of("/users/:id", get)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/users/u1", nil))
+	if w.Code != 500 {
+		t.Fatalf("request context not forwarded: %d", w.Code)
+	}
+}

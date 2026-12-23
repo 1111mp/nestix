@@ -1,0 +1,110 @@
+// Package runtime owns the Fx lifecycle and the HTTP listener.
+package runtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	"go.uber.org/fx"
+)
+
+// Server runs one Fx graph. HTTP starts last and drains before services stop.
+type Server struct {
+	app       *fx.App
+	used      atomic.Bool
+	hooks     lifecycle
+	served    chan error
+	listening chan net.Addr
+}
+
+// Fx uses the same context for startup and automatic rollback. Give hooks
+// the earlier startup deadline and leave Fx a stop budget for cleanup.
+type lifecycle struct {
+	fx.Lifecycle
+	deadline time.Time
+}
+
+func (l *lifecycle) Append(h fx.Hook) {
+	if start := h.OnStart; start != nil {
+		h.OnStart = func(ctx context.Context) error {
+			ctx, cancel := context.WithDeadline(ctx, l.deadline)
+			defer cancel()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return start(ctx)
+		}
+	}
+	l.Lifecycle.Append(h)
+}
+
+// New builds the graph without starting its resources.
+func New(addr string, handler http.Handler, options ...fx.Option) *Server {
+	s := &Server{served: make(chan error, 1), listening: make(chan net.Addr, 1)}
+	hooks := fx.Decorate(func(lc fx.Lifecycle) fx.Lifecycle {
+		s.hooks.Lifecycle = lc
+		return &s.hooks
+	})
+	s.app = fx.New(fx.NopLogger, hooks, fx.Options(options...), fx.Invoke(func(lc fx.Lifecycle) {
+		httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+		lc.Append(fx.Hook{
+			OnStart: func(ctx context.Context) error {
+				var cfg net.ListenConfig
+				ln, err := cfg.Listen(ctx, "tcp", addr)
+				if err != nil {
+					return fmt.Errorf("ginapp: listen %s: %w", addr, err)
+				}
+				go func() {
+					defer close(s.served)
+					s.served <- httpServer.Serve(ln)
+				}()
+				s.listening <- ln.Addr()
+				return nil
+			},
+			OnStop: func(ctx context.Context) error {
+				err := httpServer.Shutdown(ctx)
+				if err != nil {
+					err = errors.Join(err, httpServer.Close())
+				}
+				// Even if Shutdown preceded Serve, wait for the listener to close.
+				<-s.served
+				return err
+			},
+		})
+	}))
+	return s
+}
+
+// Run handles cancellation after Start. Fx reuses the start context for
+// rollback, so a shutdown signal must not invalidate that context.
+func (s *Server) Run(ctx context.Context) error {
+	if !s.used.CompareAndSwap(false, true) {
+		return errors.New("ginapp: server already run")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	base := context.WithoutCancel(ctx)
+	s.hooks.deadline = time.Now().Add(s.app.StartTimeout())
+	start, cancel := context.WithDeadline(base, s.hooks.deadline.Add(s.app.StopTimeout()))
+	err := s.app.Start(start)
+	cancel()
+	if err != nil {
+		return err // Fx has already rolled back successful hooks.
+	}
+	select {
+	case <-ctx.Done():
+	case err = <-s.served:
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+	}
+	stop, cancel := context.WithTimeout(base, s.app.StopTimeout())
+	defer cancel()
+	return errors.Join(err, s.app.Stop(stop))
+}

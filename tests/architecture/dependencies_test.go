@@ -49,7 +49,7 @@ func forbidden(from, to string) bool {
 }
 
 func TestBoundaries(t *testing.T) {
-	// Exercise the future edges even while the root package is absent.
+	// Exercise the rules independently of the current imports.
 	for _, tc := range []struct {
 		from, to string
 		block    bool
@@ -82,7 +82,7 @@ func TestProductionDependencies(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
-	foundApp := false
+	foundApp, foundRoot := false, false
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
@@ -92,8 +92,11 @@ func TestProductionDependencies(t *testing.T) {
 		if from == "cmd/app" && fields[1] == "main" {
 			foundApp = true
 		}
-		if from == "." && fields[1] != "ginapp" {
-			t.Errorf("root package = %s, want ginapp", fields[1])
+		if from == "." {
+			foundRoot = true
+			if fields[1] != "ginapp" {
+				t.Errorf("root package = %s, want ginapp", fields[1])
+			}
 		}
 		if from != "." && !lower(from) && !under(from, "cmd/app") {
 			continue
@@ -103,6 +106,9 @@ func TestProductionDependencies(t *testing.T) {
 				t.Errorf("%s depends on %s", fields[0], dep)
 			}
 		}
+	}
+	if !foundRoot {
+		t.Fatal("missing ginapp root package")
 	}
 	if !foundApp {
 		t.Fatal("missing legacy cmd/app main package")

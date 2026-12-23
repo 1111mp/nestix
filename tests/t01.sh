@@ -6,7 +6,7 @@ export GOWORK=off
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ginapp-t01.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 go version
-go test -mod=readonly -count=1 ./tests/architecture ./config/... ./internal/... ./pkg/...
+go test -mod=readonly -count=1 . ./route ./tests/architecture ./config/... ./internal/... ./pkg/...
 go build -mod=readonly -o "$tmp/app" ./cmd/app
 (
     cd "$tmp"
@@ -19,21 +19,7 @@ go build -mod=readonly -o "$tmp/app" ./cmd/app
     echo "cmd/app: expected missing APP_NAME (exit 1)"
 )
 
-# Exercise a standalone checkout without inheriting the repository or generated files.
-mkdir "$tmp/shop"
-cp -R tests/shop/. "$tmp/shop/"
-(
-    cd "$tmp/shop"
-    rm -rf .ginapp bin
-    test "$(go list -mod=readonly -m)" = shop.test/store
-    go mod edit -json >"$tmp/module.json"
-    if grep -q '"Replace": \[' "$tmp/module.json"; then
-        echo "shop must not use replace" >&2
-        exit 1
-    fi
-    go test -mod=readonly -count=1 ./...
-    go build -mod=readonly ./...
-)
+./tests/shop.sh
 
 # The prototype is a separate Go module.
 (
