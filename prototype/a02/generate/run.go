@@ -3,6 +3,7 @@ package generate
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -32,8 +33,8 @@ func render(name string, routes []endpoint) ([]byte, error) {
 	return format.Source(buf.Bytes())
 }
 
-func load(root string, mode packages.LoadMode, overlay map[string][]byte, pattern string) ([]*packages.Package, error) {
-	pkgs, err := packages.Load(&packages.Config{Dir: root, Mode: mode, Overlay: overlay, BuildFlags: []string{"-mod=readonly"}}, pattern)
+func load(ctx context.Context, root string, mode packages.LoadMode, overlay map[string][]byte, pattern string) ([]*packages.Package, error) {
+	pkgs, err := packages.Load(&packages.Config{Context: ctx, Dir: root, Mode: mode, Overlay: overlay, BuildFlags: []string{"-mod=readonly"}}, pattern)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +76,7 @@ func hasModule(f *ast.File) bool {
 }
 
 // Hide obsolete files before asking the Go tool which source files are active.
-func discover(root string) (map[string][]byte, map[string][]byte, error) {
+func discover(ctx context.Context, root string) (map[string][]byte, map[string][]byte, error) {
 	old := map[string][]byte{}
 	overlay := map[string][]byte{}
 	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d fs.DirEntry, err error) error {
@@ -111,7 +112,7 @@ func discover(root string) (map[string][]byte, map[string][]byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	pkgs, err := load(root, packages.NeedName|packages.NeedFiles, overlay, "./internal/...")
+	pkgs, err := load(ctx, root, packages.NeedName|packages.NeedFiles, overlay, "./internal/...")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -146,15 +147,20 @@ func discover(root string) (map[string][]byte, map[string][]byte, error) {
 
 // Run operates on one project root. Check mode never publishes a file.
 func Run(dir string, check bool) error {
+	return RunContext(context.Background(), dir, check)
+}
+
+// RunContext allows the dev command to cancel Go package loading on shutdown.
+func RunContext(ctx context.Context, dir string, check bool) error {
 	root, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
-	old, candidates, err := discover(root)
+	old, candidates, err := discover(ctx, root)
 	if err != nil {
 		return err
 	}
-	pkgs, err := load(root, packages.LoadSyntax, candidates, "./internal/...")
+	pkgs, err := load(ctx, root, packages.LoadSyntax, candidates, "./internal/...")
 	if err != nil {
 		return err
 	}
@@ -180,7 +186,7 @@ func Run(dir string, check bool) error {
 			changed = append(changed, dest)
 		}
 	}
-	if _, err = load(root, packages.LoadSyntax, candidates, "./..."); err != nil {
+	if _, err = load(ctx, root, packages.LoadSyntax, candidates, "./..."); err != nil {
 		return fmt.Errorf("candidate validation: %w", err)
 	}
 	sort.Strings(changed)

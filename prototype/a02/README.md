@@ -1,4 +1,4 @@
-# A02–A05 · 注解生成、Gin HTTP 与 Fx 模块组装
+# A02–A06 · 注解生成、Gin HTTP、Fx 模块组装与开发模式
 
 这是独立 Go 模块。在本目录运行以下命令，仓库根目录的测试不会递归进入此模块。
 
@@ -33,7 +33,7 @@ curl -i http://127.0.0.1:8080/catalog
 - 按当前构建条件发现 internal 下声明 Module 结构体且具有 h Controller 字段的包。测试和生成文件不参与指令解析。生成文件由首行专属标记识别。整个模块被移除但留下生成文件时停止并提示人工核查。
 - generate/run.go 使用内存覆盖隐藏旧文件，先提供空 Spec，再检查整批新代码和项目内非测试包。通过后逐文件临时写入再重命名。校验失败不发布。文件系统故障或并发写入时不保证跨文件事务。
 - generate/scan.go 和 types.go 检查指令、同包冲突、签名和 DTO。JSON 静态检查限常见类型，动态值、循环引用和自定义编码仍需运行期处理。
-- route.Of 存储已绑定的方法、输入工厂和来源。Spec 返回路由表，类型和导入路径仅供原型使用。探针和热重载留待后续。改注释后需重新生成并重启。
+- route.Of 存储已绑定的方法、输入工厂和来源。Spec 返回路由表，类型和导入路径仅供原型使用。普通 go run ./cmd/demo 使用现有产物，改注释后需手动重新生成并重启。开发时可用下方的 ginapp dev。
 
 ## Query 与 POST
 
@@ -80,3 +80,58 @@ app, err := shop.Build("127.0.0.1:8080", shop.Users(), shop.Catalog(), shop.Orde
 Build 不监听，构造函数需保持无资源副作用。Handler 适合无需启动资源的测试。每个 App 只运行一次。Run 在业务钩子之后监听，退出时先排空 HTTP，再逆序停止依赖。启动和关闭各有独立的 Fx 超时时间，启动期间的取消在 Start 返回后处理。耗尽启动超时或钩子不响应上下文时，不能保证回滚全部完成。
 
 本轮只验证显式模块和按类型注入。Fx 按需构造，未使用的提供方可能不会被解析。未实现通用 Export 来源实例核验、就绪探针，也未比较 R1、GoNest 或 Huma 的实际代码量。internal/shop 仅供示例验证，公共 API 尚未确定。
+
+## A06 · 保存后自动重启
+
+在本目录启动一次，保持终端打开。已有 ginapp 二进制时可直接执行 `ginapp dev`。
+
+```sh
+go run ./cmd/ginapp dev
+```
+
+默认监听 `127.0.0.1:8080`，可用 `GINAPP_DEV_ADDR=127.0.0.1:9080` 覆盖。看到 `dev: serving v1 pid=… addr=…` 后即可请求。版本号按本次 dev 的构建尝试计数，失败也占号。路由日志列出方法、最终路径、来源和处理方法。
+
+只在 `internal/orders/handler.go` 末尾增加以下方法并保存。模块和应用入口不用改。
+
+```go
+// @POST /more 201
+func (h Controller) More(ctx context.Context, in input) (Order, error) {
+    return h.Create(ctx, in)
+}
+```
+
+在另一个终端请求，两个地址都应返回 201。将 /more 改成 /moved 并保存，新版就绪后 /more 返回 404。删除模块最后一个接口时同步清理无用导入，生成器会写空 Spec。
+
+```sh
+for path in orders more; do
+  curl -i "http://127.0.0.1:8080/$path" -H 'Content-Type: application/json' -d '{"user_id":"u1","quantity":2}'
+done
+```
+
+### 故障与边界
+
+- 每 100 ms 对项目中的 Go 和汇编源码、根 go.mod 和 go.sum 计算内容摘要。两个连续样本一致才处理。忽略 routes_gen.go、测试文件、隐藏及下划线路径、vendor、testdata。内容相同的保存不会重试。仅改嵌入资源或模块外依赖需重新启动 dev。
+- 串行生成、编译 ./cmd/demo，结束时若源码摘要改变则丢弃候选并处理最新内容。生成成功后产物可先于运行版本更新。生成或编译失败时 `still serving` 给出旧版本及 PID，原进程和内存数据保留。无可用版本时提示 `not listening`，继续监听源码变化。端口释放后需改动源码或重启 dev。
+- 编译成功才停止原服务。新进程通过继承的管道报告监听成功。端口占用、跨模块冲突或 15 秒内未就绪会触发启动失败，若有上一版则尝试重新启动旧二进制。切换有短暂中断，内存订单清空，回退也可能失败。子进程意外退出后等待下一次源码变化。
+- Ctrl+C 或 SIGTERM 会取消构建，通知示例进程退出，最多给它 5 秒排空请求，随后强制结束并回收，删除临时二进制。未覆盖父进程被强杀、Windows 或零停机切换。
+
+### 端到端复现
+
+```sh
+go test -count=1 -v -run '^TestDevHTTP$' ./generate
+go run ./cmd/ginapp generate routes --check
+go test -count=1 ./...
+go test -race -count=1 ./...
+go vet ./...
+```
+
+TestDevHTTP 在临时项目中启动 CLI 和真实 HTTP 子进程。通过占用端口验证首次监听失败，通过错误注解和缺失链接符号分别验证生成及构建失败，检查原 PID 与递增订单 ID。跨模块冲突触发旧版重启。最后检查连续保存、构建期间修改、生成空表、空闲时无重复重启、退出后 PID 消失、端口关闭及临时目录清理。
+
+本机一次测量（Go 1.27.5，darwin/arm64，已有构建缓存），从写完文件到收到 HTTP 响应或诊断，包含防抖和编译时间，不作为性能承诺。
+
+| 操作 | 耗时 | 结果 |
+|---|---:|---|
+| 追加第二个 POST | 2.33 秒 | /more 和 /orders 均返回 201 |
+| 把 @POST 写成 @POTS | 0.66 秒 | internal/orders/handler.go:19，提示合法写法和仍在服务的版本 |
+| 修复构建并连续保存改路径 | 2.87 秒 | /moved 返回 201，/more 返回 404 |
+| 上一轮构建期间删除所有订单接口 | 3.84 秒 | 丢弃过期版本，三个订单地址均返回 404 |

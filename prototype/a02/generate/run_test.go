@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -26,7 +27,17 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	cli = filepath.Join(dir, "ginapp")
-	cmd := exec.Command("go", "build", "-o", cli, "../cmd/ginapp")
+	args := []string{"build"}
+	// The watcher runs in a subprocess. Instrument it in race builds too.
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "-race" && s.Value == "true" {
+				args = append(args, "-race")
+				os.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
+			}
+		}
+	}
+	cmd := exec.Command("go", append(args, "-o", cli, "../cmd/ginapp")...)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		os.RemoveAll(dir)

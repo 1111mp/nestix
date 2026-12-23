@@ -20,6 +20,7 @@ type Module struct {
 }
 
 type App struct {
+	routes    registry
 	runtime   *fx.App
 	handler   http.Handler
 	served    chan error
@@ -53,6 +54,7 @@ func Build(addr string, modules ...Module) (*App, error) {
 		if err != nil {
 			return err
 		}
+		a.routes = routes
 		a.handler = router.Handler()
 		srv := &http.Server{Addr: addr, Handler: a.handler, ReadHeaderTimeout: 5 * time.Second}
 		lc.Append(fx.Hook{
@@ -106,4 +108,17 @@ func (a *App) Run(ctx context.Context) error {
 	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.runtime.StopTimeout())
 	defer cancel()
 	return errors.Join(err, a.runtime.Stop(stop))
+}
+
+// Listening reports the bound address once the HTTP hook has acquired it.
+func (a *App) Listening() <-chan net.Addr { return a.listening }
+
+func (a *App) RouteList() []string {
+	var lines []string
+	for _, m := range a.routes {
+		for _, r := range m.Spec() {
+			lines = append(lines, fmt.Sprintf("%s %s -> %s %s", r.Method, r.Path, r.Source, r.Handler))
+		}
+	}
+	return lines
 }
