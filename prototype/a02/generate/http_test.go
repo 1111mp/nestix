@@ -10,6 +10,7 @@ func sample(t *testing.T) project {
 	for _, file := range []string{
 		"go.mod", "go.sum", "route/route.go", "route/error.go",
 		"server/input.go", "server/build.go", "server/http.go", "cmd/demo/main.go",
+		"internal/shop/app.go", "internal/shop/modules.go",
 		"internal/orders/handler.go", "internal/orders/module.go", "internal/orders/service.go",
 		handler, module, "internal/users/service.go",
 		"internal/catalog/module.go", "internal/catalog/handler.go",

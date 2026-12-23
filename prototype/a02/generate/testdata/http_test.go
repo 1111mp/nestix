@@ -7,14 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/1111mp/gin-app/prototype/a02/internal/catalog"
-	"github.com/1111mp/gin-app/prototype/a02/internal/users"
-	"github.com/1111mp/gin-app/prototype/a02/server"
+	"github.com/1111mp/gin-app/prototype/a02/internal/shop"
 )
 
 func TestHTTP(t *testing.T) {
 	const prefix = "PREFIX"
-	app, err := server.Build(nil, users.NewModule(), catalog.NewModule())
+	app, err := shop.Build("127.0.0.1:0", shop.Users(), shop.Catalog())
 	if prefix == "conflict" {
 		if app != nil || err == nil || !strings.Contains(err.Error(), "internal/users/handler.go:") || !strings.Contains(err.Error(), "internal/catalog/handler.go:") || !strings.Contains(err.Error(), "conflicts") {
 			t.Fatalf("expected both sources before listen, got %v", err)

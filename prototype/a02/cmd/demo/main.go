@@ -1,23 +1,23 @@
 package main
 
 import (
+	"context"
 	"log"
-	"net/http"
-	"time"
+	"os"
+	"os/signal"
+	"syscall"
 
-	"github.com/1111mp/gin-app/prototype/a02/internal/catalog"
-	"github.com/1111mp/gin-app/prototype/a02/internal/orders"
-	"github.com/1111mp/gin-app/prototype/a02/internal/users"
-	"github.com/1111mp/gin-app/prototype/a02/server"
+	"github.com/1111mp/gin-app/prototype/a02/internal/shop"
 )
 
 func main() {
-	u := users.NewModule()
-	svc := orders.NewService(u.Lookup(), orders.NewMemoryRepository())
-	app, err := server.Build(nil, u, catalog.NewModule(), orders.NewModule(svc))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	app, err := shop.Build("127.0.0.1:8080", shop.Users(), shop.Catalog(), shop.Orders())
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := &http.Server{Addr: "127.0.0.1:8080", Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	if err := app.Run(ctx); err != nil {
+		log.Fatal(err)
+	}
 }
