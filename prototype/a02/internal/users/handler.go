@@ -1,6 +1,11 @@
 package users
 
-import "context"
+import (
+	"context"
+	"errors"
+
+	"github.com/1111mp/gin-app/prototype/a02/route"
+)
 
 // @Controller /users
 type Controller struct{ svc *service }
@@ -10,5 +15,9 @@ type getInput struct {
 
 // @GET /:id
 func (c *Controller) Get(ctx context.Context, in getInput) (User, error) {
-	return c.svc.Get(ctx, in.ID)
+	user, err := c.svc.Get(ctx, in.ID)
+	if errors.Is(err, ErrNotFound) {
+		return User{}, &route.Error{Status: 404, Code: "USER_NOT_FOUND"}
+	}
+	return user, err
 }

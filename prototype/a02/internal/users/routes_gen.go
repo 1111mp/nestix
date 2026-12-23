@@ -5,6 +5,6 @@ import ginappRoute "github.com/1111mp/gin-app/prototype/a02/route"
 
 func (m *Module) Spec() []ginappRoute.Route {
 	return []ginappRoute.Route{
-		ginappRoute.Of("GET", "/users/:id", 200, "internal/users/handler.go:11", "Get", m.h.Get),
+		ginappRoute.Of("GET", "/users/:id", 200, "internal/users/handler.go:16", "Get", m.h.Get),
 	}
 }

@@ -155,6 +155,7 @@ func TestR02R11Diagnostics(t *testing.T) {
 		{"jsonResult", "(string,error){return in.ID", "(chan int,error){return nil", 6, "JSON"},
 		{"mixed", `uri:"id"`, `uri:"id" form:"id"`, 5, "mixes sources"},
 		{"uri", `uri:"id"`, `uri:"name"`, 5, "ID"},
+		{"wrongPathSource", `uri:"id"`, `form:"id"`, 5, `ID matches a path placeholder; use uri:"id"`},
 		{"source", `uri:"id"`, `json:"id"`, 5, "invalid source"},
 		{"field", "ID string", "Other float64; ID string", 5, "scalar"},
 	} {

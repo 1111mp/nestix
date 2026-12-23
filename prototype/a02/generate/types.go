@@ -114,6 +114,9 @@ func fields(root string, p *packages.Package, r endpoint, dto *types.Struct) err
 		if key == "" || key == "-" || source == "form" && r.method != "GET" || source == "json" && r.method != "POST" {
 			return fmt.Errorf("%s: invalid source for %s on %s; use uri for path, form for GET, json for POST", at, f.Name(), r.method)
 		}
+		if source != "uri" && missing[key] {
+			return fmt.Errorf("%s: %s matches a path placeholder; use uri:%q", at, f.Name(), key)
+		}
 		if prev, ok := seen[key]; ok {
 			return fmt.Errorf("%s: duplicate field %q at %s; use distinct keys", at, key, prev)
 		}
