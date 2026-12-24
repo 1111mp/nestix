@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -42,6 +43,9 @@ func dev(version string, poll bool, timeout time.Duration) error {
 	defer func() { live.stop() }()
 	for n := 1; m.Next(ctx); n++ {
 		file := filepath.Join(tmp, fmt.Sprintf("v%d", n))
+		if runtime.GOOS == "windows" {
+			file += ".exe"
+		}
 		log.Printf("dev: preparing v%d", n)
 		done := make(chan error, 1)
 		go func() { done <- compile(ctx, version, file) }()

@@ -66,7 +66,7 @@ func TestWatchTree(t *testing.T) {
 	change(t, m, func() { move(".outside", "installed") })
 	change(t, m, func() { put(t, "installed/b/file.go", "again") })
 	change(t, m, func() { move("installed", "moved") })
-	if _, ok := m.files["moved/b/file.go"]; !ok || len(m.files) != 2 || m.poll != nil {
+	if _, ok := m.files[filepath.FromSlash("moved/b/file.go")]; !ok || len(m.files) != 2 || m.poll != nil {
 		t.Fatal(m.files, m.dirs)
 	}
 }

@@ -1,0 +1,212 @@
+"""Native smoke test. Run from PowerShell or a POSIX shell with Python 3.10+."""
+from contextlib import contextmanager
+from http.client import HTTPConnection
+from pathlib import Path
+from queue import Queue
+from threading import Thread
+from time import monotonic
+import argparse
+import os
+import platform
+import re
+import signal
+import socket
+import subprocess as sp
+import tempfile
+
+from local_proxy import MODULE, VERSION, ROOT, snapshot
+
+WIN = os.name == "nt"
+EXE = ".exe" if WIN else ""
+HOST = "127.0.0.1"
+
+
+def run(*args):
+    print("+", *args, flush=True)
+    sp.run(args, check=True, timeout=300)
+
+
+def http(port, route="users", prefix="api"):
+    conn = HTTPConnection(HOST, port, timeout=5)
+    try:
+        conn.request("GET", f"/{prefix}/{route}/u1")
+        response = conn.getresponse()
+        body = response.read()
+        if response.status != 200 or body != b'{"id":"u1"}':
+            raise RuntimeError((route, response.status, body))
+    finally:
+        conn.close()
+
+
+@contextmanager
+def server(port, *args):
+    options = dict(creationflags=sp.CREATE_NEW_PROCESS_GROUP) if WIN else dict(start_new_session=True)
+    lines = Queue()
+    proc = sp.Popen(args, stdout=sp.PIPE, stderr=sp.STDOUT, text=True,
+                    encoding="utf-8", errors="replace", **options)
+
+    def read():
+        for line in proc.stdout:
+            print(line.rstrip(), flush=True)
+            lines.put(line)
+        lines.put(None)
+
+    def expect(token):
+        end = monotonic() + 120
+        while True:
+            line = lines.get(timeout=max(0, end - monotonic()))
+            if line is None:
+                raise RuntimeError(f"early exit waiting for {token}")
+            if token in line:
+                return line
+
+    thread = Thread(target=read, daemon=True)
+    thread.start()
+    try:
+        yield expect, proc
+    finally:
+        try:
+            if WIN:
+                proc.send_signal(signal.CTRL_BREAK_EVENT)
+            else:
+                os.killpg(proc.pid, signal.SIGINT)
+            proc.wait(timeout=25)
+            thread.join(timeout=5)
+            if thread.is_alive():
+                raise RuntimeError("child still owns output pipe")
+        finally:
+            if proc.poll() is None or thread.is_alive():
+                if WIN:
+                    sp.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], check=False)
+                else:
+                    os.killpg(proc.pid, signal.SIGKILL)
+        if args[-1] != "." and proc.returncode:
+            raise RuntimeError((args, proc.returncode))
+        with socket.socket() as probe:
+            if not WIN:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind((HOST, port))
+            probe.listen()
+        print(*args, "port released", port, flush=True)
+
+
+def create(tmp):
+    snapshot(tmp)
+    cache = Path(sp.check_output(["go", "env", "GOMODCACHE"], text=True).strip())
+    proxy = sp.check_output(["go", "env", "GOPROXY"], text=True).strip()
+    tools = tmp / "tools"
+    os.environ.update(GOBIN=str(tools), GOMODCACHE=str(tmp / "cache"),
+                      GOPROXY=",".join([(tmp / "proxy").as_uri(),
+                                        (cache / "cache/download").as_uri(), proxy]),
+                      GONOSUMDB=MODULE, GONOPROXY="none", GOWORK="off", GIN_MODE="release",
+                      PATH=str(tools) + os.pathsep + os.environ["PATH"])
+    os.chdir(tmp)
+    run("go", "install", MODULE + "/cmd/ginapp@" + VERSION)
+    cli = str(tools / ("ginapp" + EXE))
+    run(cli, "new", "shop")
+    os.chdir("shop")
+    return cli
+
+
+def check(tmp):
+    cli = create(tmp)
+    run(cli, "g", "module", "users")
+    guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
+    Path("app.module.go").write_text(guide.split("~~~go\n")[1].split("~~~")[0])
+    with socket.socket() as sock:
+        sock.bind((HOST, 0))
+        port = sock.getsockname()[1]
+    main = Path("main.go")
+    original = main.read_text().replace(":8080", f"{HOST}:{port}")
+    main.write_text(original)
+    start = monotonic()
+    with server(port, cli, "dev", "--ready-timeout=5s") as (expect, supervisor):
+        first = expect("dev: serving ")
+        http(port)
+        print(f"dev first HTTP {(monotonic()-start):.3f}s", flush=True)
+        pid = re.search(r"pid=(\d+)", first)[1]
+        if WIN:
+            run("powershell.exe", "-NoProfile", "-Command",
+                f"Get-Process -Id {pid},{supervisor.pid} | Select-Object Id,WorkingSet64,CPU")
+        else:
+            run("ps", "-o", "pid,rss,%cpu,comm", "-p", pid + "," + str(supervisor.pid))
+        controller = Path("internal/users/controller.go")
+        src = controller.read_text()
+        for route in ("members", "users", "clients"):
+            start = monotonic()
+            controller.write_text(src.replace("@Controller /users", "@Controller /" + route))
+            expect("dev: serving ")
+            http(port, route)
+            print(f"dev reload HTTP {(monotonic()-start):.3f}s", flush=True)
+        def reject(source, diagnostic):
+            main.write_text(source)
+            failed = expect("start failed:")
+            if "still serving" not in failed or diagnostic not in failed:
+                raise RuntimeError(failed)
+            http(port, "clients")
+
+        with socket.socket() as occupied:
+            occupied.bind((HOST, 0))
+            occupied.listen()
+            reject(original.replace(f":{port}", f":{occupied.getsockname()[1]}"), "listen")
+        reject(original.replace("func main() {", 'func main() { panic("startup fault")'), "before listening")
+        reject(original.replace('"log"', '"log"; "time"').replace(
+            "func main() {", "func main() { time.Sleep(time.Minute)"), "timed out")
+        start = monotonic()
+        main.write_text(original.replace('"/api"', '"/repaired"'))
+        expect("dev: serving ")
+        http(port, "clients", "repaired")
+        print(f"dev recovery HTTP {(monotonic()-start):.3f}s", flush=True)
+    main.write_text(original)
+    controller.write_text(src)
+    run(cli, "test")
+    run(cli, "build")
+    # Exercise both the deployed binary and the CLI handoff.
+    for args in ((str(Path("bin", "shop" + EXE).resolve()),), ("go", "run", ".")):
+        with server(port, *args):
+            from time import sleep
+            end = monotonic() + 120
+            while True:
+                try:
+                    http(port)
+                    break
+                except ConnectionRefusedError:
+                    if monotonic() > end:
+                        raise
+                    sleep(.05)
+    debug = str(tmp / ("debug" + EXE))
+    run("go", "build", "-overlay=.ginapp/generated/overlay.json", "-gcflags=all=-N -l", "-o", debug, ".")
+    commands = tmp / "break.txt"
+    commands.write_text("break shop/internal/users.NewController\ncontinue\nexit\n")
+    result = sp.run(["dlv", "exec", debug, "--allow-non-terminal-interactive", "--init=" + str(commands)],
+                    input="", text=True, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=45)
+    print(result.stdout)
+    if result.returncode or not re.search(r"> .*NewController.*controller.go:", result.stdout):
+        raise RuntimeError("controller breakpoint missed")
+
+
+if __name__ == "__main__":
+    print(platform.platform(), platform.machine())
+    run("go", "version")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--create", type=Path, help="keep an initial shop in a new external directory")
+    args = parser.parse_args()
+    if args.create:
+        dest = args.create.resolve()
+        if not args.create.is_absolute() or ROOT in dest.parents or args.create.is_symlink():
+            parser.error("use a new absolute directory outside the repository")
+        dest.mkdir(mode=0o700)
+        create(dest)
+        print("Created", dest / "shop")
+        raise SystemExit(0)
+    if WIN:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        if not kernel.GetConsoleCP() and not kernel.AllocConsole():
+            raise ctypes.WinError()
+    cwd = Path.cwd()
+    with tempfile.TemporaryDirectory(prefix="ginapp platform ") as root:
+        try:
+            check(Path(root).resolve())
+        finally:
+            os.chdir(cwd)

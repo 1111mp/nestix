@@ -11,5 +11,5 @@ const (
 
 func Forwarded() bool { return os.Getenv(Marker) != "" }
 
-// ReadyMarker identifies the dev supervisor's control socket (fd 3).
+// ReadyMarker identifies the dev supervisor's control channel.
 const ReadyMarker = "GINAPP_DEV_READY"

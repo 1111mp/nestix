@@ -2,7 +2,7 @@
 
 ## 本地体验未发布版本
 
-准备 Go 1.26.4 或更高版本、Make、zip、Python 3 和 POSIX shell。首次下载第三方依赖可能需要联网。已验证 macOS arm64、Go 1.27.5。
+Windows 用户可跳到下方 PowerShell 流程。macOS 和 Linux 准备 Go 1.26.4 或更高版本、Make、Python 3 和 POSIX shell。首次下载第三方依赖可能需要联网。已验证 macOS arm64、Go 1.27.5。
 
 在框架仓库根目录运行一次。
 
@@ -19,7 +19,40 @@ cd "$HOME/ginapp-try/shop"
 . ../activate
 ~~~
 
-首次进入时执行 `ginapp g module users`，然后跳到[显式接入 users](#显式接入-users)。已生成模块可直接继续编辑。若只想跑一次自动验收，可在框架仓库执行 `make shop`，它使用临时目录，另需 Git、第三方模块下载缓存和本机回环网络。
+首次进入时执行 `ginapp g module users`，然后跳到[显式接入 users](#显式接入-users)。已生成模块可直接继续编辑。若只想跑一次自动验收，可在框架仓库执行 `make shop`，它使用临时目录，另需 Git、zip、第三方模块下载缓存和本机回环网络。
+
+## Windows PowerShell 本地体验（实验性）
+
+准备 Go 1.26.4+ 和 Python 3.10+，在框架仓库根目录打开 PowerShell。无需 WSL、Make 或系统 zip。以下命令尚待 Windows 原生实测，详见 [T08c](architecture/T08c.md)。
+
+~~~powershell
+$root = Join-Path $HOME 'ginapp-windows-try'
+python -B .\scripts\platform_check.py --create "$root"
+if ($LASTEXITCODE -ne 0) { throw '创建失败，请检查输出，已有目录不会被覆盖' }
+~~~
+
+新终端从这里继续。已有项目请保留整个体验目录，换框架快照时使用新目录。
+
+~~~powershell
+$root = Join-Path $HOME 'ginapp-windows-try'
+$env:GOWORK = 'off'
+$env:GOMODCACHE = Join-Path $root 'cache'
+$env:Path = (Join-Path $root 'tools') + ';' + $env:Path
+Set-Location (Join-Path $root 'shop')
+ginapp g module users  # 只在第一次执行
+~~~
+
+按下文接入 users，保存为 UTF-8，然后逐条执行。每次启动后用第二个终端运行 `Invoke-RestMethod http://127.0.0.1:8080/api/users/u1`，应返回 id 为 u1。按 Ctrl+C 退出后再启动下一项。
+
+~~~powershell
+ginapp dev
+ginapp test
+ginapp build
+.\bin\shop.exe
+go run .
+~~~
+
+Windows 的 dev 由 CLI 转发 HTTP 到本机临时端口，标准输入用于退出通知，应用看到的连接对端为回环地址。生产二进制和兼容入口直接监听。替换正在运行的 exe 前请先停止它。
 
 ## 从已发布版本安装和创建
 
@@ -77,7 +110,7 @@ curl -i http://localhost:8080/users/u1           # 404
 
 写错注解、编译失败、新进程启动失败或等待就绪超时时，旧服务继续响应。看到 `still serving` 后修复并保存即可重试。首次启动失败时没有旧服务，终端显示 `not listening`。默认等待新进程就绪 32 秒，可用 `ginapp dev --ready-timeout=10s` 调整。文件事件不可用时可用 `ginapp dev --watch=poll`。按 Ctrl+C 停止。
 
-开发模式下新旧进程会短暂并存。地址不变时复用监听端口，新进程完成启动钩子并取得监听套接字后，旧进程才开始退出。启动钩子涉及独占资源或后台任务时要考虑重叠运行。就绪后发生的业务错误或崩溃不会触发回滚。详见 [T08b](architecture/T06.md#t08b-就绪保护)。
+开发模式下新旧进程会短暂并存。Unix 上地址不变时复用监听端口，新进程完成启动钩子并取得监听套接字后，旧进程才开始退出。启动钩子涉及独占资源或后台任务时要考虑重叠运行。就绪后发生的业务错误或崩溃不会触发回滚。详见 [T08b](architecture/T06.md#t08b-就绪保护)。
 
 要让 orders 使用 users，参考 [orders 示例](../tests/shop/internal/orders)。在 orders.Module 的 Imports 中直接导入 users.Module，以 users.Lookup 作为构造参数，再把 orders.Module 加到根模块。示例使用 shop.test/store，复制时按自己的 go.mod 修改路径。只有 users.Module 显式导出的接口可跨模块注入。
 

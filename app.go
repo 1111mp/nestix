@@ -59,6 +59,7 @@ func (a *App) SetGlobalPrefix(prefix string) { a.prefix = prefix }
 func (a *App) Listen(addr string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	launch.WatchParent(stop)
 	return a.run(ctx, addr)
 }
 

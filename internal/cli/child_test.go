@@ -1,4 +1,4 @@
-//go:build unix
+//go:build unix && !ginapp_relay
 
 package cli
 

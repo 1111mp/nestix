@@ -1,4 +1,4 @@
-//go:build !unix
+//go:build !unix && !windows && !ginapp_relay
 
 package launch
 

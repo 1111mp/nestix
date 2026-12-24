@@ -1,3 +1,5 @@
+//go:build !windows && !ginapp_relay
+
 package cli
 
 import (

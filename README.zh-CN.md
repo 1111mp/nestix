@@ -6,6 +6,8 @@ gin-app 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块�
 
 ## 体验开发版
 
+实验性 Windows PowerShell 流程见[上手指南](docs/getting-started.md)，原生验证进度见 [T08c](docs/architecture/T08c.md)。
+
 准备 Go 1.26.4 或更高版本、Git、Make、zip、Python 3 和 POSIX shell，并允许本机回环连接。当前测试版本尚未发布。
 
 要保留项目，在框架仓库执行 `make try`。项目位于 `~/ginapp-try/shop`，同级目录保存独立的 CLI 和模块缓存。新终端接续步骤见[上手指南](docs/getting-started.md)。

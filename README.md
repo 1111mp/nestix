@@ -6,6 +6,8 @@ gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules
 
 ## Try the development version
 
+For the experimental Windows PowerShell workflow, see [T08c](docs/architecture/T08c.md) and the [guide](docs/getting-started.md). Native Windows verification is pending.
+
 Use Go 1.26.4 or newer, Git, Make, zip, Python 3 and a POSIX shell. Allow loopback connections. The current test version is unpublished.
 
 For a persistent project, run `make try` in the framework repository. It creates `~/ginapp-try/shop` with an isolated CLI and module cache next to it. Follow the [guide](docs/getting-started.md) to resume in a new terminal.

@@ -18,3 +18,26 @@ jobs:
       - run: go mod download
       - run: go mod tidy -diff
       - run: make check
+      - run: go test -race -tags ginapp_relay ./internal/cli
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: go install github.com/go-delve/delve/cmd/dlv@v1.28.0
+      - run: go test -count=1 ./internal/cli ./internal/runtime ./internal/watcher
+      - run: python -B scripts/platform_check.py
