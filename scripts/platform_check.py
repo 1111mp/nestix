@@ -6,9 +6,11 @@ from queue import Queue
 from threading import Thread
 from time import monotonic
 import argparse
+import json
 import os
 import platform
 import re
+import shutil
 import signal
 import socket
 import subprocess as sp
@@ -39,10 +41,10 @@ def http(port, route="users", prefix="api"):
 
 
 @contextmanager
-def server(port, *args):
+def server(port, *args, env=None):
     options = dict(creationflags=sp.CREATE_NEW_PROCESS_GROUP) if WIN else dict(start_new_session=True)
     lines = Queue()
-    proc = sp.Popen(args, stdout=sp.PIPE, stderr=sp.STDOUT, text=True,
+    proc = sp.Popen(args, env=env, stdout=sp.PIPE, stderr=sp.STDOUT, text=True,
                     encoding="utf-8", errors="replace", **options)
 
     def read():
@@ -108,7 +110,19 @@ def create(tmp):
     return cli
 
 
-def check(tmp):
+def check_reaped(pid):
+    if WIN:
+        run("powershell.exe", "-NoProfile", "-Command",
+            f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ exit 1 }}; exit 0")
+    else:
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            return
+        raise RuntimeError(f"child {pid} still alive")
+
+
+def check(tmp, skip_debug):
     cli = create(tmp)
     run(cli, "g", "module", "users")
     guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
@@ -119,62 +133,15 @@ def check(tmp):
     main = Path("main.go")
     original = main.read_text().replace(":8080", f"{HOST}:{port}")
     main.write_text(original)
-    start = monotonic()
-    with server(port, cli, "dev", "--ready-timeout=5s") as (expect, supervisor):
-        first = expect("dev: serving ")
-        http(port)
-        print(f"dev first HTTP {(monotonic()-start):.3f}s", flush=True)
-        pid = re.search(r"pid=(\d+)", first)[1]
-        if WIN:
-            run("powershell.exe", "-NoProfile", "-Command",
-                f"Get-Process -Id {pid},{supervisor.pid} | Select-Object Id,WorkingSet64,CPU")
-        else:
-            run("ps", "-o", "pid,rss,%cpu,comm", "-p", pid + "," + str(supervisor.pid))
-        controller = Path("internal/users/controller.go")
-        src = controller.read_text()
-        # A failed worker must preserve both the last assembly and live PID.
-        assembly = Path(".ginapp/generated/assembly.go")
-        valid = assembly.read_bytes()
-        config = Path("ginapp.yaml")
-        pin = config.read_bytes()
-        config.write_text("cliVersion: v0.0.0-incompatible\n")
-        expect("version mismatch:")
-        expect(f"still serving v1{EXE} pid={pid}")
-        http(port)
-        if assembly.read_bytes() != valid:
-            raise RuntimeError("version mismatch replaced assembly")
-        config.write_bytes(pin)
-        expect("dev: serving ")
-        http(port)
-        for route in ("members", "users", "clients"):
-            start = monotonic()
-            controller.write_text(src.replace("@Controller /users", "@Controller /" + route))
-            expect("dev: serving ")
-            http(port, route)
-            print(f"dev reload HTTP {(monotonic()-start):.3f}s", flush=True)
-        def reject(source, diagnostic):
-            main.write_text(source)
-            failed = expect("start failed:")
-            if "not listening" not in failed or diagnostic not in failed:
-                raise RuntimeError(failed)
-            with socket.socket() as probe:
-                if probe.connect_ex((HOST, port)) == 0:
-                    raise RuntimeError("old service survived restart")
-
-        with socket.socket() as occupied:
-            occupied.bind((HOST, 0))
-            occupied.listen()
-            reject(original.replace(f":{port}", f":{occupied.getsockname()[1]}"), "listen")
-        reject(original.replace("func main() {", 'func main() { panic("startup fault")'), "before listening")
-        reject(original.replace('"log"', '"log"; "time"').replace(
-            "func main() {", "func main() { time.Sleep(time.Minute)"), "timed out")
-        start = monotonic()
-        main.write_text(original.replace('"/api"', '"/repaired"'))
-        expect("dev: serving ")
-        http(port, "clients", "repaired")
-        print(f"dev recovery HTTP {(monotonic()-start):.3f}s", flush=True)
-    main.write_text(original)
-    controller.write_text(src)
+    controller = Path("internal/users/controller.go")
+    src = controller.read_text()
+    shim = tmp / "trace" / ("go" + EXE)
+    shim.parent.mkdir()
+    run("go", "build", "-o", str(shim), str(ROOT / "scripts/testdata/go.go"))
+    for mode in ("fsnotify", "poll"):
+        check_dev(cli, port, main, original, controller, src, shim, mode)
+        main.write_text(original)
+        controller.write_text(src)
     run(cli, "test")
     run(cli, "build")
     # Exercise both the deployed binary and the CLI handoff.
@@ -190,6 +157,9 @@ def check(tmp):
                     if monotonic() > end:
                         raise
                     sleep(.05)
+    if skip_debug:
+        print("Delve skipped by request")
+        return
     debug = str(tmp / ("debug" + EXE))
     run("go", "build", "-overlay=.ginapp/generated/overlay.json", "-gcflags=all=-N -l", "-o", debug, ".")
     commands = tmp / "break.txt"
@@ -201,11 +171,119 @@ def check(tmp):
         raise RuntimeError("controller breakpoint missed")
 
 
+def check_dev(cli, port, main, original, controller, src, shim, mode):
+    trace = shim.parent / (mode + ".jsonl")
+    env = dict(os.environ, REAL_GO=shutil.which("go"), BUILD_TRACE=str(trace),
+               PATH=str(shim.parent) + os.pathsep + os.environ["PATH"])
+    flags = ["--watch=poll"] if mode == "poll" else []
+    builds = 0
+    pid = None
+
+    def built():
+        nonlocal builds
+        calls = trace.read_text(encoding="utf-8").splitlines()
+        if len(calls) != builds + 1:
+            raise RuntimeError(f"{mode}: expected one new build after {builds}, got {calls}")
+        cmd = json.loads(calls[-1])
+        if cmd[-1] != "." or "-o" not in cmd:
+            raise RuntimeError(cmd)
+        builds += 1
+        output = Path(cmd[cmd.index("-o") + 1])
+        print(f"{mode} build #{builds}: {cmd}", flush=True)
+        return output
+
+    def serving():
+        nonlocal pid
+        line = expect("dev: serving ")
+        output = built()
+        if f"serving {output.name} pid=" not in line or not output.is_file():
+            raise RuntimeError(f"unexpected executable: {line}")
+        if pid:
+            check_reaped(pid)
+        pid = re.search(r"pid=(\d+)", line)[1]
+        return output
+
+    start = monotonic()
+    with server(port, cli, "dev", "--ready-timeout=5s", *flags, env=env) as (expect, supervisor):
+        expect("dev: watch=" + mode)
+        dev_dir = serving().parent
+        http(port)
+        print(f"dev first HTTP {(monotonic()-start):.3f}s", flush=True)
+        if WIN:
+            run("powershell.exe", "-NoProfile", "-Command",
+                f"Get-Process -Id {pid},{supervisor.pid} | Select-Object Id,WorkingSet64,CPU")
+        else:
+            run("ps", "-o", "pid,rss,%cpu,comm", "-p", pid + "," + str(supervisor.pid))
+        # A failed worker must preserve both the last assembly and live PID.
+        assembly = Path(".ginapp/generated/assembly.go")
+        valid = assembly.read_bytes()
+        config = Path("ginapp.yaml")
+        pin = config.read_bytes()
+        config.write_text("cliVersion: v0.0.0-incompatible\n")
+        expect("version mismatch:")
+        expect(f"still serving v1{EXE} pid={pid}")
+        http(port)
+        if assembly.read_bytes() != valid:
+            raise RuntimeError("version mismatch replaced assembly")
+        config.write_bytes(pin)
+        live = serving()
+        http(port)
+        # The declaration passes type analysis but the Go compiler requires a body.
+        main.write_text(original + "\nfunc missingBody()\n")
+        expect("validate assembly:")
+        expect(f"still serving {live.name} pid={pid}")
+        built()
+        http(port)
+        if assembly.read_bytes() != valid:
+            raise RuntimeError("failed build replaced assembly")
+        main.write_text(original)
+        serving()
+        http(port)
+        for route in ("members", "users", "clients"):
+            start = monotonic()
+            controller.write_text(src.replace("@Controller /users", "@Controller /" + route))
+            serving()
+            http(port, route)
+            print(f"dev reload HTTP {(monotonic()-start):.3f}s", flush=True)
+
+        def reject(source, diagnostic):
+            nonlocal pid
+            main.write_text(source)
+            failed = expect("start failed:")
+            built()
+            if pid:
+                check_reaped(pid)
+                pid = None
+            if "not listening" not in failed or diagnostic not in failed:
+                raise RuntimeError(failed)
+            with socket.socket() as probe:
+                if probe.connect_ex((HOST, port)) == 0:
+                    raise RuntimeError("old service survived restart")
+
+        with socket.socket() as occupied:
+            occupied.bind((HOST, 0))
+            occupied.listen()
+            reject(original.replace(f":{port}", f":{occupied.getsockname()[1]}"), "listen")
+        reject(original.replace("func main() {", 'func main() { panic("startup fault")'), "before listening")
+        reject(original.replace('"log"', '"log"; "time"').replace(
+            "func main() {", "func main() { time.Sleep(time.Minute)"), "timed out")
+        start = monotonic()
+        main.write_text(original.replace('"/api"', '"/repaired"'))
+        serving()
+        http(port, "clients", "repaired")
+        print(f"dev recovery HTTP {(monotonic()-start):.3f}s", flush=True)
+    check_reaped(pid)
+    if dev_dir.exists() or list(Path(".ginapp").glob("stage-*")):
+        raise RuntimeError("dev left temporary files")
+    print(f"{mode}: {builds} builds, child {pid} reaped, temporary files removed", flush=True)
+
+
 if __name__ == "__main__":
     print(platform.platform(), platform.machine())
     run("go", "version")
     parser = argparse.ArgumentParser()
     parser.add_argument("--create", type=Path, help="keep an initial shop in a new external directory")
+    parser.add_argument("--skip-debug", action="store_true", help="omit Delve in restricted containers")
     args = parser.parse_args()
     if args.create:
         dest = args.create.resolve()
@@ -223,6 +301,6 @@ if __name__ == "__main__":
     cwd = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="ginapp platform ") as root:
         try:
-            check(Path(root).resolve())
+            check(Path(root).resolve(), args.skip_debug)
         finally:
             os.chdir(cwd)
