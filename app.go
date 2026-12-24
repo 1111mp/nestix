@@ -4,6 +4,7 @@ package ginapp
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"os/signal"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/1111mp/gin-app/internal/adapter/gin"
 	"github.com/1111mp/gin-app/internal/runtime"
+	"github.com/1111mp/gin-app/route"
 )
 
 // Module describes a package-level declaration consumed by the generator.
@@ -24,6 +26,20 @@ type Module struct {
 
 // Export declares an interface visible to directly importing modules.
 func Export[T any]() any { return reflect.TypeFor[T]() }
+
+// NodeV1 and InstallV1 are reserved for the generated main package.
+type NodeV1 = runtime.Node
+
+var assembly []NodeV1
+
+// InstallV1 installs the single entry graph at init time. Only declarations
+// are shared. Every application constructs its own instances and handlers.
+func InstallV1(nodes []NodeV1) {
+	if assembly != nil {
+		panic("ginapp: duplicate generated assembly")
+	}
+	assembly = nodes
+}
 
 // App is a single application instance. Configure it before calling Listen.
 type App struct {
@@ -49,14 +65,15 @@ func (a *App) run(ctx context.Context, addr string) error {
 	if !a.used.CompareAndSwap(false, true) {
 		return errors.New("ginapp: application already run")
 	}
-	// Until generated assembly is installed, never silently drop declarations.
+
 	m := a.root
-	if len(m.Imports)+len(m.Providers)+len(m.Controllers)+len(m.Exports) != 0 {
+	if assembly == nil && len(m.Imports)+len(m.Providers)+len(m.Controllers)+len(m.Exports) != 0 {
 		return errors.New("ginapp: missing generated module assembly")
 	}
-	handler, err := gin.Build(a.prefix, nil)
+	var routes []route.Route
+	options, err := runtime.Assembly(assembly, &routes)
 	if err != nil {
 		return err
 	}
-	return runtime.New(addr, handler).Run(ctx)
+	return runtime.NewHTTP(addr, func() (http.Handler, error) { return gin.Build(a.prefix, routes) }, options).Run(ctx)
 }

@@ -45,12 +45,21 @@ func (l *lifecycle) Append(h fx.Hook) {
 
 // New builds the graph without starting its resources.
 func New(addr string, handler http.Handler, options ...fx.Option) *Server {
+	return NewHTTP(addr, func() (http.Handler, error) { return handler, nil }, options...)
+}
+
+// NewHTTP binds routes after Fx has constructed all controllers.
+func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Option) *Server {
 	s := &Server{served: make(chan error, 1), listening: make(chan net.Addr, 1)}
 	hooks := fx.Decorate(func(lc fx.Lifecycle) fx.Lifecycle {
 		s.hooks.Lifecycle = lc
 		return &s.hooks
 	})
-	s.app = fx.New(fx.NopLogger, hooks, fx.Options(options...), fx.Invoke(func(lc fx.Lifecycle) {
+	s.app = fx.New(fx.NopLogger, hooks, fx.Options(options...), fx.Invoke(func(lc fx.Lifecycle) error {
+		handler, err := build()
+		if err != nil {
+			return err
+		}
 		httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 		lc.Append(fx.Hook{
 			OnStart: func(ctx context.Context) error {
@@ -76,6 +85,7 @@ func New(addr string, handler http.Handler, options ...fx.Option) *Server {
 				return err
 			},
 		})
+		return nil
 	}))
 	return s
 }

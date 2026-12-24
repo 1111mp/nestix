@@ -18,6 +18,7 @@ const direct = "use a direct reference such as ginapp.New(AppModule) or Imports:
 // Graph retains source and type information for generation. Both lists are in
 // dependency-first order, with ties broken by source declaration order.
 type Graph struct {
+	entry   *packages.Package
 	Root    *Module
 	Modules []*Module
 	Order   []*Constructor
@@ -74,6 +75,7 @@ type analyzer struct {
 
 func analyze(entry *packages.Package) (*Graph, error) {
 	a := &analyzer{decls: make(map[*types.Var]declaration), modules: make(map[*types.Var]*Module), writes: make(map[*types.Var]token.Position)}
+	a.graph.entry = entry
 	var diagnostics []error
 	packages.Visit([]*packages.Package{entry}, func(p *packages.Package) bool {
 		for _, e := range p.Errors {

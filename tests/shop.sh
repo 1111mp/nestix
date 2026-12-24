@@ -6,7 +6,7 @@ export GOWORK=off
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ginapp-shop.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 module=github.com/1111mp/gin-app
-version=v0.0.0-t03
+version=v0.0.0-t04
 proxy="$tmp/proxy/$module/@v"
 src="$tmp/src/$module@$version"
 mkdir -p "$proxy" "$src" "$tmp/shop"
@@ -47,8 +47,8 @@ if [ "${1:-}" = --refresh ]; then
 fi
 go test -trimpath -mod=readonly -count=1 ./...
 go build -trimpath -mod=readonly ./...
-GINAPP_TEST_SHOP="$PWD" "$tmp/compiler.test" -test.run '^TestStandaloneShop$' -test.v
-go list -mod=readonly -deps . >"$tmp/deps"
+GINAPP_TEST_SHOP="$PWD" "$tmp/compiler.test" -test.run '^Test(Standalone|Generated)Shop$' -test.v
+go list -overlay=.ginapp/generated/overlay.json -mod=readonly -deps . >"$tmp/deps"
 grep -Fx "$module" "$tmp/deps"
 if grep -E "^$module/(cmd|internal/(cli|compiler|watcher))(/|$)|^github.com/fsnotify/fsnotify$|^golang.org/x/tools/" "$tmp/deps"; then
     echo "shop depends on tooling" >&2

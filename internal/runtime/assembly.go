@@ -1,0 +1,75 @@
+package runtime
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+
+	"github.com/1111mp/gin-app/route"
+	"go.uber.org/fx"
+)
+
+// Node describes one constructor in dependency-first order. Inputs index
+// earlier nodes, so two modules may independently provide the same Go type.
+type Node struct {
+	New    any
+	Inputs []int
+	Routes func(any) []route.Route
+}
+
+func tag(i int) string { return fmt.Sprintf(`name:"ginapp%d"`, i) }
+
+// Assembly exposes each value under its own name and all requested interface
+// views. Fx.As and Self share a single constructor call, even for private types.
+func Assembly(nodes []Node, routes *[]route.Route) (fx.Option, error) {
+	views := make([][]reflect.Type, len(nodes))
+	for i, n := range nodes {
+		t := reflect.TypeOf(n.New)
+		if t == nil || t.Kind() != reflect.Func || t.NumOut() != 1 || t.NumIn() != len(n.Inputs) || t.IsVariadic() || reflect.ValueOf(n.New).IsNil() {
+			return nil, fmt.Errorf("invalid constructor at node %d", i)
+		}
+		for j, k := range n.Inputs {
+			if k < 0 || k >= i {
+				return nil, fmt.Errorf("invalid dependency %d at node %d", k, i)
+			}
+			from, to := reflect.TypeOf(nodes[k].New).Out(0), t.In(j)
+			if from == to {
+				continue
+			}
+			if to.Kind() != reflect.Interface || !from.Implements(to) {
+				return nil, fmt.Errorf("node %d: cannot inject %s as %s", i, from, to)
+			}
+			if !slices.Contains(views[k], to) {
+				views[k] = append(views[k], to)
+			}
+		}
+	}
+	var opts []fx.Option
+	for i, n := range nodes {
+		var tags []string
+		for _, k := range n.Inputs {
+			tags = append(tags, tag(k))
+		}
+		annotations := []fx.Annotation{fx.ResultTags(tag(i))}
+		if len(tags) > 0 {
+			annotations = append(annotations, fx.ParamTags(tags...))
+		}
+		if len(views[i]) > 0 {
+			annotations = append(annotations, fx.As(fx.Self()))
+			for _, v := range views[i] {
+				annotations = append(annotations, fx.As(reflect.New(v).Interface()))
+			}
+		}
+		opts = append(opts, fx.Provide(fx.Annotate(n.New, annotations...)))
+		// Force even leaf providers in graph order, before HTTP starts.
+		input := reflect.TypeOf(n.New).Out(0)
+		invoke := reflect.MakeFunc(reflect.FuncOf([]reflect.Type{input}, nil, false), func(args []reflect.Value) []reflect.Value {
+			if n.Routes != nil {
+				*routes = append(*routes, n.Routes(args[0].Interface())...)
+			}
+			return nil
+		})
+		opts = append(opts, fx.Invoke(fx.Annotate(invoke.Interface(), fx.ParamTags(tag(i)))))
+	}
+	return fx.Options(opts...), nil
+}

@@ -1,0 +1,185 @@
+package compiler
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"path"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+)
+
+type endpoint struct {
+	path, method string
+	pos          token.Position
+}
+
+// Allow ordinary Go documentation next to a single annotation.
+func annotation(p *packages.Package, doc *ast.CommentGroup, want string) (string, token.Position, error) {
+	var value string
+	var pos token.Position
+	if doc == nil {
+		return "", pos, nil
+	}
+	for _, comment := range doc.List {
+		raw := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(comment.Text, "//"), "/*"), "*/")
+		for _, line := range strings.Split(raw, "\n") {
+			line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "*"))
+			if !strings.HasPrefix(line, "@") {
+				continue
+			}
+			at := p.Fset.Position(comment.Pos())
+			fields := strings.Fields(line)
+			if len(fields) != 2 || fields[0] != want || !validPath(fields[1]) {
+				return "", at, fmt.Errorf("%s: unsupported annotation %q, expected %s /path", at, line, want)
+			}
+			if value != "" {
+				return "", at, fmt.Errorf("%s: duplicate %s, first at %s", at, want, pos)
+			}
+			value, pos = fields[1], at
+		}
+	}
+	return value, pos, nil
+}
+
+func validPath(s string) bool {
+	if !strings.HasPrefix(s, "/") || strings.ContainsAny(s, "*?#") || strings.Contains(s, "//") {
+		return false
+	}
+	for _, part := range strings.Split(s, "/") {
+		if part == "." || part == ".." || part == ":" || strings.Contains(strings.TrimPrefix(part, ":"), ":") {
+			return false
+		}
+	}
+	return true
+}
+
+// Gin permits static siblings of a parameter but requires the same wildcard
+// name at a shared trie edge, even when later path segments differ.
+func conflict(a, b string) bool {
+	x, y := strings.Split(a, "/"), strings.Split(b, "/")
+	for i := 0; i < min(len(x), len(y)); i++ {
+		if x[i] != y[i] {
+			return strings.HasPrefix(x[i], ":") && strings.HasPrefix(y[i], ":")
+		}
+	}
+	return len(x) == len(y)
+}
+
+func receiver(t types.Type) (*types.Named, bool) {
+	t = types.Unalias(t)
+	ptr, ok := t.(*types.Pointer)
+	if ok {
+		t = types.Unalias(ptr.Elem())
+	}
+	named, _ := t.(*types.Named)
+	return named, ok
+}
+
+func signature(f *types.Func) bool {
+	s := f.Signature()
+	if !f.Exported() || s.Variadic() || s.Params().Len() != 2 || s.Results().Len() != 2 {
+		return false
+	}
+	ctx, ok := types.Unalias(s.Params().At(0).Type()).(*types.Named)
+	_, dto := s.Params().At(1).Type().Underlying().(*types.Struct)
+	return ok && ctx.Obj().Pkg() != nil && ctx.Obj().Pkg().Path() == "context" && ctx.Obj().Name() == "Context" && dto && types.Identical(s.Results().At(1).Type(), types.Universe.Lookup("error").Type())
+}
+
+func discover(c *Constructor, p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error) {
+	var prefix string
+	var routes []endpoint
+	for _, file := range p.Syntax {
+		for _, decl := range file.Decls {
+			switch d := decl.(type) {
+			case *ast.GenDecl:
+				if d.Tok != token.TYPE {
+					continue
+				}
+				for _, spec := range d.Specs {
+					ts := spec.(*ast.TypeSpec)
+					if p.TypesInfo.Defs[ts.Name] != t.Obj() {
+						continue
+					}
+					doc := ts.Doc
+					if doc == nil {
+						doc = d.Doc
+					}
+					var err error
+					prefix, _, err = annotation(p, doc, "@Controller")
+					if err != nil {
+						return nil, err
+					}
+				}
+			case *ast.FuncDecl:
+				if d.Recv == nil {
+					continue
+				}
+				f, _ := p.TypesInfo.Defs[d.Name].(*types.Func)
+				if f == nil {
+					continue
+				}
+				recv, pointer := receiver(f.Signature().Recv().Type())
+				if recv != t {
+					continue
+				}
+				sub, at, err := annotation(p, d.Doc, "@GET")
+				if err != nil {
+					return nil, err
+				}
+				if sub == "" {
+					continue
+				}
+				if pointer && !ptr || !signature(f) {
+					return nil, fmt.Errorf("%s: %s: expected accessible exported handler (context.Context, struct DTO) (result, error)", at, f.FullName())
+				}
+				routes = append(routes, endpoint{sub, f.Name(), at})
+			}
+		}
+	}
+	if prefix == "" {
+		return nil, fmt.Errorf("%s: %s: missing @Controller /path", p.Fset.Position(t.Obj().Pos()), t)
+	}
+	if len(routes) == 0 {
+		return nil, fmt.Errorf("%s: %s: missing @GET /path", p.Fset.Position(t.Obj().Pos()), t)
+	}
+	for i, r := range routes {
+		joined := path.Join(prefix, r.path)
+		if strings.HasSuffix(r.path, "/") && joined != "/" {
+			joined += "/"
+		}
+		routes[i].path = joined
+	}
+	return routes, nil
+}
+
+func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
+	pkgs := map[*types.Package]*packages.Package{}
+	packages.Visit([]*packages.Package{g.entry}, func(p *packages.Package) bool { pkgs[p.Types] = p; return true }, nil)
+	result := map[*Constructor][]endpoint{}
+	var seen []endpoint
+	for _, m := range g.Modules {
+		for _, c := range m.Controllers {
+			t, ptr := receiver(c.Result)
+			if t == nil || t.TypeArgs().Len() != 0 || pkgs[t.Obj().Pkg()] == nil || t.Obj().Pkg() != g.entry.Types && !t.Obj().Exported() {
+				return nil, fmt.Errorf("%s: expected accessible non-generic controller, got %s", c.Pos, c.Result)
+			}
+			routes, err := discover(c, pkgs[t.Obj().Pkg()], t, ptr)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range routes {
+				for _, prev := range seen {
+					if conflict(prev.path, r.path) {
+						return nil, fmt.Errorf("%s: GET %s conflicts with GET %s at %s", r.pos, r.path, prev.path, prev.pos)
+					}
+				}
+				seen = append(seen, r)
+			}
+			result[c] = routes
+		}
+	}
+	return result, nil
+}
