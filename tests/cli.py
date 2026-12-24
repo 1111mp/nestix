@@ -5,6 +5,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 import socket
@@ -310,6 +311,47 @@ stub.write_text("#!/bin/sh\nexec go run .\n")
 stub.chmod(0o755)
 msg = run(project, "go", "run", ".", fail=True, env=dict(os.environ, PATH=str(stub.parent)+":"+without))
 assert "refusing to restart" in msg and msg.count(" main\n") == 2, msg
+
+
+def cancel_generation():
+    # Block the worker's version lookup. Signal only the supervisor so a
+    # process-group interrupt cannot mask a leaked generator or Go command.
+    root = copy("cancel-generation")
+    tools = root.parent / "tools"
+    tools.mkdir()
+    stub = tools / "go"
+    stub.write_text("""#!/bin/sh
+if [ -n "$GINAPP_DEV_GENERATOR" ]; then
+    echo "$PPID $$" >&2
+    exec sleep 60
+fi
+exec "$REAL_GO" "$@"
+""")
+    stub.chmod(0o755)
+    env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
+               REAL_GO=shutil.which("go"), TMPDIR=str(root.parent))
+    with sp.Popen(["ginapp", "dev"], cwd=root, env=env, start_new_session=True,
+                  stderr=sp.PIPE, bufsize=0) as proc:
+        try:
+            while select.select([proc.stderr], [], [], 15)[0]:
+                line = proc.stderr.readline()
+                assert line, "dev exited before generation"
+                if re.fullmatch(rb"\d+ \d+\n", line):
+                    worker, child = map(int, line.split())
+                    assert worker != proc.pid and os.getpgid(child) == proc.pid
+                    break
+            else:
+                raise AssertionError("generator did not start")
+            proc.send_signal(signal.SIGINT)
+            assert proc.wait(timeout=10) == 0
+            assert not (root / ".ginapp").exists()
+            assert not list(root.parent.glob("ginapp-dev-*"))
+        finally:
+            no_children(proc.pid)
+    print("cancelled generator and nested command", worker, child, flush=True)
+
+
+cancel_generation()
 
 
 def dev(mode):

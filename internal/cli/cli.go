@@ -23,7 +23,7 @@ func Run(args []string, version string) error {
 		if !launch.Forwarded() {
 			return usageError(newRoot(version), errors.New("unknown command"))
 		}
-		return withAssembly(version, func(_, overlay string) error {
+		return withAssembly(context.Background(), version, func(_, overlay string) error {
 			path, err := build(overlay, filepath.Join(".ginapp", "cache"), "app")
 			if err != nil {
 				return err
@@ -102,7 +102,12 @@ func newRoot(version string) *cobra.Command {
 	assemblyCommand := func(name, short string, run func(dir, overlay string) error) *cobra.Command {
 		return &cobra.Command{
 			Use: name, Short: short, Args: withUsage(cobra.NoArgs),
-			RunE: func(_ *cobra.Command, _ []string) error { return withAssembly(version, run) },
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				if expected := os.Getenv(devGenerator); name == "generate" && expected != "" {
+					return generateForDev(version, expected)
+				}
+				return withAssembly(cmd.Context(), version, run)
+			},
 		}
 	}
 	root.AddCommand(
@@ -118,15 +123,15 @@ func newRoot(version string) *cobra.Command {
 	return root
 }
 
-func withAssembly(version string, run func(dir, overlay string) error) error {
-	if err := preflight(version); err != nil {
+func withAssembly(ctx context.Context, version string, run func(dir, overlay string) error) error {
+	if err := checkVersion(ctx, version); err != nil {
 		return err
 	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	overlay, err := compiler.Generate(dir)
+	overlay, err := compiler.GenerateContext(ctx, dir)
 	if err != nil {
 		return err
 	}

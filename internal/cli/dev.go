@@ -5,25 +5,62 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"syscall"
 	"time"
 
-	"github.com/1111mp/gin-app/internal/compiler"
 	"github.com/1111mp/gin-app/internal/watcher"
 )
 
+const devGenerator = "GINAPP_DEV_GENERATOR"
+
+// The generator owns the package graph. Return only the published overlay path
+// to the supervisor and let the OS reclaim the heap before the final build.
 func compile(ctx context.Context, version, file string) error {
-	if err := checkVersion(ctx, version); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
 		return err
 	}
-	overlay, err := compiler.GenerateContext(ctx, ".")
+	cmd := exec.CommandContext(ctx, exe, "generate")
+	cmd.Env = append(os.Environ(), devGenerator+"="+version)
+	cmd.Stderr = os.Stderr
+	// EOF lets the worker cancel nested Go commands and clean its staging
+	// directory on both Unix and Windows. Bound shutdown if it gets stuck.
+	pipe, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	defer pipe.Close()
+	cmd.Cancel = pipe.Close
+	cmd.WaitDelay = 5 * time.Second
+	overlay, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("generate: %w", err)
 	}
-	return goCommand(ctx, "build", overlay, "-o", file, ".")
+	if !filepath.IsAbs(string(overlay)) {
+		return fmt.Errorf("generate: missing or invalid overlay path")
+	}
+	return goCommand(ctx, "build", string(overlay), "-o", file, ".")
+}
+
+func generateForDev(version, expected string) error {
+	if version != expected {
+		return fmt.Errorf("generator version changed from %s to %s; restart dev", expected, version)
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	go func() {
+		var b [1]byte
+		os.Stdin.Read(b[:])
+		cancel()
+	}()
+	return withAssembly(ctx, version, func(_, overlay string) error {
+		_, err := os.Stdout.WriteString(overlay)
+		return err
+	})
 }
 
 func dev(version string, poll bool, timeout time.Duration) error {

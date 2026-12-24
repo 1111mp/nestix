@@ -132,6 +132,20 @@ def check(tmp):
             run("ps", "-o", "pid,rss,%cpu,comm", "-p", pid + "," + str(supervisor.pid))
         controller = Path("internal/users/controller.go")
         src = controller.read_text()
+        # A failed worker must preserve both the last assembly and live PID.
+        assembly = Path(".ginapp/generated/assembly.go")
+        valid = assembly.read_bytes()
+        config = Path("ginapp.yaml")
+        pin = config.read_bytes()
+        config.write_text("cliVersion: v0.0.0-incompatible\n")
+        expect("version mismatch:")
+        expect(f"still serving v1{EXE} pid={pid}")
+        http(port)
+        if assembly.read_bytes() != valid:
+            raise RuntimeError("version mismatch replaced assembly")
+        config.write_bytes(pin)
+        expect("dev: serving ")
+        http(port)
         for route in ("members", "users", "clients"):
             start = monotonic()
             controller.write_text(src.replace("@Controller /users", "@Controller /" + route))

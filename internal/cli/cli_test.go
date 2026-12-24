@@ -101,3 +101,12 @@ func TestNewDependencyFailure(t *testing.T) {
 		t.Fatalf("partial project: %v", err)
 	}
 }
+
+func TestDevGeneratorRejectsReplacedCLI(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(devGenerator, "v1.2.3")
+	err := Run([]string{"generate"}, "v1.2.4")
+	if err == nil || !strings.Contains(err.Error(), "generator version changed from v1.2.3 to v1.2.4") {
+		t.Fatalf("expected version change before reading project files, got %v", err)
+	}
+}
