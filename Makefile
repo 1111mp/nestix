@@ -1,9 +1,12 @@
 export GOWORK := off
 
-.PHONY: test shop vet race check build
+.PHONY: test shop try vet race check build
 
 test:
 	./tests/t01.sh
+
+try:
+	@sh ./scripts/try.sh
 
 shop:
 	./tests/shop.sh

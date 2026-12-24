@@ -1,8 +1,27 @@
 # 用 gin-app 创建第一个 API
 
-当前 dev 分支尚未发布。在框架仓库运行 `./tests/shop.sh` 可从空目录自动走完整个流程，结束时删除临时应用。脚本需要 Go、Git、zip、Python 3、第三方 Go 模块下载缓存和本机回环网络。它通过临时代理提供 v0.0.0-t07，不能直接从公网安装这个测试版本。已验证环境为 macOS arm64、Go 1.27.5。
+## 本地体验未发布版本
 
-## 安装和创建
+准备 Go 1.26.4 或更高版本、Make、zip、Python 3 和 POSIX shell。首次下载第三方依赖可能需要联网。已验证 macOS arm64、Go 1.27.5。
+
+在框架仓库根目录运行一次。
+
+~~~sh
+make try
+~~~
+
+默认创建 `~/ginapp-try/shop`。本地代理使用当前框架源码快照安装 v0.0.0-t07，CLI 和模块缓存放在 shop 外。项目不使用 replace，不依赖框架仓库路径。请保留整个体验目录。已有目录（包括符号链接）会被拒绝，安装失败也不会自动删除已写入的文件。如需体验更新后的框架，指定仓库外的新路径，例如 `make try TRY_DIR="$HOME/ginapp-try-2"`。
+
+每次打开新终端先执行下面两行。若指定了其他目录，按命令输出调整路径。环境设置只影响当前终端及其子进程，关闭终端即可退出，不改全局 Go 配置。
+
+~~~sh
+cd "$HOME/ginapp-try/shop"
+. ../activate
+~~~
+
+首次进入时执行 `ginapp g module users`，然后跳到[显式接入 users](#显式接入-users)。已生成模块可直接继续编辑。若只想跑一次自动验收，可在框架仓库执行 `make shop`，它使用临时目录，另需 Git、第三方模块下载缓存和本机回环网络。
+
+## 从已发布版本安装和创建
 
 手动操作时，在框架仓库外打开一个空目录。使用可访问该版本的 Go 模块代理，把环境变量 VERSION 设为代理中已有的精确版本。项目要求 Go 1.26.4 或更高版本。
 
@@ -54,7 +73,9 @@ curl -i http://localhost:8080/api/users/missing  # 404 {"code":"USER_NOT_FOUND"}
 curl -i http://localhost:8080/users/u1           # 404
 ~~~
 
-保存 controller.go 后开发进程自动重建。写错注解或编译失败时旧服务继续响应，修复后自动重试。切换时可能短暂中断，若新进程无法启动，修复后再保存。文件事件不可用时可用 `ginapp dev --watch=poll`。按 Ctrl+C 停止。
+将 `internal/users/controller.go` 的 `@Controller /users` 改为 `@Controller /members`，保存并等终端显示下一次 `dev: serving`。此时 `curl -i http://localhost:8080/api/members/u1` 应返回 200，原路径返回 404。改回 /users 再保存，确认原路径恢复。
+
+写错注解或编译失败时旧服务继续响应，修复后自动重试。切换时可能短暂中断，若新进程无法启动，修复后再保存。文件事件不可用时可用 `ginapp dev --watch=poll`。按 Ctrl+C 停止。
 
 要让 orders 使用 users，参考 [orders 示例](../tests/shop/internal/orders)。在 orders.Module 的 Imports 中直接导入 users.Module，以 users.Lookup 作为构造参数，再把 orders.Module 加到根模块。示例使用 shop.test/store，复制时按自己的 go.mod 修改路径。只有 users.Module 显式导出的接口可跨模块注入。
 

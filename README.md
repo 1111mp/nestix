@@ -8,6 +8,10 @@ gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules
 
 Use Go 1.26.4 or newer, Git, Make, zip, Python 3 and a POSIX shell. Allow loopback connections. The current test version is unpublished.
 
+For a persistent project, run `make try` in the framework repository. It creates `~/ginapp-try/shop` with an isolated CLI and module cache next to it. Follow the [guide](docs/getting-started.md) to resume in a new terminal.
+
+For an automated, disposable test, run
+
 ~~~sh
 GOWORK=off go mod download
 GOWORK=off go mod tidy -diff
