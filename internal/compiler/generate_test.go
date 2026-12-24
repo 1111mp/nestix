@@ -180,3 +180,19 @@ func TestGeneratedShop(t *testing.T) {
 		t.Fatal("controllers did not share service")
 	}
 }
+
+func TestProtectHandwritten(t *testing.T) {
+	for _, file := range []string{virtual, ".ginapp/generated/assembly.go", ".ginapp/generated/overlay.json"} {
+		t.Run(file, func(t *testing.T) {
+			dir := t.TempDir()
+			const original = "handwritten"
+			write(t, dir, file, original)
+			if _, err := publish(t.Context(), dir, []byte(header+"package main\n")); err == nil || !strings.Contains(err.Error(), filepath.Base(file)) {
+				t.Fatalf("expected collision at %s, got %v", file, err)
+			}
+			if readSource(t, filepath.Join(dir, file)) != original {
+				t.Fatal("overwrote handwritten file")
+			}
+		})
+	}
+}

@@ -36,6 +36,7 @@ func get(ctx context.Context, in input) (any, error) {
 func TestGET(t *testing.T) {
 	h, err := gin.Build("/api/", []route.Route{
 		route.Of("/users/:id", get),
+		route.Of("/users/search", func(context.Context, struct{}) (string, error) { return "static", nil }),
 		route.Of("/no-id", get),
 	})
 	if err != nil {
@@ -48,6 +49,7 @@ func TestGET(t *testing.T) {
 		status int
 		body   string
 	}{
+		{"/api/users/search", 200, `"static"`},
 		{"/api/users/u1", 200, `{"id":"u1"}`},
 		{"/api/users/missing", 404, `{"code":"USER_NOT_FOUND"}`},
 		{"/users/u1", 404, "404 page not found"},
@@ -99,5 +101,35 @@ func TestRequestCancellation(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/users/u1", nil))
 	if w.Code != 500 {
 		t.Fatalf("request context not forwarded: %d", w.Code)
+	}
+}
+
+func TestURIValidationBeforeInvoke(t *testing.T) {
+	type number struct {
+		N int `uri:"n" binding:"gt=0"`
+	}
+	calls := 0
+	r := route.Of("/num/:n", func(_ context.Context, in number) (int, error) {
+		calls++
+		return in.N, nil
+	})
+	h, err := gin.Build("", []route.Route{r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		value         string
+		status, calls int
+		body          string
+	}{
+		{"bad", 400, 0, `{"code":"INVALID_ARGUMENT"}`},
+		{"0", 400, 0, `{"code":"INVALID_ARGUMENT"}`},
+		{"4", 200, 1, "4"},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/num/"+tc.value, nil))
+		if w.Code != tc.status || calls != tc.calls || w.Body.String() != tc.body {
+			t.Fatalf("%s: HTTP %d %s, %d calls", tc.value, w.Code, w.Body, calls)
+		}
 	}
 }

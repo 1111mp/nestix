@@ -11,7 +11,7 @@ proxy="$tmp/proxy/$module/@v"
 src="$tmp/src/$module@$version"
 mkdir -p "$proxy" "$src"
 cp go.mod go.sum LICENSE "$src/"
-# Include production files only, never the old application, secrets or fixtures.
+# Include production files only, never secrets or fixtures.
 for dir in . route internal/runtime internal/adapter/gin internal/launch internal/cli internal/watcher internal/compiler cmd/ginapp; do
     mkdir -p "$src/$dir"
     for file in "$dir"/*.go; do

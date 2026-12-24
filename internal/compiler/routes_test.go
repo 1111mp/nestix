@@ -32,6 +32,11 @@ func TestRoutes(t *testing.T) {
 		{"valid", "", "", ""},
 		{"method", "@GET /:id", "@POST /:id", "unsupported annotation"},
 		{"typo", "@GET /:id", "@GTE /:id", "unsupported annotation"},
+		{"status", "@GET /:id", "@GET /:id 201", "unsupported annotation"},
+		{"guard", "@GET", "@Guard", "unsupported annotation"},
+		{"doubleSlash", "/:id", "//:id", "unsupported annotation"},
+		{"wrongContext", "Find(context.Context", "Find(context.CancelFunc", "expected accessible"},
+		{"pointerDTO", "Find(context.Context,input)", "Find(context.Context,*input)", "expected accessible"},
 		{"path", "@GET /:id", "@GET id", "unsupported annotation"},
 		{"controller", "@Controller", "@Controler", "unsupported annotation"},
 		{"missing", "@Controller", "Controller", "missing @Controller"},
@@ -45,6 +50,9 @@ func TestRoutes(t *testing.T) {
 	for _, tc := range cases {
 		write(t, dir, tc.name+"/main.go", strings.Replace(src, tc.old, tc.new, 1))
 	}
+	const excluded = "package main\n// @POTS /bad\nfunc (*controller) Bad(){}\n"
+	write(t, dir, "valid/ignored_test.go", excluded)
+	write(t, dir, "valid/ignored.go", "//go:build ignore\n\n"+excluded)
 	roots, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly"}}, "./...")
 	if err != nil {
 		t.Fatal(err)

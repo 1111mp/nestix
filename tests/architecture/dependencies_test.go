@@ -20,7 +20,7 @@ func tool(path string) bool {
 }
 
 func lower(path string) bool {
-	return under(path, "route") || under(path, "internal/runtime") || under(path, "internal/adapter/gin")
+	return under(path, "internal/launch") || under(path, "route") || under(path, "internal/runtime") || under(path, "internal/adapter/gin")
 }
 
 // Paths are relative to the module. "." denotes the public ginapp package.
@@ -39,11 +39,11 @@ func legacy(path string) bool {
 
 func forbidden(from, to string) bool {
 	switch {
-	case under(from, "cmd/app"):
-		return to == "." || lower(to) || tool(to)
+	case legacy(to):
+		return true
 	case from == "." || lower(from):
 		// Keep the old application and the build toolchain out of the runtime.
-		return to == "." || tool(to) || legacy(to)
+		return to == "." || tool(to)
 	}
 	return false
 }
@@ -54,8 +54,9 @@ func TestBoundaries(t *testing.T) {
 		from, to string
 		block    bool
 	}{
-		{"cmd/app", "internal/app", false},
-		{"cmd/app", ".", true},
+		{"cmd/ginapp", "internal/cli", false},
+		{"internal/cli", "internal/app", true},
+		{"internal/launch", ".", true},
 		{".", "internal/runtime", false},
 		{".", "internal/app", true},
 		{".", "internal/compiler/scan", true},
@@ -82,24 +83,24 @@ func TestProductionDependencies(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
-	foundApp, foundRoot := false, false
+	foundCLI, foundRoot := false, false
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
 			t.Fatalf("invalid go list output: %q", line)
 		}
 		from := relative(fields[0])
-		if from == "cmd/app" && fields[1] == "main" {
-			foundApp = true
+		if legacy(from) {
+			t.Errorf("legacy package returned: %s", from)
+		}
+		if from == "cmd/ginapp" && fields[1] == "main" {
+			foundCLI = true
 		}
 		if from == "." {
 			foundRoot = true
 			if fields[1] != "ginapp" {
 				t.Errorf("root package = %s, want ginapp", fields[1])
 			}
-		}
-		if from != "." && !lower(from) && !under(from, "cmd/app") {
-			continue
 		}
 		for _, dep := range fields[2:] {
 			if under(dep, root) && forbidden(from, relative(dep)) {
@@ -110,8 +111,8 @@ func TestProductionDependencies(t *testing.T) {
 	if !foundRoot {
 		t.Fatal("missing ginapp root package")
 	}
-	if !foundApp {
-		t.Fatal("missing legacy cmd/app main package")
+	if !foundCLI {
+		t.Fatal("missing cmd/ginapp main package")
 	}
 }
 
