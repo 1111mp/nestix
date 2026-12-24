@@ -1,0 +1,342 @@
+// Package watcher tracks consumer source revisions for ginapp dev.
+package watcher
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+)
+
+const debounce = 150 * time.Millisecond
+
+type sources map[string][sha256.Size]byte
+
+func ignored(name string) bool {
+	return name != "." && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "vendor" || name == "testdata")
+}
+
+func source(path string) bool {
+	name := filepath.Base(path)
+	return path == "ginapp.yaml" || path == "go.mod" || path == "go.sum" || strings.HasSuffix(name, ".s") ||
+		strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go")
+}
+
+// Only the dev loop owns the index and watcher, including during compilation.
+type Monitor struct {
+	last      sources
+	watcher   *fsnotify.Watcher
+	events    <-chan fsnotify.Event
+	failures  <-chan error
+	dirs      map[string]bool
+	files     sources
+	dirty     map[string]bool
+	poll      *time.Ticker
+	ticks     <-chan time.Time
+	scanError string
+}
+
+func (m *Monitor) Close() {
+	if m.watcher != nil {
+		m.watcher.Close()
+	}
+	if m.poll != nil {
+		m.poll.Stop()
+	}
+}
+
+func (m *Monitor) fallback(reason error) {
+	m.Close()
+	*m = Monitor{last: m.last, poll: time.NewTicker(time.Second)}
+	m.ticks = m.poll.C
+	if reason != nil {
+		log.Printf("dev: fsnotify: %v; falling back to watch=poll (1s)", reason)
+	} else {
+		log.Print("dev: watch=poll (1s)")
+	}
+	m.rescan()
+}
+
+func (m *Monitor) reset() {
+	m.Close()
+	*m = Monitor{last: m.last, dirs: make(map[string]bool), dirty: make(map[string]bool)}
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		m.fallback(err)
+		return
+	}
+	m.watcher, m.events, m.failures = w, w.Events, w.Errors
+	if err = m.scan(); err != nil {
+		m.fallback(err)
+		return
+	}
+	log.Print("dev: watch=fsnotify (150ms debounce)")
+}
+
+func (m *Monitor) failure(err error, ok bool) {
+	if !ok {
+		err = errors.New("error stream closed")
+	}
+	if errors.Is(err, fsnotify.ErrEventOverflow) {
+		log.Printf("dev: %v; rebuilding watches and rescanning", err)
+		m.reset()
+	} else {
+		m.fallback(err)
+	}
+}
+
+func (m *Monitor) rescan() {
+	if err := m.scan(); err != nil {
+		m.files = nil
+		if err.Error() != m.scanError {
+			log.Printf("dev: scan: %v", err)
+			m.scanError = err.Error()
+		}
+	} else {
+		m.scanError = ""
+	}
+}
+
+func (m *Monitor) scan() error {
+	files := make(sources)
+	if err := m.walk(".", files); err != nil {
+		return err
+	}
+	m.files = files
+	return nil
+}
+
+func (m *Monitor) walk(root string, files sources) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if ignored(d.Name()) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			// Install before WalkDir lists children so writes during traversal are queued.
+			if m.watcher != nil && !m.dirs[path] {
+				if err := m.watcher.Add(path); err != nil {
+					return fmt.Errorf("watch %s: %w", path, err)
+				}
+				m.dirs[path] = true
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !source(path) {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files[path] = sha256.Sum256(data)
+		return nil
+	})
+}
+
+func (m *Monitor) mark(e fsnotify.Event) bool {
+	path := filepath.Clean(e.Name)
+	if !filepath.IsLocal(path) || ignored(filepath.Base(path)) {
+		return false
+	}
+	// A created path can be a populated directory without a source suffix.
+	if !source(path) && !m.dirs[path] {
+		if !e.Has(fsnotify.Create) {
+			return false
+		}
+		info, err := os.Lstat(path)
+		if (err == nil && !info.IsDir()) || errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+	}
+	m.dirty[path] = true
+	return true
+}
+
+// Reconcile final paths, not individual rename/write operations. A replacement
+// directory at the same name must acquire fresh watches for its new inodes.
+func (m *Monitor) flush() error {
+	for path := range m.dirty {
+		// Reconcile a dirty tree once, even when the backend also reported
+		// descendant events. Never follow a replaced ancestor into a symlink.
+		if m.hasDirtyParent(path) {
+			continue
+		}
+		if m.dirs[path] {
+			prefix := path + string(filepath.Separator)
+			for dir := range m.dirs {
+				if dir == path || strings.HasPrefix(dir, prefix) {
+					if err := m.watcher.Remove(dir); err != nil && !errors.Is(err, fsnotify.ErrNonExistentWatch) {
+						return fmt.Errorf("unwatch %s: %w", dir, err)
+					}
+					delete(m.dirs, dir)
+				}
+			}
+			for file := range m.files {
+				if strings.HasPrefix(file, prefix) {
+					delete(m.files, file)
+				}
+			}
+		}
+		delete(m.files, path)
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := m.walk(path, m.files); err != nil {
+			return err
+		}
+	}
+	clear(m.dirty)
+	return nil
+}
+
+func (m *Monitor) hasDirtyParent(path string) bool {
+	for dir := filepath.Dir(path); dir != "."; dir = filepath.Dir(dir) {
+		if m.dirty[dir] {
+			return true
+		}
+	}
+	return false
+}
+
+// New starts monitoring the current directory. Call Close after the last build.
+func New(poll bool) *Monitor {
+	m := new(Monitor)
+	if poll {
+		m.fallback(nil)
+	} else {
+		m.reset()
+	}
+	return m
+}
+
+// Next waits for an initial or changed snapshot.
+func (m *Monitor) Next(ctx context.Context) bool {
+	if _, stale := m.next(ctx, m.last, nil); stale {
+		return false
+	}
+	m.last = maps.Clone(m.files)
+	return true
+}
+
+// Finish drains events until the build completes. A stale result must never run.
+// Join the build even on cancellation so its temporary files can be removed.
+func (m *Monitor) Finish(ctx context.Context, done <-chan error) (error, bool) {
+	err, stale := m.next(ctx, m.last, done)
+	if stale {
+		m.last = nil
+	}
+	return err, stale
+}
+
+// Wait for a distinct revision, or for the compiler and any pending edits.
+// Continue draining notifications while building. Only this loop owns the index.
+func (m *Monitor) next(ctx context.Context, last sources, done <-chan error) (buildErr error, stale bool) {
+	building := done != nil
+
+	var timer *time.Timer
+	var quiet <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for ctx.Err() == nil {
+		changed := !maps.Equal(last, m.files)
+		// Once a different revision was observed, changing back cannot prove
+		// which revision the compiler read.
+		if building && changed {
+			stale = true
+		}
+		ready := done == nil && quiet == nil && m.files != nil && (building || changed)
+		// Give queued events priority over handoff, even when the compiler and
+		// watcher became ready together.
+		if ready {
+			select {
+			case e, ok := <-m.events:
+				if !ok {
+					m.fallback(errors.New("event stream closed"))
+					continue
+				}
+				if !m.mark(e) {
+					continue
+				}
+			case err, ok := <-m.failures:
+				m.failure(err, ok)
+				continue
+			default:
+				return buildErr, stale
+			}
+		} else {
+			select {
+			case <-ctx.Done():
+				continue
+			case err := <-done:
+				buildErr, done = err, nil
+				if m.poll != nil {
+					m.rescan()
+				}
+				continue
+			case <-m.ticks:
+				m.rescan()
+				// A poll may split a multi-file save. Confirm a stable
+				// snapshot before assigning a version. During compilation
+				// any observed change must still invalidate the build.
+				if building || m.files == nil || maps.Equal(last, m.files) {
+					continue
+				}
+			case <-quiet:
+				quiet = nil
+				if m.poll != nil {
+					previous := m.files
+					m.rescan()
+					if m.files == nil || maps.Equal(previous, m.files) || maps.Equal(last, m.files) {
+						continue
+					}
+					break // Still changing, restart the debounce timer.
+				}
+				if err := m.flush(); err != nil {
+					m.fallback(err)
+				}
+				continue
+			case err, ok := <-m.failures:
+				m.failure(err, ok)
+				quiet = nil
+				continue
+			case e, ok := <-m.events:
+				if !ok {
+					m.fallback(errors.New("event stream closed"))
+					quiet = nil
+					continue
+				}
+				if !m.mark(e) {
+					continue
+				}
+			}
+		}
+		if timer == nil {
+			timer = time.NewTimer(debounce)
+		} else {
+			timer.Reset(debounce)
+		}
+		quiet = timer.C
+	}
+	if done != nil {
+		<-done
+	}
+	return ctx.Err(), true
+}

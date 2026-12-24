@@ -62,7 +62,7 @@ func TestGeneratedShop(t *testing.T) {
 		t.Fatal("rebuild changed output")
 	}
 	write(t, dir, ".ginapp/generated/unrelated", "keep")
-	if _, err := publish(dir, []byte(header+"package main\nvar _ = badAssembly\n")); err == nil || !strings.Contains(err.Error(), "badAssembly") {
+	if _, err := publish(t.Context(), dir, []byte(header+"package main\nvar _ = badAssembly\n")); err == nil || !strings.Contains(err.Error(), "badAssembly") {
 		t.Fatalf("bad assembly: %v", err)
 	}
 	orders := "internal/orders/controller.go"

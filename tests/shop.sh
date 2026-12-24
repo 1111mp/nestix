@@ -6,13 +6,13 @@ export GOWORK=off
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ginapp-shop.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 module=github.com/1111mp/gin-app
-version=v0.0.0-t05
+version=v0.0.0-t06
 proxy="$tmp/proxy/$module/@v"
 src="$tmp/src/$module@$version"
 mkdir -p "$proxy" "$src" "$tmp/shop"
 cp go.mod go.sum LICENSE "$src/"
 # Include production files only, never the old application, secrets or fixtures.
-for dir in . route internal/runtime internal/adapter/gin internal/launch internal/cli internal/compiler cmd/ginapp; do
+for dir in . route internal/runtime internal/adapter/gin internal/launch internal/cli internal/watcher internal/compiler cmd/ginapp; do
     mkdir -p "$src/$dir"
     for file in "$dir"/*.go; do
         case "$file" in *_test.go) continue;; esac
@@ -24,7 +24,7 @@ printf '{"Version":"%s","Time":"2026-12-23T00:00:00Z"}\n' "$version" >"$proxy/$v
 cp go.mod "$proxy/$version.mod"
 (cd "$tmp/src" && zip -q -r -D "$proxy/$version.zip" "$module@$version")
 # A second installed version also serves as a broken-template fault injection.
-bad=v0.0.0-t05-bad
+bad=v0.0.0-t06-bad
 broken="$tmp/src/$module@$bad"
 cp -R "$src" "$broken"
 sed 's/ginapp.InstallV1(/ginapp.BadAssembly(/' "$src/internal/compiler/generate.go" >"$broken/internal/compiler/generate.go"

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,7 +14,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func preflight(actual string) error {
+func preflight(actual string) error { return checkVersion(context.Background(), actual) }
+func checkVersion(ctx context.Context, actual string) error {
 	data, err := os.ReadFile("ginapp.yaml")
 	if err != nil {
 		return err
@@ -30,7 +32,7 @@ func preflight(actual string) error {
 		return fmt.Errorf("ginapp.yaml: set cliVersion to one exact canonical version (e.g. v1.2.3)")
 	}
 	// Ask Go for the selected module, including MVS upgrades and replacements.
-	cmd := exec.Command("go", "list", "-mod=readonly", "-m", "-json", launch.Framework)
+	cmd := exec.CommandContext(ctx, "go", "list", "-mod=readonly", "-m", "-json", launch.Framework)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {

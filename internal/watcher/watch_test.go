@@ -1,0 +1,202 @@
+package watcher
+
+import (
+	"bytes"
+	"context"
+	"log"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+)
+
+func put(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func watchProject(t *testing.T) *Monitor {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	put(t, "main.go", "initial")
+	m := new(Monitor)
+	m.reset()
+	t.Cleanup(m.Close)
+	if m.watcher == nil {
+		t.Fatal("expected fsnotify")
+	}
+	return m
+}
+
+func change(t *testing.T, m *Monitor, edit func()) {
+	t.Helper()
+	m.last = maps.Clone(m.files)
+	edit()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	if !m.Next(ctx) {
+		t.Fatalf("change missed: %v", m.files)
+	}
+}
+
+func TestWatchTree(t *testing.T) {
+	m := watchProject(t)
+	move := func(a, b string) {
+		t.Helper()
+		if err := os.Rename(a, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(t, m, func() { put(t, "a/b/file.go", "new") })
+	change(t, m, func() { put(t, "a/b/file.go", "changed") })
+	change(t, m, func() { move("a", ".outside") })
+	if len(m.files) != 1 || len(m.dirs) != 1 {
+		t.Fatal(m.files, m.dirs)
+	}
+	change(t, m, func() { move(".outside", "installed") })
+	change(t, m, func() { put(t, "installed/b/file.go", "again") })
+	change(t, m, func() { move("installed", "moved") })
+	if _, ok := m.files["moved/b/file.go"]; !ok || len(m.files) != 2 || m.poll != nil {
+		t.Fatal(m.files, m.dirs)
+	}
+}
+
+func TestWatchRecovery(t *testing.T) {
+	m := watchProject(t)
+	var messages bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&messages)
+	t.Cleanup(func() { log.SetOutput(prev) })
+	old := m.watcher
+	put(t, "missed.go", "missed")
+	m.failure(fsnotify.ErrEventOverflow, true)
+	if m.watcher == nil || m.watcher == old || len(m.files) != 2 || !strings.Contains(messages.String(), "rescanning") {
+		t.Fatal(messages.String(), m.files)
+	}
+	change(t, m, func() { put(t, "missed.go", "changed") })
+	// A closed backend deterministically rejects Add for the new subtree.
+	m.watcher.Close()
+	put(t, "new/dir.go", "new")
+	m.dirty["new"] = true
+	err := m.flush()
+	if err == nil {
+		t.Fatal("expected registration error")
+	}
+	m.fallback(err)
+	if m.poll == nil || !strings.Contains(messages.String(), "watch new:") || !strings.Contains(messages.String(), "falling back to watch=poll (1s)") {
+		t.Fatal(messages.String())
+	}
+	change(t, m, func() { put(t, "main.go", "after fallback") })
+}
+
+func TestWatchFilters(t *testing.T) {
+	m := watchProject(t)
+	for _, p := range []string{"vendor/a.go", "testdata/a.go", "_tmp/a.go", ".tmp/a.go", "abc/a_test.go", "abc/go.mod", "abc/notes.txt"} {
+		put(t, p, "ignored")
+	}
+	put(t, "abc/file.s", "asm")
+	put(t, "ginapp.yaml", "pin")
+	put(t, "abc/routes_gen.go", "source")
+	put(t, "go.mod", "module")
+	put(t, "go.sum", "hash")
+	if err := m.scan(); err != nil || len(m.files) != 6 {
+		t.Fatal(err, m.files)
+	}
+}
+
+// A poll can land between adding the linker fixture and fixing the annotation.
+func TestPollMultiFileSave(t *testing.T) {
+	t.Chdir(t.TempDir())
+	put(t, "handler.go", "@POTS")
+	synctest.Test(t, func(t *testing.T) {
+		var m Monitor
+		m.fallback(nil)
+		defer m.Close()
+		m.last = m.files
+		ready := make(chan struct{})
+		go func() {
+			m.Next(t.Context())
+			close(ready)
+		}()
+		synctest.Wait()
+		put(t, "broken.s", "// empty")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		select {
+		case <-ready:
+			t.Fatal("poll started a build with only broken.s added and @POTS still present")
+		default:
+		}
+		put(t, "broken.go", "func missing()")
+		put(t, "handler.go", "@POST")
+		select {
+		case <-ready:
+		case <-time.After(3 * debounce):
+			t.Fatal("completed save was not picked up")
+		}
+		got := m.files
+		m.rescan()
+		if len(got) != 3 || !maps.Equal(got, m.files) {
+			t.Fatal("incomplete revision", got)
+		}
+	})
+}
+
+func TestDiscardChangedBuild(t *testing.T) {
+	t.Chdir(t.TempDir())
+	put(t, "main.go", "a")
+	m := New(true)
+	defer m.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if !m.Next(ctx) {
+		t.Fatal("missing initial build")
+	}
+	put(t, "main.go", "b")
+	done := make(chan error, 1)
+	done <- nil
+	if err, stale := m.Finish(ctx, done); err != nil || !stale {
+		t.Fatal(err, stale)
+	}
+	if !m.Next(ctx) || !maps.Equal(m.last, m.files) {
+		t.Fatal("missing replacement build")
+	}
+	cancel()
+	done <- context.Canceled
+	if err, stale := m.Finish(ctx, done); err != context.Canceled || !stale || len(done) != 0 {
+		t.Fatal("did not join canceled build", err, stale)
+	}
+}
+
+func TestReplaceTreeAndIgnoreOutput(t *testing.T) {
+	m := watchProject(t)
+	change(t, m, func() { put(t, "internal/users/controller.go", "first") })
+	put(t, ".next/users/controller.go", "first")
+	ctx, cancel := context.WithTimeout(t.Context(), 600*time.Millisecond)
+	defer cancel()
+	m.last = maps.Clone(m.files)
+	if err := os.Rename("internal", ".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(".next", "internal"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, ".ginapp/generated/assembly.go", "generated")
+	if m.Next(ctx) {
+		t.Fatal("identical replacement or generated file triggered a rebuild")
+	}
+	change(t, m, func() { put(t, "internal/users/controller.go", "changed") })
+	if m.poll != nil {
+		t.Fatal("unexpected fallback")
+	}
+}

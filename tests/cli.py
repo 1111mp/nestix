@@ -2,12 +2,14 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
 import subprocess as sp
 import sys
 import time
+import urllib.error
 import urllib.request
 
 tmp = Path(sys.argv[1])
@@ -70,6 +72,8 @@ for case, action in [("CLI", "generate"), ("config", "test"), ("runtime", "build
                   "framework=" + module + "@" + (bad if case == "runtime" else version),
                   "go install " + module + "/cmd/ginapp@" + pin, "go get " + module + "@" + pin]:
         assert token in msg, msg
+    assert snapshot(project) == before
+    assert run(project, broken if case == "CLI" else "ginapp", "dev", fail=True) == msg
     assert snapshot(project) == before
 
 project = copy("generate")
@@ -196,3 +200,131 @@ stub.write_text("#!/bin/sh\nexec go run .\n")
 stub.chmod(0o755)
 msg = run(project, "go", "run", ".", fail=True, env=dict(os.environ, PATH=str(stub.parent)+":"+without))
 assert "refusing to restart" in msg and msg.count(" main\n") == 2, msg
+
+
+def dev(mode):
+    root = copy(mode)
+    instrument(root)
+    assert not (root / ".ginapp").exists()
+    orders = root / "internal/orders"
+    controller = orders / "controller.go"
+    moved = controller.read_text().replace("/orders", "/sales")
+    main = root / "main.go"
+    original = main.read_text()
+    args = ["ginapp", "dev"] + (["--watch=poll"] if mode == "poll" else [])
+    logfile = tmp / (mode + ".log")
+    with listener() as sock:
+        addr = "127.0.0.1:%d" % sock.getsockname()[1]
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def http(path, status=200):
+        try:
+            with client.open("http://" + addr + "/api/" + path + "/u1", timeout=2) as r:
+                assert r.status == status and r.read() == b'{"id":"u1"}'
+        except urllib.error.HTTPError as exc:
+            assert exc.code == status, exc
+        print(mode, path, status, flush=True)
+
+    env = dict(os.environ, SHOP_ADDR=addr, TMPDIR=str(root.parent))
+    with logfile.open("w") as log, sp.Popen(args, cwd=root, env=env, start_new_session=True,
+                                           stdout=log, stderr=sp.STDOUT) as proc:
+        offset = 0
+
+        def until(token):
+            nonlocal offset
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                data = logfile.read_text()[offset:]
+                if token in data:
+                    offset += len(data)
+                    print(mode, data.strip().splitlines()[-1], flush=True)
+                    return data
+                if proc.poll() is not None:
+                    break
+                time.sleep(.05)
+            raise AssertionError(token)
+
+        pids = []
+
+        def serving(n):
+            data = until(f"dev: serving v{n} pid=")
+            pid = int(re.search(r"serving v\d+ pid=(\d+)", data)[1])
+            assert os.getpgid(pid) == proc.pid
+            pids.append(pid)
+            http("users")
+
+        def failed(n, diagnostic):
+            data = until(f"still serving v{n} pid={pids[-1]}")
+            assert diagnostic in data, data
+            http("sales")
+            assert snapshot(root / ".ginapp/generated") == valid
+
+        try:
+            serving(1)
+            assert "watch=" + mode in logfile.read_text()
+            http("orders")
+            controller.write_text(moved)
+            serving(2)
+            http("orders", 404)
+            http("sales")
+            valid = snapshot(root / ".ginapp/generated")
+            controller.write_text(moved + "\nfunc (\n")
+            failed(2, "controller.go:")
+            controller.write_text(moved)
+            serving(4)
+            controller.write_text(moved.replace("@GET", "@POTS"))
+            failed(4, "@POTS")
+            controller.write_text(moved)
+            serving(6)
+            # Go type checking accepts the declaration. Linking must fail.
+            (root / "broken.s").write_text("// empty\n")
+            (root / "broken.go").write_text("package main\nfunc missing()\nfunc init(){missing()}\n")
+            failed(6, "main.missing")
+            (root / "broken.go").unlink()
+            (root / "broken.s").unlink()
+            serving(8)
+            module_file = orders / "module.go"
+            module_file.write_text(module_file.read_text().replace("Controllers: []any{NewController},", ""))
+            controller.unlink()
+            serving(9)
+            http("sales", 404)
+            with listener() as busy:
+                port = busy.getsockname()[1]
+                main.write_text(original.replace('os.Getenv("SHOP_ADDR")', f'"127.0.0.1:{port}"'))
+                data = until("v10 start failed:")
+                assert "address already in use" in data and "not listening" in data
+                failed_pid = int(re.search(r"TRACE (\d+) main", data)[1])
+                try:
+                    os.kill(failed_pid, 0)
+                except ProcessLookupError:
+                    pass
+                else:
+                    raise AssertionError("failed child survived")
+            main.write_text(original)
+            serving(11)
+            time.sleep(1.4)
+            http("sales", 404)
+            proc.send_signal(signal.SIGINT)
+            assert proc.wait(timeout=20) == 0
+            data = logfile.read_text()
+            assert data.count("dev: preparing") == 11 and "falling back" not in data
+            assert not list(root.parent.glob("ginapp-dev-*"))
+            for pid in pids:
+                assert re.findall(rf"TRACE {pid} (\w+)", data) == ["init", "main", "start", "stop"]
+            assert data.count(" main\n") == len(pids) + 1
+            print(mode, "lifecycle 1/1/1/1 per successful PID", pids, flush=True)
+        except Exception:
+            print(logfile.read_text(), flush=True)
+            raise
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+            no_children(proc.pid)
+    with socket.socket() as check:
+        check.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        check.bind(("127.0.0.1", int(addr.split(":")[1])))
+
+
+for mode in ("fsnotify", "poll"):
+    dev(mode)

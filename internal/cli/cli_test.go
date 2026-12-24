@@ -11,7 +11,7 @@ import (
 func TestInvalidCommands(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv(launch.Marker, "")
-	for _, args := range [][]string{nil, {"unknown"}, {"test", "extra"}, {launch.Command}} {
+	for _, args := range [][]string{nil, {"unknown"}, {"test", "extra"}, {"dev", "--watch=unknown"}, {"dev", "--watch=poll", "extra"}, {launch.Command}} {
 		if err := Run(args, "v1.0.0"); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Errorf("%v: %v", args, err)
 		}

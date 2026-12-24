@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/1111mp/gin-app/internal/launch"
 	"go.uber.org/fx"
 )
 
@@ -73,6 +74,7 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 					s.served <- httpServer.Serve(ln)
 				}()
 				s.listening <- ln.Addr()
+				launch.NotifyListening(ln.Addr().String())
 				return nil
 			},
 			OnStop: func(ctx context.Context) error {

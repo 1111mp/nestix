@@ -2,6 +2,7 @@
 package compiler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -51,7 +52,10 @@ type Constructor struct {
 // Analyze loads the active build of the entry package, including dependencies
 // outside the application's module. Tests and unrelated packages are excluded.
 func Analyze(dir string) (*Graph, error) {
-	pkgs, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadAllSyntax, BuildFlags: []string{"-mod=readonly"}}, ".")
+	return loadGraph(context.Background(), dir)
+}
+func loadGraph(ctx context.Context, dir string) (*Graph, error) {
+	pkgs, err := packages.Load(&packages.Config{Context: ctx, Dir: dir, Mode: packages.LoadAllSyntax, BuildFlags: []string{"-mod=readonly"}}, ".")
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,7 +83,12 @@ func (g *Graph) render() ([]byte, error) {
 // Generate validates the staged entry without executing it and returns the
 // overlay for subsequent Go commands run in dir. Version checks belong to CLI.
 func Generate(dir string) (string, error) {
-	g, err := Analyze(dir)
+	return GenerateContext(context.Background(), dir)
+}
+
+// GenerateContext allows dev shutdown to interrupt Go commands.
+func GenerateContext(ctx context.Context, dir string) (string, error) {
+	g, err := loadGraph(ctx, dir)
 	if err != nil {
 		return "", err
 	}
@@ -90,7 +96,7 @@ func Generate(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return publish(dir, src)
+	return publish(ctx, dir, src)
 }
 
 func overlay(file string) []byte {
@@ -98,7 +104,7 @@ func overlay(file string) []byte {
 	return data
 }
 
-func publish(dir string, src []byte) (string, error) {
+func publish(ctx context.Context, dir string, src []byte) (string, error) {
 	if _, err := os.Lstat(filepath.Join(dir, virtual)); !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("cannot overlay existing %s", virtual)
 	}
@@ -144,7 +150,7 @@ func publish(dir string, src []byte) (string, error) {
 	if err = os.WriteFile(check, overlay(filepath.Join(rel, "assembly.go")), 0644); err != nil {
 		return "", err
 	}
-	cmd := exec.Command("go", "build", "-trimpath", "-mod=readonly", "-overlay="+filepath.Join(rel, "overlay.json"), "-o", os.DevNull, ".")
+	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-mod=readonly", "-overlay="+filepath.Join(rel, "overlay.json"), "-o", os.DevNull, ".")
 	cmd.Dir = dir
 	if log, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("validate assembly: %w: %s", err, strings.TrimSpace(string(log)))

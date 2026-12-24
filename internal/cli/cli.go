@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +19,11 @@ func Run(args []string, version string) error {
 		return usage()
 	}
 	switch args[0] {
+	case "dev":
+		if len(args) > 2 || len(args) == 2 && args[1] != "--watch=poll" {
+			return usage()
+		}
+		return dev(version, len(args) == 2)
 	case "generate", "test", "build":
 		if len(args) != 1 {
 			return usage()
@@ -44,7 +50,7 @@ func Run(args []string, version string) error {
 	case "generate":
 		return nil
 	case "test":
-		return goCommand("test", overlay, "-count=1", "./...")
+		return goCommand(context.Background(), "test", overlay, "-count=1", "./...")
 	case "build":
 		_, err := build(overlay, "bin", filepath.Base(dir))
 		return err
@@ -57,10 +63,10 @@ func Run(args []string, version string) error {
 	}
 }
 
-func usage() error { return errors.New("usage: ginapp generate | test | build") }
+func usage() error { return errors.New("usage: ginapp dev [--watch=poll] | generate | test | build") }
 
-func goCommand(action, overlay string, args ...string) error {
-	cmd := exec.Command("go", append([]string{action, "-trimpath", "-mod=readonly", "-overlay=" + overlay}, args...)...)
+func goCommand(ctx context.Context, action, overlay string, args ...string) error {
+	cmd := exec.CommandContext(ctx, "go", append([]string{action, "-trimpath", "-mod=readonly", "-overlay=" + overlay}, args...)...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("go %s: %w", action, err)
@@ -85,7 +91,7 @@ func build(overlay, dir, name string) (string, error) {
 	}
 	defer os.RemoveAll(stage)
 	file := filepath.Join(stage, name)
-	if err := goCommand("build", overlay, "-o", file, "."); err != nil {
+	if err := goCommand(context.Background(), "build", overlay, "-o", file, "."); err != nil {
 		return "", err
 	}
 	dst := filepath.Join(dir, name)
