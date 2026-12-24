@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -109,4 +110,42 @@ func TestWatchFilters(t *testing.T) {
 	if err := m.scan(); err != nil || len(m.files) != 4 {
 		t.Fatal(err, m.files)
 	}
+}
+
+// A poll can land between adding the linker fixture and fixing the annotation.
+func TestPollMultiFileSave(t *testing.T) {
+	t.Chdir(t.TempDir())
+	put(t, "handler.go", "@POTS")
+	synctest.Test(t, func(t *testing.T) {
+		var m monitor
+		m.fallback(nil)
+		defer m.close()
+		before := m.files
+		ready := make(chan struct{})
+		go func() {
+			new(runningApp).next(t.Context(), &m, before, nil)
+			close(ready)
+		}()
+		synctest.Wait()
+		put(t, "broken.s", "// empty")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		select {
+		case <-ready:
+			t.Fatal("poll started a build with only broken.s added and @POTS still present")
+		default:
+		}
+		put(t, "broken.go", "func missing()")
+		put(t, "handler.go", "@POST")
+		select {
+		case <-ready:
+		case <-time.After(3 * debounce):
+			t.Fatal("completed save was not picked up")
+		}
+		got := m.files
+		m.rescan()
+		if len(got) != 3 || !maps.Equal(got, m.files) {
+			t.Fatal("incomplete revision", got)
+		}
+	})
 }

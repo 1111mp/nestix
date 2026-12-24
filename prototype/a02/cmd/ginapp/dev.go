@@ -168,9 +168,22 @@ func (a *runningApp) next(ctx context.Context, m *monitor, last sources, done <-
 				continue
 			case <-m.ticks:
 				m.rescan()
-				continue
+				// A poll may split a multi-file save. Confirm a stable
+				// snapshot before assigning a version. During compilation
+				// any observed change must still invalidate the build.
+				if building || m.files == nil || maps.Equal(last, m.files) {
+					continue
+				}
 			case <-quiet:
 				quiet = nil
+				if m.poll != nil {
+					previous := m.files
+					m.rescan()
+					if m.files == nil || maps.Equal(previous, m.files) || maps.Equal(last, m.files) {
+						continue
+					}
+					break // Still changing, restart the debounce timer.
+				}
 				if err := m.flush(); err != nil {
 					m.fallback(err)
 				}
