@@ -93,7 +93,7 @@ python3 "$repo/tests/cli.py" "$tmp" "$version" "$bad"
 GINAPP_TEST_SHOP="$PWD" "$tmp/compiler.test" -test.run '^Test(Standalone|Generated)Shop$' -test.v
 go list -overlay=.ginapp/generated/overlay.json -mod=readonly -deps . >"$tmp/deps"
 grep -Fx "$module" "$tmp/deps"
-if grep -E "^$module/(cmd|internal/(cli|compiler|watcher))(/|$)|^github.com/fsnotify/fsnotify$|^golang.org/x/tools/" "$tmp/deps"; then
+if grep -E "^$module/(cmd|internal/(cli|compiler|watcher))(/|$)|^github.com/spf13/(cobra|pflag)$|^github.com/inconshreveable/mousetrap$|^github.com/fsnotify/fsnotify$|^golang.org/x/tools/" "$tmp/deps"; then
     echo "shop depends on tooling" >&2
     exit 1
 fi

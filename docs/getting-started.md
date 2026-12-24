@@ -16,6 +16,8 @@ cd shop
 ginapp g module users
 ~~~
 
+在项目外也能用 `ginapp --help` 查看命令，或用 `ginapp help g module`、`ginapp dev --help` 查看具体用法。查看帮助不会生成文件或启动应用。
+
 `new` 以目录名作为 Go 模块路径，写入 main.go、app.module.go、ginapp.yaml、.gitignore、go.mod 和 go.sum。若使用自有模块路径，先运行 `go mod edit -module=example.com/shop`，同步调整下文的导入路径。CLI、ginapp.yaml 的 cliVersion 和 go.mod 最终选中的框架版本须一致。
 
 `g module users` 创建 internal/users 下的 module.go、service.go、controller.go 和 controller_test.go。名称以小写英文字母开头，后续可用小写字母、数字和下划线，避开 Go 关键字和保留目录。项目或模块目录已存在时命令会退出，保留手写修改。示例数据仅在内存中。

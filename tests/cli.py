@@ -181,6 +181,7 @@ func mark(s string) { fmt.Println("TRACE", os.Getpid(), s) }
 func init() { mark("init") }
 func main() { mark("main")
  if path := os.Getenv("SHOP_PID"); path != "" {
+  if fmt.Sprint(os.Args[1:]) != os.Getenv("SHOP_ARGS") { panic("application arguments changed") }
   if err := os.WriteFile(path, []byte(fmt.Sprint(os.Getpid())),0600); err != nil { panic(err) }
  }''').replace('":8080"', 'os.Getenv("SHOP_ADDR")')
     main.write_text(text.rstrip()[:-1] + 'mark("stop")\n}\n')
@@ -204,6 +205,7 @@ def serve(root, args, compat, group=False, diamond=False):
     env["SHOP_ADDR"] = addr
     if compat:
         env["SHOP_PID"] = str(tmp / "server.pid")
+        env["SHOP_ARGS"] = "[" + " ".join(args[3:]) + "]"
     with sp.Popen(args, cwd=root, env=env, start_new_session=True, text=True,
                   stdout=sp.PIPE, stderr=sp.STDOUT) as proc:
         try:
@@ -290,7 +292,7 @@ serve(project, ["./bin/shop"], False, diamond=True)
 project = copy("compat")
 instrument(project)
 serve(project, ["go", "run", "."], True)
-serve(project, ["go", "run", "."], True, group=True)
+serve(project, ["go", "run", ".", "--help", "--watch=app", "--", "arg"], True, group=True)
 with listener() as sock:
     env = dict(os.environ, SHOP_ADDR="127.0.0.1:%d" % sock.getsockname()[1])
     msg = run(project, "go", "run", ".", fail=True, env=env)

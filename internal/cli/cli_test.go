@@ -13,11 +13,36 @@ func TestInvalidCommands(t *testing.T) {
 	t.Setenv(launch.Marker, "")
 	for _, args := range [][]string{
 		nil, {"new"}, {"new", "shop", "extra"}, {"g"}, {"g", "module"}, {"g", "controller", "users"},
-		{"unknown"}, {"test", "extra"}, {"dev", "--watch=unknown"}, {"dev", "--watch=poll", "extra"}, {launch.Command},
+		{"unknown"}, {"test", "extra"}, {"dev", "--watch=unknown"}, {"dev", "--watch=poll", "extra"},
+		{"dev", "--watch"}, {"dev", "--watch="}, {"dev", "--watch=poll", "--watch=poll"},
+		{"dev", "--unknown"}, {"test", "--watch=poll"}, {"generate", "extra"}, {"build", "--bad"},
+		{"g", "module", "users", "extra"}, {launch.Command}, {launch.Command, "--help"},
 	} {
 		if err := Run(args, "v1.0.0"); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Errorf("%v: %v", args, err)
 		}
+	}
+}
+
+func TestHelpWithoutProject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", "")
+	for _, args := range [][]string{
+		{"--help"}, {"-h"}, {"help"}, {"new", "shop", "--help"}, {"g", "--help"},
+		{"g", "module", "users", "-h"}, {"help", "g", "module"}, {"dev", "--watch=poll", "--help"},
+		{"generate", "-h"}, {"test", "--help"}, {"build", "--help"},
+	} {
+		root := newRoot("(devel)")
+		var out strings.Builder
+		root.SetOut(&out)
+		root.SetArgs(args)
+		if err := root.Execute(); err != nil || !strings.Contains(out.String(), "Usage:") ||
+			strings.Contains(out.String(), launch.Command) {
+			t.Errorf("%v: %v, output %q", args, err, out.String())
+		}
+	}
+	if entries, err := os.ReadDir("."); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected files: %v %v", entries, err)
 	}
 }
 
