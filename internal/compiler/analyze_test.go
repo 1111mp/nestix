@@ -229,3 +229,72 @@ func TestDiamond(t *testing.T) {
 		t.Fatalf("expected indirect visibility failure, got %v", err)
 	}
 }
+
+// A side-effect import can mutate a module without importing ginapp. A
+// controller's defining package can also be independent of the framework.
+func TestSelectiveLoad(t *testing.T) {
+	dir := fixture(t)
+	write(t, dir, "main.go", `package main
+import app "github.com/1111mp/gin-app"
+import "shop.test/store/features"
+import _ "shop.test/store/hooks"
+func main(){ app.New(features.Module) }`)
+	write(t, dir, "hooks/hooks.go", `package hooks
+import "shop.test/store/features"
+func init(){ features.Module.Controllers = nil }`)
+	const feature = `package features
+import app "github.com/1111mp/gin-app"
+var Module = app.Module{}`
+	write(t, dir, "features/module.go", feature)
+	if _, err := Analyze(dir); err == nil || !strings.Contains(err.Error(), "hooks.go:3:") || !strings.Contains(err.Error(), "dynamic module modification") {
+		t.Fatalf("indirect mutation: %v", err)
+	}
+	write(t, dir, "hooks/hooks.go", "package hooks")
+	g, err := Analyze(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Root.Package.Imports[framework].Syntax) != 0 {
+		t.Fatal("loaded framework syntax for a simple module")
+	}
+	write(t, dir, "features/module.go", `package features
+import app "github.com/1111mp/gin-app"
+import "shop.test/store/api"
+var Module = app.Module{Controllers: []any{api.New}}`)
+	const api = `package api
+import "context"
+// @Controller /split
+type Controller struct{}
+func New() *Controller { return nil }
+// @GET /data
+func (*Controller) Data(context.Context, struct{})(string,error){return "",nil}`
+	write(t, dir, "api/controller.go", api)
+	g, err = Analyze(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := g.render()
+	if err != nil || !strings.Contains(string(src), `"/split/data"`) {
+		t.Fatalf("split controller: %v %s", err, src)
+	}
+	write(t, dir, "api/controller.go", api+"\nfunc invalid(){ _ = undefinedName }")
+	if _, err := Analyze(dir); err == nil || !strings.Contains(err.Error(), "controller.go:8:") || !strings.Contains(err.Error(), "undefinedName") {
+		t.Fatalf("dependency diagnostics: %v", err)
+	}
+}
+
+func TestExternalConstructorDiagnostic(t *testing.T) {
+	dir := fixture(t)
+	write(t, dir, "main.go", `package main
+import app "github.com/1111mp/gin-app"
+import "shop.test/store/services"
+var Root = app.Module{Providers: []any{services.New}}
+func main(){ app.New(Root) }`)
+	write(t, dir, "services/service.go", `package services
+type Service struct{}
+func New(missing string) *Service {return nil}`)
+	_, err := Analyze(dir)
+	if err == nil || !strings.Contains(err.Error(), "service.go:3:10:") || !strings.Contains(err.Error(), "missing provider") {
+		t.Fatalf("expected source location for external constructor: %v", err)
+	}
+}

@@ -54,15 +54,74 @@ type Constructor struct {
 func Analyze(dir string) (*Graph, error) {
 	return loadGraph(context.Background(), dir)
 }
+
 func loadGraph(ctx context.Context, dir string) (*Graph, error) {
-	pkgs, err := packages.Load(&packages.Config{Context: ctx, Dir: dir, Mode: packages.LoadAllSyntax, BuildFlags: []string{"-mod=readonly"}}, ".")
+	// Discover consumers without parsing the framework and its dependencies.
+	// Match the staged build flags so go list -export can reuse its cache.
+	cfg := &packages.Config{
+		Context: ctx, Dir: dir,
+		Mode:       packages.NeedName | packages.NeedImports | packages.NeedDeps,
+		BuildFlags: []string{"-mod=readonly", "-trimpath"},
+	}
+	meta, err := packages.Load(cfg, ".")
 	if err != nil {
 		return nil, err
 	}
-	if len(pkgs) != 1 {
-		return nil, fmt.Errorf("expected one entry package, got %d", len(pkgs))
+	if len(meta) != 1 {
+		return nil, fmt.Errorf("expected one entry package, got %d", len(meta))
 	}
-	return analyze(pkgs[0])
+	entry := meta[0].PkgPath
+	paths := []string{"."}
+	visitConsumers(meta[0], func(p *packages.Package) {
+		if p != meta[0] {
+			paths = append(paths, p.PkgPath)
+		}
+	})
+	// Load all declarations in the same type universe. Never combine objects
+	// from separate packages.Load calls.
+	cfg.Mode = packages.LoadSyntax
+	roots, err := packages.Load(cfg, paths...)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range roots {
+		if p.PkgPath == entry && !p.IllTyped {
+			g, err := analyze(p)
+			if err == nil && g.hasControllerSources(roots) {
+				return g, nil
+			}
+			break
+		}
+	}
+	// Export data omits comments and precise parameter positions.
+	// Keep full analysis for split controller packages and diagnostics.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	cfg.Mode = packages.LoadAllSyntax
+	roots, err = packages.Load(cfg, ".")
+	if err != nil {
+		return nil, err
+	}
+	if len(roots) != 1 {
+		return nil, fmt.Errorf("expected one entry package, got %d", len(roots))
+	}
+	return analyze(roots[0])
+}
+
+func (g *Graph) hasControllerSources(roots []*packages.Package) bool {
+	sources := make(map[*types.Package]bool)
+	for _, p := range roots {
+		sources[p.Types] = true
+	}
+	for _, m := range g.Modules {
+		for _, c := range m.Controllers {
+			if t, _ := receiver(c.Result); t != nil && !sources[t.Obj().Pkg()] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 type declaration struct {
@@ -75,6 +134,23 @@ type analyzer struct {
 	decls   map[*types.Var]declaration
 	modules map[*types.Var]*Module
 	writes  map[*types.Var]token.Position
+}
+
+func visitConsumers(entry *packages.Package, visit func(*packages.Package)) {
+	// A package may write an imported declaration without importing ginapp
+	// directly. Index the reverse dependency closure, skipping the framework itself.
+	consumers := map[string]bool{framework: true}
+	packages.Visit([]*packages.Package{entry}, func(p *packages.Package) bool {
+		return p.PkgPath != framework
+	}, func(p *packages.Package) {
+		for path := range p.Imports {
+			if consumers[path] {
+				consumers[p.PkgPath] = true
+				visit(p)
+				break
+			}
+		}
+	})
 }
 
 func analyze(entry *packages.Package) (*Graph, error) {
@@ -91,20 +167,7 @@ func analyze(entry *packages.Package) (*Graph, error) {
 	if len(diagnostics) > 0 {
 		return nil, errors.Join(diagnostics...)
 	}
-	// A package may write an imported declaration without importing ginapp
-	// directly. Index the reverse dependency closure, skipping the framework itself.
-	consumers := map[string]bool{framework: true}
-	packages.Visit([]*packages.Package{entry}, func(p *packages.Package) bool {
-		return p.PkgPath != framework
-	}, func(p *packages.Package) {
-		for path := range p.Imports {
-			if consumers[path] {
-				consumers[p.PkgPath] = true
-				a.index(p)
-				break
-			}
-		}
-	})
+	visitConsumers(entry, a.index)
 	var root *ast.CallExpr
 	for _, file := range entry.Syntax {
 		for _, decl := range file.Decls {
