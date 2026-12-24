@@ -2,7 +2,7 @@ module shop.test/store
 
 go 1.26.4
 
-require github.com/1111mp/gin-app v0.0.0-t04
+require github.com/1111mp/gin-app v0.0.0-t05
 
 require (
 	github.com/bytedance/gopkg v0.1.4 // indirect

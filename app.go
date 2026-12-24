@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/1111mp/gin-app/internal/adapter/gin"
+	"github.com/1111mp/gin-app/internal/launch"
 	"github.com/1111mp/gin-app/internal/runtime"
 	"github.com/1111mp/gin-app/route"
 )
@@ -67,8 +68,12 @@ func (a *App) run(ctx context.Context, addr string) error {
 	}
 
 	m := a.root
-	if assembly == nil && len(m.Imports)+len(m.Providers)+len(m.Controllers)+len(m.Exports) != 0 {
-		return errors.New("ginapp: missing generated module assembly")
+	if assembly == nil {
+		// Keep standalone empty applications usable outside a CLI project.
+		_, err := os.Stat("ginapp.yaml")
+		if launch.Forwarded() || !errors.Is(err, os.ErrNotExist) || len(m.Imports)+len(m.Providers)+len(m.Controllers)+len(m.Exports) != 0 {
+			return handoff()
+		}
 	}
 	var routes []route.Route
 	options, err := runtime.Assembly(assembly, &routes)

@@ -26,6 +26,7 @@ func TestListen(t *testing.T) {
 }
 
 func TestMissingAssembly(t *testing.T) {
+	t.Setenv("GINAPP_HANDOFF", "1")
 	called := false
 	app := New(Module{Providers: []any{func() int { called = true; return 1 }}})
 	if err := app.Listen("invalid"); err == nil || !strings.Contains(err.Error(), "assembly") || called {
