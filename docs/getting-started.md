@@ -52,7 +52,7 @@ ginapp build
 go run .
 ~~~
 
-Windows 的 dev 由 CLI 转发 HTTP 到本机临时端口，标准输入用于退出通知，应用看到的连接对端为回环地址。生产二进制和兼容入口直接监听。替换正在运行的 exe 前请先停止它。
+Windows 和 Unix 下均由应用直接监听端口。替换正在运行的 exe 前请先停止它。
 
 ## 从已发布版本安装和创建
 
@@ -108,9 +108,13 @@ curl -i http://localhost:8080/users/u1           # 404
 
 将 `internal/users/controller.go` 的 `@Controller /users` 改为 `@Controller /members`，保存并等终端显示下一次 `dev: serving`。此时 `curl -i http://localhost:8080/api/members/u1` 应返回 200，原路径返回 404。改回 /users 再保存，确认原路径恢复。
 
-写错注解、编译失败、新进程启动失败或等待就绪超时时，旧服务继续响应。看到 `still serving` 后修复并保存即可重试。首次启动失败时没有旧服务，终端显示 `not listening`。默认等待新进程就绪 32 秒，可用 `ginapp dev --ready-timeout=10s` 调整。开发模式仅使用 fsnotify，连续保存合并 150 ms。监听失败会报错并停止服务，修复目录权限、系统监听额度等问题后重新启动。按 Ctrl+C 停止。
+默认用 fsnotify 监听文件变更，连续保存合并 150 ms。若共享目录收不到事件，可显式运行 `ginapp dev --watch=poll`，每秒扫描一次。fsnotify 遇到无法恢复的错误会报告原因并清理退出，不会自动改用轮询。
 
-开发模式下新旧进程会短暂并存。Unix 上地址不变时复用监听端口，新进程完成启动钩子并取得监听套接字后，旧进程才开始退出。启动钩子涉及独占资源或后台任务时要考虑重叠运行。就绪后发生的业务错误或崩溃不会触发回滚。详见 [T08b](architecture/T06.md#t08b-就绪保护)。
+- 写错注解、生成或构建失败时，已有服务继续运行，终端显示 `still serving`。
+- 构建成功后先停止旧服务，再启动新服务。重启期间请求可能失败，使用 `:0` 时端口可能变化。
+- 端口冲突、启动异常或超时后，终端显示 `not listening`，CLI 继续监听。修复并保存即可重试。默认等待绑定端口 32 秒，可用 `ginapp dev --ready-timeout=10s` 调整。
+
+开发模式下应用的标准输入用于退出通知。按 Ctrl+C 停止。详见 [开发模式](architecture/T06.md)。
 
 要让 orders 使用 users，参考 [orders 示例](../tests/shop/internal/orders)。在 orders.Module 的 Imports 中直接导入 users.Module，以 users.Lookup 作为构造参数，再把 orders.Module 加到根模块。示例使用 shop.test/store，复制时按自己的 go.mod 修改路径。只有 users.Module 显式导出的接口可跨模块注入。
 

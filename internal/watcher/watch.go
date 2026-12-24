@@ -33,19 +33,25 @@ func source(path string) bool {
 
 // Only the dev loop owns the index and watcher, including during compilation.
 type Monitor struct {
-	last     sources
-	watcher  *fsnotify.Watcher
-	events   <-chan fsnotify.Event
-	failures <-chan error
-	dirs     map[string]bool
-	files    sources
-	dirty    map[string]bool
-	err      error
+	last      sources
+	watcher   *fsnotify.Watcher
+	events    <-chan fsnotify.Event
+	failures  <-chan error
+	dirs      map[string]bool
+	files     sources
+	dirty     map[string]bool
+	err       error
+	poll      *time.Ticker
+	ticks     <-chan time.Time
+	scanError string
 }
 
 func (m *Monitor) Close() {
 	if m.watcher != nil {
 		m.watcher.Close()
+	}
+	if m.poll != nil {
+		m.poll.Stop()
 	}
 }
 
@@ -77,6 +83,18 @@ func (m *Monitor) failure(err error, ok bool) {
 	}
 }
 
+func (m *Monitor) rescan() {
+	if err := m.scan(); err != nil {
+		m.files = nil
+		if err.Error() != m.scanError {
+			log.Printf("dev: scan: %v", err)
+			m.scanError = err.Error()
+		}
+	} else {
+		m.scanError = ""
+	}
+}
+
 func (m *Monitor) scan() error {
 	files := make(sources)
 	if err := m.walk(".", files); err != nil {
@@ -99,7 +117,7 @@ func (m *Monitor) walk(root string, files sources) error {
 		}
 		if d.IsDir() {
 			// Install before WalkDir lists children so writes during traversal are queued.
-			if !m.dirs[path] {
+			if m.watcher != nil && !m.dirs[path] {
 				if err := m.watcher.Add(path); err != nil {
 					return fmt.Errorf("watch %s: %w", path, err)
 				}
@@ -185,9 +203,16 @@ func (m *Monitor) hasDirtyParent(path string) bool {
 }
 
 // New starts monitoring the current directory. Call Close after the last build.
-func New() *Monitor {
+func New(poll bool) *Monitor {
 	m := new(Monitor)
-	m.reset()
+	if poll {
+		m.poll = time.NewTicker(time.Second)
+		m.ticks = m.poll.C
+		log.Print("dev: watch=poll (1s)")
+		m.rescan()
+	} else {
+		m.reset()
+	}
 	return m
 }
 
@@ -257,9 +282,28 @@ func (m *Monitor) next(ctx context.Context, last sources, cancel context.CancelF
 				continue
 			case err := <-done:
 				buildErr, done = err, nil
+				if m.poll != nil {
+					m.rescan()
+				}
 				continue
+			case <-m.ticks:
+				m.rescan()
+				// A poll may split a multi-file save. Confirm a stable
+				// snapshot before assigning a version. During compilation
+				// any observed change must still invalidate the build.
+				if building || m.files == nil || maps.Equal(last, m.files) {
+					continue
+				}
 			case <-quiet:
 				quiet = nil
+				if m.poll != nil {
+					previous := m.files
+					m.rescan()
+					if m.files == nil || maps.Equal(previous, m.files) || maps.Equal(last, m.files) {
+						continue
+					}
+					break // Still changing, restart the debounce timer.
+				}
 				if err := m.flush(); err != nil {
 					m.err = err
 				}

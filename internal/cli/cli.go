@@ -74,7 +74,7 @@ func newRoot(version string) *cobra.Command {
 		Args: withUsage(cobra.ExactArgs(1)),
 		RunE: func(_ *cobra.Command, args []string) error { return newModule(args[0], version) },
 	})
-
+	var poll bool
 	var timeout time.Duration
 	develop := &cobra.Command{
 		Use: "dev", Short: "Run the application and rebuild on changes",
@@ -83,10 +83,17 @@ func newRoot(version string) *cobra.Command {
 			if timeout <= 0 {
 				return usageError(cmd, errors.New("--ready-timeout must be positive"))
 			}
-			return dev(version, timeout)
+			return dev(version, poll, timeout)
 		},
 	}
 	develop.Flags().DurationVar(&timeout, "ready-timeout", 32*time.Second, "maximum wait for application readiness")
+	develop.Flags().Func("watch", "use `poll` instead of filesystem events", func(value string) error {
+		if value != "poll" || poll {
+			return errors.New("expected --watch=poll at most once")
+		}
+		poll = true
+		return nil
+	})
 	root.AddCommand(group, develop, &cobra.Command{
 		Use: "new NAME", Short: "Create a project in a new directory",
 		Args: withUsage(cobra.ExactArgs(1)),

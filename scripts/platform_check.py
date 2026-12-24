@@ -155,9 +155,11 @@ def check(tmp):
         def reject(source, diagnostic):
             main.write_text(source)
             failed = expect("start failed:")
-            if "still serving" not in failed or diagnostic not in failed:
+            if "not listening" not in failed or diagnostic not in failed:
                 raise RuntimeError(failed)
-            http(port, "clients")
+            with socket.socket() as probe:
+                if probe.connect_ex((HOST, port)) == 0:
+                    raise RuntimeError("old service survived restart")
 
         with socket.socket() as occupied:
             occupied.bind((HOST, 0))

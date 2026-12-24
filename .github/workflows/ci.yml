@@ -18,7 +18,6 @@ jobs:
       - run: go mod download
       - run: go mod tidy -diff
       - run: make check
-      - run: go test -race -tags ginapp_relay ./internal/cli
   native:
     strategy:
       fail-fast: false

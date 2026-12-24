@@ -1,4 +1,4 @@
-//go:build unix && ginapp_relay
+//go:build !windows
 
 package cli
 
@@ -7,7 +7,7 @@ import (
 	"os/exec"
 )
 
-// Exercise the relay on Unix without needing Windows handle inheritance.
+// ExtraFiles starts at descriptor 3.
 func inheritStatus(cmd *exec.Cmd, w *os.File) (uintptr, error) {
 	cmd.ExtraFiles = []*os.File{w}
 	return 3, nil

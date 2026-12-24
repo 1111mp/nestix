@@ -29,7 +29,7 @@ func watchProject(t *testing.T) *Monitor {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	put(t, "main.go", "initial")
-	m := New()
+	m := New(false)
 	t.Cleanup(m.Close)
 	if m.watcher == nil {
 		t.Fatal("expected fsnotify")
@@ -199,4 +199,23 @@ func TestReplaceTreeAndIgnoreOutput(t *testing.T) {
 		t.Fatal("identical replacement or generated file triggered a rebuild")
 	}
 	change(t, m, func() { put(t, "internal/users/controller.go", "changed") })
+}
+
+func TestExplicitPoll(t *testing.T) {
+	t.Chdir(t.TempDir())
+	put(t, "main.go", "a")
+	m := New(true)
+	defer m.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	if m.watcher != nil || m.poll == nil || !m.Next(ctx) {
+		t.Fatal("expected explicit polling")
+	}
+	put(t, "main.go", "b")
+	done := make(chan error, 1)
+	done <- nil
+	if err, stale := m.Finish(ctx, cancel, done); err != nil || !stale || !m.Next(ctx) {
+		t.Fatal("missed edit during build", err)
+	}
+	change(t, m, func() { put(t, "internal/users/controller.go", "new") })
 }
