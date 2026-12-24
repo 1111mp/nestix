@@ -1,5 +1,7 @@
 # gin-app
 
+> dev 分支的新框架尚未发布，创建独立应用请看 [CLI 上手指南](docs/getting-started.md)。下文介绍原应用模板。
+
 [English](README.md) | 简体中文
 
 gin-app 是基于 **Gin** 和 **Uber Fx** 的 Go 模块化 REST API 项目模板，提供常见后端能力和清晰的项目结构，方便开发业务功能。

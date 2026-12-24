@@ -1,0 +1,20 @@
+package {{.Name}}
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/1111mp/gin-app/route"
+)
+
+func TestGet(t *testing.T) {
+	c := NewController(NewService())
+	got, err := c.Get(t.Context(), getInput{ID: "{{.ID}}"})
+	if err != nil || got.ID != "{{.ID}}" {
+		t.Fatalf("{{.ID}}: got %+v, %v", got, err)
+	}
+	var public *route.Error
+	if _, err := c.Get(t.Context(), getInput{ID: "missing"}); !errors.As(err, &public) || public.Status != 404 || public.Code != "{{.Code}}_NOT_FOUND" {
+		t.Fatalf("missing: got %v, want 404 {{.Code}}_NOT_FOUND", err)
+	}
+}

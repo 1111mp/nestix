@@ -1,0 +1,69 @@
+# 用 gin-app 创建第一个 API
+
+当前 dev 分支尚未发布。在框架仓库运行 `./tests/shop.sh` 可从空目录自动走完整个流程，结束时删除临时应用。脚本需要 Go、Git、zip、Python 3、第三方 Go 模块下载缓存和本机回环网络。它通过临时代理提供 v0.0.0-t07，不能直接从公网安装这个测试版本。已验证环境为 macOS arm64、Go 1.27.5。
+
+## 安装和创建
+
+手动操作时，在框架仓库外打开一个空目录。使用可访问该版本的 Go 模块代理，把环境变量 VERSION 设为代理中已有的精确版本。项目要求 Go 1.26.4 或更高版本。
+
+~~~sh
+export GOWORK=off
+export GOBIN="$(pwd)/tools"
+export PATH="$GOBIN:$PATH"
+go install "github.com/1111mp/gin-app/cmd/ginapp@${VERSION:?请先设置固定版本}"
+ginapp new shop
+cd shop
+ginapp g module users
+~~~
+
+`new` 以目录名作为 Go 模块路径，写入 main.go、app.module.go、ginapp.yaml、.gitignore、go.mod 和 go.sum。若使用自有模块路径，先运行 `go mod edit -module=example.com/shop`，同步调整下文的导入路径。CLI、ginapp.yaml 的 cliVersion 和 go.mod 最终选中的框架版本须一致。
+
+`g module users` 创建 internal/users 下的 module.go、service.go、controller.go 和 controller_test.go。名称以小写英文字母开头，后续可用小写字母、数字和下划线，避开 Go 关键字和保留目录。项目或模块目录已存在时命令会退出，保留手写修改。示例数据仅在内存中。
+
+## 显式接入 users
+
+将 app.module.go 改为以下内容。未导入的模块不会注册路由。
+
+~~~go
+package main
+
+import (
+    "github.com/1111mp/gin-app"
+    "shop/internal/users"
+)
+
+var AppModule = ginapp.Module{
+    Imports: []ginapp.Module{users.Module},
+}
+~~~
+
+~~~sh
+gofmt -w app.module.go
+go test ./...
+go build ./...
+ginapp dev
+~~~
+
+另开终端测试。main.go 中的全局前缀 /api、控制器的 @Controller /users 和方法的 @GET /:id 共同决定请求路径。
+
+~~~sh
+curl -i http://localhost:8080/api/users/u1       # 200 {"id":"u1"}
+curl -i http://localhost:8080/api/users/missing  # 404 {"code":"USER_NOT_FOUND"}
+curl -i http://localhost:8080/users/u1           # 404
+~~~
+
+保存 controller.go 后开发进程自动重建。写错注解或编译失败时旧服务继续响应，修复后自动重试。切换时可能短暂中断，若新进程无法启动，修复后再保存。文件事件不可用时可用 `ginapp dev --watch=poll`。按 Ctrl+C 停止。
+
+要让 orders 使用 users，参考 [orders 示例](../tests/shop/internal/orders)。在 orders.Module 的 Imports 中直接导入 users.Module，以 users.Lookup 作为构造参数，再把 orders.Module 加到根模块。示例使用 shop.test/store，复制时按自己的 go.mod 修改路径。只有 users.Module 显式导出的接口可跨模块注入。
+
+## 测试与交付
+
+~~~sh
+ginapp test
+ginapp build
+./bin/shop
+~~~
+
+dev、test 和 build 都先检查版本并生成装配，可独立从干净检出运行。`ginapp generate` 可单独校验和生成。原生 Go 测试和编译只检查普通源码，CI 应运行上述 CLI 测试、构建并对产物发起 HTTP 请求。部署只需复制 bin/shop。提交源码、测试、go.mod、go.sum、ginapp.yaml 和 .gitignore，忽略 /.ginapp/ 与 /bin/。可删除 .ginapp 后重新生成。
+
+`go run .` 兼容启动需要 PATH 中有同版 CLI，init 和 main 可能执行两次。入口只声明配置，将资源初始化和清理放入应用生命周期。不要用原生 `go build .` 交付启动器。

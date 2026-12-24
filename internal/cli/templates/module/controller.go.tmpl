@@ -1,0 +1,26 @@
+package {{.Name}}
+
+import (
+	"context"
+	"errors"
+
+	"github.com/1111mp/gin-app/route"
+)
+
+// @Controller /{{.Name}}
+type Controller struct{ svc *service }
+
+func NewController(s *service) *Controller { return &Controller{svc: s} }
+
+type getInput struct {
+	ID string `uri:"id" binding:"required"`
+}
+
+// @GET /:id
+func (c *Controller) Get(ctx context.Context, in getInput) ({{.Model}}, error) {
+	u, err := c.svc.Get(ctx, in.ID)
+	if errors.Is(err, ErrNotFound) {
+		return {{.Model}}{}, &route.Error{Status: 404, Code: "{{.Code}}_NOT_FOUND"}
+	}
+	return u, err
+}

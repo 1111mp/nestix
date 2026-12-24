@@ -16,18 +16,18 @@ type Lookup interface {
 }
 
 type service struct {
-	users map[string]User
+	items map[string]User
 }
 
 func NewService() *service {
-	return &service{users: map[string]User{"u1": {ID: "u1"}}}
+	return &service{items: map[string]User{"u1": {ID: "u1"}}}
 }
 
 func (s *service) Get(ctx context.Context, id string) (User, error) {
 	if err := ctx.Err(); err != nil {
 		return User{}, err
 	}
-	u, ok := s.users[id]
+	u, ok := s.items[id]
 	if !ok {
 		return User{}, ErrNotFound
 	}

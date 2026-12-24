@@ -11,7 +11,10 @@ import (
 func TestInvalidCommands(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv(launch.Marker, "")
-	for _, args := range [][]string{nil, {"unknown"}, {"test", "extra"}, {"dev", "--watch=unknown"}, {"dev", "--watch=poll", "extra"}, {launch.Command}} {
+	for _, args := range [][]string{
+		nil, {"new"}, {"new", "shop", "extra"}, {"g"}, {"g", "module"}, {"g", "controller", "users"},
+		{"unknown"}, {"test", "extra"}, {"dev", "--watch=unknown"}, {"dev", "--watch=poll", "extra"}, {launch.Command},
+	} {
 		if err := Run(args, "v1.0.0"); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Errorf("%v: %v", args, err)
 		}
@@ -42,5 +45,34 @@ func TestVersionPin(t *testing.T) {
 	write("local/go.mod", "module "+launch.Framework+"\n")
 	if err := preflight("v1.2.3"); err == nil || !strings.Contains(err.Error(), "framework=./local@") {
 		t.Fatal(err)
+	}
+}
+
+func TestScaffoldRejectsUnsafeInput(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, name := range []string{"", "..", "a/b", "../users", "/tmp/shop", "x\\y", "_blank", "0abc", "a-b", "main", "vendor", "testdata", "type", "ginapp", "a\nb"} {
+		for _, args := range [][]string{{"new", name}, {"g", "module", name}} {
+			if err := Run(args, "v1.2.3"); err == nil || !strings.Contains(err.Error(), "invalid name") {
+				t.Errorf("%q: %v", args, err)
+			}
+		}
+	}
+	if err := Run([]string{"new", "shop"}, "(devel)"); err == nil {
+		t.Fatal("accepted unversioned CLI")
+	}
+	if entries, err := os.ReadDir("."); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected files: %v %v", entries, err)
+	}
+}
+
+func TestNewDependencyFailure(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	if err := Run([]string{"new", "shop"}, "v1.2.3"); err == nil || !strings.Contains(err.Error(), "go mod tidy") {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat("shop"); !os.IsNotExist(err) {
+		t.Fatalf("partial project: %v", err)
 	}
 }

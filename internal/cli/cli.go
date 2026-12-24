@@ -19,6 +19,16 @@ func Run(args []string, version string) error {
 		return usage()
 	}
 	switch args[0] {
+	case "new":
+		if len(args) != 2 {
+			return usage()
+		}
+		return newProject(args[1], version)
+	case "g":
+		if len(args) != 3 || args[1] != "module" {
+			return usage()
+		}
+		return newModule(args[2], version)
 	case "dev":
 		if len(args) > 2 || len(args) == 2 && args[1] != "--watch=poll" {
 			return usage()
@@ -63,7 +73,9 @@ func Run(args []string, version string) error {
 	}
 }
 
-func usage() error { return errors.New("usage: ginapp dev [--watch=poll] | generate | test | build") }
+func usage() error {
+	return errors.New("usage: ginapp new NAME | g module NAME | dev [--watch=poll] | generate | test | build")
+}
 
 func goCommand(ctx context.Context, action, overlay string, args ...string) error {
 	cmd := exec.CommandContext(ctx, "go", append([]string{action, "-trimpath", "-mod=readonly", "-overlay=" + overlay}, args...)...)

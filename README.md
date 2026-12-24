@@ -1,5 +1,7 @@
 # gin-app
 
+> For the unreleased framework CLI on dev, see [Getting started (Chinese)](docs/getting-started.md). The sections below describe the original application template.
+
 English | [简体中文](README.zh-CN.md)
 
 A production-ready starter template for building modular REST APIs in Go with **Gin** and **Uber Fx**.

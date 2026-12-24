@@ -75,10 +75,88 @@ for case, action in [("CLI", "generate"), ("config", "test"), ("runtime", "build
     assert snapshot(project) == before
     assert run(project, broken if case == "CLI" else "ginapp", "dev", fail=True) == msg
     assert snapshot(project) == before
+    assert run(project, broken if case == "CLI" else "ginapp", "g", "module", "products", fail=True) == msg
+    assert snapshot(project) == before
+
+# Regeneration must preserve edits, including timestamps and partial directories.
+project = copy("conflicts")
+(project / "main.go").write_text("// user edit\n")
+(project / "internal/users/controller.go").write_text("// user edit\n")
+before = snapshot(project)
+assert "conflict" in run(project.parent, "ginapp", "new", "shop", fail=True)
+assert "conflict" in run(project, "ginapp", "g", "module", "users", fail=True)
+assert snapshot(project) == before
+partial = project / "internal/products"
+partial.mkdir()
+(partial / "service.go").write_text("// user edit\n")
+before = snapshot(project)
+assert "conflict" in run(project, "ginapp", "g", "module", "products", fail=True)
+assert snapshot(project) == before
+
+project = copy("unwired")
+root = project / "app.module.go"
+original = root.read_bytes()
+msg = run(project, "ginapp", "g", "module", "products")
+assert "shop.test/store/internal/products" in msg and root.read_bytes() == original
+run(project, "ginapp", "test")
+assert "/products" not in (project / ".ginapp/generated/assembly.go").read_text()
+project = copy("symlink")
+outside = project.parent / "outside"
+(project / "internal").rename(outside)
+(project / "internal").symlink_to(outside, target_is_directory=True)
+run(project, "ginapp", "g", "module", "products", fail=True)
+assert not (outside / "products").exists()
+
+
+def rejected(case, path, old, new, diagnostic):
+    root = copy(case)
+    file = root / path
+    text = file.read_text()
+    assert old in text
+    file.write_text(text.replace(old, new, 1))
+    before = snapshot(root)
+    msg = run(root, "ginapp", "generate", fail=True)
+    assert diagnostic in msg and re.search(r"\.go:\d+:", msg), msg
+    assert "stack overflow" not in msg and snapshot(root) == before, msg
+    print(case, msg.splitlines()[0], flush=True)
+
+
+orders = "internal/orders/module.go"
+users = "internal/users/module.go"
+rejected("no-import", orders, '"shop.test/store/internal/users"\n)\n\nvar Module = ginapp.Module{\n'
+         '\tImports:     []ginapp.Module{users.Module},', ')\nvar Module = ginapp.Module{', "missing provider")
+rejected("no-export", users, "ginapp.Export[Lookup]()", "", "missing provider")
+rejected("indirect", orders, "var Module = ginapp.Module{\n\tImports:     []ginapp.Module{users.Module}",
+         "var Mid = ginapp.Module{Imports: []ginapp.Module{users.Module}}\n"
+         "var Module = ginapp.Module{Imports: []ginapp.Module{Mid}", "missing provider")
+rejected("ambiguous", users, "var Module = ginapp.Module{\n\tProviders:   []any{NewService}",
+         "type second struct{ *service }\nfunc Another() *second { return nil }\n"
+         "var Module = ginapp.Module{Providers: []any{NewService, Another}", "ambiguous")
+rejected("self", "internal/users/service.go", "NewService()", "NewService(Lookup)", "dependency cycle")
+rejected("cycle", "app.module.go", "users.Module, orders.Module",
+         "users.Module, orders.Module, Other}}\nvar Other = ginapp.Module{Imports: []ginapp.Module{AppModule",
+         "initialization cycle")
+rejected("copy", "app.module.go", "var AppModule = ginapp.Module{Imports: []ginapp.Module{users.Module,",
+         "var Duplicate = users.Module\nvar AppModule = ginapp.Module{Imports: []ginapp.Module{Duplicate,",
+         "direct reference")
+rejected("dynamic", "app.module.go", "users.Module,", "func() ginapp.Module { return users.Module }(),",
+         "direct reference")
+
 
 project = copy("generate")
+run(project, "git", "init", "-q")
+run(project, "git", "add", ".")
+run(project, "git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "clean")
 run(project, "ginapp", "generate")
-assert (project / ".ginapp/generated/assembly.go").is_file()
+generated = project / ".ginapp/generated"
+files = {p.name: p.read_bytes() for p in generated.iterdir()}
+run(project, "ginapp", "generate")
+assert files == {p.name: p.read_bytes() for p in generated.iterdir()}
+shutil.rmtree(project / ".ginapp")
+run(project, "ginapp", "generate")
+assert "assembly.go" in files and files == {p.name: p.read_bytes() for p in generated.iterdir()}
+assert not run(project, "git", "status", "--porcelain")
 
 project = copy("test")
 # With no overlay this entry test would hit the recursion guard, not net.Listen.
@@ -119,7 +197,7 @@ def listener():
     return s
 
 
-def serve(root, args, compat, group=False):
+def serve(root, args, compat, group=False, diamond=False):
     with listener() as sock:
         addr = "127.0.0.1:%d" % sock.getsockname()[1]
     env = dict(os.environ) if compat else {"PATH": "/nonexistent", "GIN_MODE": "release"}
@@ -150,6 +228,10 @@ def serve(root, args, compat, group=False):
             # Go 1.27 may report interruption of the outer command even when
             # the application itself drained and returned normally.
             assert proc.returncode == 0 or (group and proc.returncode == 1), output
+            if diamond:
+                for side in ("left", "right"):
+                    assert output.count("constructed " + side + "\n") == 1, output
+                    output = output.replace("constructed " + side + "\n", "")
             assert all(line.startswith("TRACE ") for line in output.splitlines()), output
         finally:
             if proc.poll() is None:
@@ -180,6 +262,30 @@ for action in ["test", "build"]:
     msg = run(project, broken, action, fail=True)
     assert "undefined: ginapp.BadAssembly" in msg, msg
     assert snapshot(project) == before
+
+# Duplicate imports and a diamond through two packages of the same name.
+project = copy("diamond")
+instrument(project)
+for side in ("left", "right"):
+    directory = project / "internal" / side
+    directory.mkdir()
+    (directory / "module.go").write_text("""package same
+import (
+ "fmt"
+ "github.com/1111mp/gin-app"
+ "shop.test/store/internal/users"
+)
+type service struct{}
+func New(users.Lookup) *service { fmt.Println("constructed %s"); return &service{} }
+var Module = ginapp.Module{Imports: []ginapp.Module{users.Module}, Providers: []any{New}}
+""" % side)
+entry = project / "app.module.go"
+entry.write_text(entry.read_text().replace("import (", """import (
+ left "shop.test/store/internal/left"
+ right "shop.test/store/internal/right"
+""").replace("orders.Module", "orders.Module, users.Module, left.Module, right.Module, left.Module"))
+run(project, "ginapp", "build")
+serve(project, ["./bin/shop"], False, diamond=True)
 
 project = copy("compat")
 instrument(project)
