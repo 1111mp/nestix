@@ -72,6 +72,8 @@ test ! -e bin
 go test -trimpath -mod=readonly -count=1 ./...
 go build -trimpath -mod=readonly ./...
 python3 "$repo/tests/cli.py" "$tmp" "$version" "$bad"
+cp -R "$tmp/shop" "$tmp/auto"
+(cd "$tmp/auto" && python3 -B "$repo/tests/auto.py" "$tmp")
 GINAPP_TEST_SHOP="$PWD" "$tmp/compiler.test" -test.run '^Test(Standalone|Generated)Shop$' -test.v
 go list -overlay=.ginapp/generated/overlay.json -mod=readonly -deps . >"$tmp/deps"
 grep -Fx "$module" "$tmp/deps"

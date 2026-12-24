@@ -212,3 +212,58 @@ func TestProtectHandwritten(t *testing.T) {
 		})
 	}
 }
+
+func TestExplicitConstruction(t *testing.T) {
+	dir := fixture(t)
+	write(t, dir, "main.go", `package main
+import app "github.com/1111mp/gin-app"
+type Service struct{ Count int }
+type Manual struct{ hidden *Service `+"`inject:\"\"`"+` }
+func Make(s *Service) *Manual { return &Manual{hidden:s} }
+type State struct{ Missing string `+"`inject:\"\"`"+` }
+type Consumer struct{
+    State
+    First, Second *Manual `+"`json:\"-\" inject:\"\"`"+`
+    Last *Manual
+}
+var Root = app.Module{Providers: []any{Consumer{}, Make, Service{}}}
+func main(){ app.New(Root) }
+`)
+	g, err := Analyze(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Order) != 3 || len(g.Order[2].Inputs) != 2 || g.Order[2].Inputs[0] != g.Order[1] || g.Order[2].Inputs[1] != g.Order[1] {
+		t.Fatal("expected a single shared manual provider")
+	}
+	src, err := g.render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"return &Service{}", "New: Make, Inputs: []int{0}", "return &Consumer{First: d0, Second: d1}", "Inputs: []int{1, 1}"} {
+		if !strings.Contains(string(src), want) {
+			t.Fatalf("missing %q in %s", want, src)
+		}
+	}
+}
+
+func TestPrivateDependencyType(t *testing.T) {
+	dir := fixture(t)
+	write(t, dir, "main.go", `package main
+import app "github.com/1111mp/gin-app"
+import "shop.test/store/orders"
+func main(){ app.New(orders.Module) }`)
+	write(t, dir, "orders/module.go", `package orders
+import app "github.com/1111mp/gin-app"
+type store struct{}
+func Open()*store{return &store{}}
+type Service struct{ Store *store `+"`inject:\"\"`"+` }
+var Module=app.Module{Providers:[]any{Open,Service{}}}`)
+	g, err := Analyze(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = g.render(); err == nil || !strings.Contains(err.Error(), "module.go:5:") || !strings.Contains(err.Error(), "Service.Store: private dependency") {
+		t.Fatalf("expected field diagnostic, got %v", err)
+	}
+}

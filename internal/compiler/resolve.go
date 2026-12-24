@@ -8,7 +8,7 @@ import (
 )
 
 func (c *Constructor) label() string {
-	return fmt.Sprintf("%s.%s (%s)", c.Module.ID, c.Func.Name(), c.Pos)
+	return fmt.Sprintf("%s.%s (%s)", c.Module.ID, c.name(), c.Pos)
 }
 
 // Structural matching is local. Across module boundaries only the exact
@@ -73,17 +73,21 @@ func (g *Graph) resolve() error {
 			return fmt.Errorf("%s: dependency cycle: %s", c.Pos, chain)
 		}
 		active[c] = true
-		for param := range c.Func.Signature().Params().Variables() {
+		for _, param := range c.Params {
 			at := c.Module.Package.Fset.Position(param.Pos())
 			if !at.IsValid() {
 				at = c.Pos
 			}
-			dep, err := unique(c.Module.visible(param.Type()), at, chain, param.Type())
+			edge := chain
+			if c.Func == nil {
+				edge += fmt.Sprintf(" -> %s.%s (%s)", c.name(), param.Name(), at)
+			}
+			dep, err := unique(c.Module.visible(param.Type()), at, edge, param.Type())
 			if err != nil {
 				return err
 			}
 			c.Inputs = append(c.Inputs, dep)
-			if err := visit(dep, chain+" -> "+param.Type().String()+" -> "+dep.label()); err != nil {
+			if err := visit(dep, edge+" -> "+param.Type().String()+" -> "+dep.label()); err != nil {
 				return err
 			}
 		}

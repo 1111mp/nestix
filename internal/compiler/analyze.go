@@ -45,7 +45,9 @@ type Constructor struct {
 	Func   *types.Func
 	Pos    token.Position
 	Result types.Type
-	// Inputs corresponds one-to-one with the signature's parameter list.
+	// Params holds function parameters or, when Func is nil, tagged fields.
+	Params []*types.Var
+	// Inputs maps each parameter to its resolved provider.
 	Inputs []*Constructor
 }
 
@@ -343,15 +345,17 @@ func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string) (*Modul
 				}
 				m.Exports = append(m.Exports, Export{Type: t, Pos: at})
 			case "Providers", "Controllers":
-				f, ok := object(p, item).(*types.Func)
-				if !ok || f.Pkg() == nil || f.Parent() != f.Pkg().Scope() {
-					return nil, fmt.Errorf("%s: %s -> %s: expected package function", at, chain, name)
+				c, err := m.constructor(item)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %s -> %s: %w", at, chain, name, err)
 				}
-				sig := f.Signature()
-				if sig.Results().Len() != 1 || sig.Variadic() || sig.TypeParams().Len() != 0 {
-					return nil, fmt.Errorf("%s: %s -> %s: expected non-variadic constructor with one result", at, chain, f.FullName())
+				for _, group := range [][]*Constructor{m.Providers, m.Controllers} {
+					for _, prev := range group {
+						if types.Identical(prev.Result, c.Result) {
+							return nil, fmt.Errorf("%s: %s -> %s: duplicate registration of %s, already registered by %s", at, chain, name, c.Result, prev.label())
+						}
+					}
 				}
-				c := &Constructor{Module: m, Func: f, Pos: at, Result: sig.Results().At(0).Type()}
 				if name == "Controllers" {
 					m.Controllers = append(m.Controllers, c)
 				} else {

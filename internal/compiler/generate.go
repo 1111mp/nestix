@@ -46,14 +46,11 @@ func (g *Graph) render() ([]byte, error) {
 	fmt.Fprintln(&body, "func init(){ ginapp.InstallV1([]ginapp.NodeV1{")
 	for i, c := range g.Order {
 		ids[c] = i
-		name := c.Func.Name()
-		if pkg := qualifier(c.Func.Pkg()); pkg != "" {
-			if !c.Func.Exported() {
-				return nil, fmt.Errorf("%s: constructor %s must be exported for generation", c.Pos, c.Func.FullName())
-			}
-			name = pkg + "." + name
+		expr, err := c.expression(qualifier)
+		if err != nil {
+			return nil, err
 		}
-		fmt.Fprintf(&body, "{New:%s,", name)
+		fmt.Fprintf(&body, "{New:%s,", expr)
 		if len(c.Inputs) > 0 {
 			fmt.Fprint(&body, "Inputs:[]int{")
 			for _, dep := range c.Inputs {

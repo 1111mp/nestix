@@ -298,3 +298,72 @@ func New(missing string) *Service {return nil}`)
 		t.Fatalf("expected source location for external constructor: %v", err)
 	}
 }
+
+func TestMarkers(t *testing.T) {
+	dir := fixture(t)
+	const base = prelude + "type Service struct{ Dep Lookup `inject:\"\"`; Last Lookup }\n" + `
+type Renamed = Service
+type Generic[T any] struct{}
+type List []int
+func Custom()*Service{return &Service{}}
+`
+	cases := []struct{ name, decl, want string }{
+		{"private", "type Bad struct{ dep Lookup `inject:\"\"` }", "Bad.dep|exported"},
+		{"embedded", "type Bad struct{ Lookup `inject:\"\"` }", "Bad.Lookup|non-embedded"},
+		{"value", "type Bad struct{ Dep Lookup `inject:\"other\"` }", "Bad.Dep|empty tag"},
+		{"alias", "Renamed{}", "no aliases"},
+		{"generic", "Generic[int]{}", "non-generic"},
+		{"unexported", "service{}", "exported"},
+		{"pointer", "&Service{}", "T{}"},
+		{"initialized", "Service{Last:nil}", "empty struct"},
+		{"foreign", "app.Module{}", "local exported"},
+		{"slice", "List{}", "struct marker"},
+		{"duplicate", "Service{},Service{}", "duplicate registration|Root.Service"},
+		{"mixed", "Custom,Service{}", "duplicate registration|Root.Custom"},
+		{"role", "Service{}},Controllers:[]any{Service{}", "Controllers|duplicate registration|Root.Service"},
+		{"missing", "Service{}", "Service.Dep|Lookup|missing provider"},
+		{"hidden", "Service{}},Imports:[]app.Module{Hidden", "Service.Dep|missing provider"},
+		{"transitive", "Service{}},Imports:[]app.Module{Middle", "Service.Dep|missing provider"},
+		{"ambiguous", "Service{},NewService,NewSecond", "Service.Dep|ambiguous|NewService|NewSecond"},
+		{"cycle", "type Bad struct{ Self *Bad `inject:\"\"` }", "dependency cycle|Bad.Self|Root.Bad"},
+	}
+	for _, tc := range cases {
+		src := base
+		decl := tc.decl
+		if strings.HasPrefix(decl, "type ") {
+			src += decl + "\n"
+			decl = "Bad{}"
+		}
+		write(t, dir, tc.name+"/main.go", src+"var Root=app.Module{Providers:[]any{"+decl+"}}\nfunc main(){app.New(Root)}")
+	}
+	pkgs, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly"}}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]*packages.Package{}
+	for _, p := range pkgs {
+		byName[filepath.Base(p.PkgPath)] = p
+	}
+	pos := regexp.MustCompile(`main\.go:\d+:\d+`)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := byName[tc.name]
+			if p == nil || p.IllTyped {
+				t.Fatalf("invalid fixture: %v", p)
+			}
+			_, err := analyze(p)
+			if err == nil || !pos.MatchString(err.Error()) || !strings.Contains(err.Error(), "Root") {
+				t.Fatalf("expected positioned module diagnostic: %v", err)
+			}
+			for _, part := range strings.Split(tc.want, "|") {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("missing %q in %v", part, err)
+				}
+			}
+			if strings.Contains(tc.want, "duplicate") && len(pos.FindAllString(err.Error(), -1)) != 2 {
+				t.Errorf("expected both positions: %v", err)
+			}
+			t.Log(err)
+		})
+	}
+}
