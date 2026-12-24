@@ -13,7 +13,7 @@ func TestInvalidCommands(t *testing.T) {
 	t.Setenv(launch.Marker, "")
 	for _, args := range [][]string{
 		nil, {"new"}, {"new", "shop", "extra"}, {"g"}, {"g", "module"}, {"g", "controller", "users"},
-		{"unknown"}, {"test", "extra"}, {"dev", "--watch=unknown"}, {"dev", "--watch=poll", "extra"},
+		{"unknown"}, {"test", "extra"}, {"dev", "--watch=unknown"}, {"dev", "--watch=poll"},
 		{"dev", "--watch"}, {"dev", "--watch="}, {"dev", "--watch=poll", "--watch=poll"},
 		{"dev", "--ready-timeout=0"}, {"dev", "--ready-timeout=-1s"}, {"dev", "--unknown"}, {"test", "--watch=poll"}, {"generate", "extra"}, {"build", "--bad"},
 		{"g", "module", "users", "extra"}, {launch.Command}, {launch.Command, "--help"},
@@ -29,7 +29,7 @@ func TestHelpWithoutProject(t *testing.T) {
 	t.Setenv("PATH", "")
 	for _, args := range [][]string{
 		{"--help"}, {"-h"}, {"help"}, {"new", "shop", "--help"}, {"g", "--help"},
-		{"g", "module", "users", "-h"}, {"help", "g", "module"}, {"dev", "--watch=poll", "--help"},
+		{"g", "module", "users", "-h"}, {"help", "g", "module"}, {"dev", "--help"},
 		{"generate", "-h"}, {"test", "--help"}, {"build", "--help"},
 	} {
 		root := newRoot("(devel)")

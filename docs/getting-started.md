@@ -108,7 +108,7 @@ curl -i http://localhost:8080/users/u1           # 404
 
 将 `internal/users/controller.go` 的 `@Controller /users` 改为 `@Controller /members`，保存并等终端显示下一次 `dev: serving`。此时 `curl -i http://localhost:8080/api/members/u1` 应返回 200，原路径返回 404。改回 /users 再保存，确认原路径恢复。
 
-写错注解、编译失败、新进程启动失败或等待就绪超时时，旧服务继续响应。看到 `still serving` 后修复并保存即可重试。首次启动失败时没有旧服务，终端显示 `not listening`。默认等待新进程就绪 32 秒，可用 `ginapp dev --ready-timeout=10s` 调整。文件事件不可用时可用 `ginapp dev --watch=poll`。按 Ctrl+C 停止。
+写错注解、编译失败、新进程启动失败或等待就绪超时时，旧服务继续响应。看到 `still serving` 后修复并保存即可重试。首次启动失败时没有旧服务，终端显示 `not listening`。默认等待新进程就绪 32 秒，可用 `ginapp dev --ready-timeout=10s` 调整。开发模式仅使用 fsnotify，连续保存合并 150 ms。监听失败会报错并停止服务，修复目录权限、系统监听额度等问题后重新启动。按 Ctrl+C 停止。
 
 开发模式下新旧进程会短暂并存。Unix 上地址不变时复用监听端口，新进程完成启动钩子并取得监听套接字后，旧进程才开始退出。启动钩子涉及独占资源或后台任务时要考虑重叠运行。就绪后发生的业务错误或崩溃不会触发回滚。详见 [T08b](architecture/T06.md#t08b-就绪保护)。
 

@@ -33,37 +33,20 @@ func source(path string) bool {
 
 // Only the dev loop owns the index and watcher, including during compilation.
 type Monitor struct {
-	last      sources
-	watcher   *fsnotify.Watcher
-	events    <-chan fsnotify.Event
-	failures  <-chan error
-	dirs      map[string]bool
-	files     sources
-	dirty     map[string]bool
-	poll      *time.Ticker
-	ticks     <-chan time.Time
-	scanError string
+	last     sources
+	watcher  *fsnotify.Watcher
+	events   <-chan fsnotify.Event
+	failures <-chan error
+	dirs     map[string]bool
+	files    sources
+	dirty    map[string]bool
+	err      error
 }
 
 func (m *Monitor) Close() {
 	if m.watcher != nil {
 		m.watcher.Close()
 	}
-	if m.poll != nil {
-		m.poll.Stop()
-	}
-}
-
-func (m *Monitor) fallback(reason error) {
-	m.Close()
-	*m = Monitor{last: m.last, poll: time.NewTicker(time.Second)}
-	m.ticks = m.poll.C
-	if reason != nil {
-		log.Printf("dev: fsnotify: %v; falling back to watch=poll (1s)", reason)
-	} else {
-		log.Print("dev: watch=poll (1s)")
-	}
-	m.rescan()
 }
 
 func (m *Monitor) reset() {
@@ -71,12 +54,12 @@ func (m *Monitor) reset() {
 	*m = Monitor{last: m.last, dirs: make(map[string]bool), dirty: make(map[string]bool)}
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
-		m.fallback(err)
+		m.err = err
 		return
 	}
 	m.watcher, m.events, m.failures = w, w.Events, w.Errors
 	if err = m.scan(); err != nil {
-		m.fallback(err)
+		m.err = err
 		return
 	}
 	log.Print("dev: watch=fsnotify (150ms debounce)")
@@ -90,19 +73,7 @@ func (m *Monitor) failure(err error, ok bool) {
 		log.Printf("dev: %v; rebuilding watches and rescanning", err)
 		m.reset()
 	} else {
-		m.fallback(err)
-	}
-}
-
-func (m *Monitor) rescan() {
-	if err := m.scan(); err != nil {
-		m.files = nil
-		if err.Error() != m.scanError {
-			log.Printf("dev: scan: %v", err)
-			m.scanError = err.Error()
-		}
-	} else {
-		m.scanError = ""
+		m.err = err
 	}
 }
 
@@ -128,7 +99,7 @@ func (m *Monitor) walk(root string, files sources) error {
 		}
 		if d.IsDir() {
 			// Install before WalkDir lists children so writes during traversal are queued.
-			if m.watcher != nil && !m.dirs[path] {
+			if !m.dirs[path] {
 				if err := m.watcher.Add(path); err != nil {
 					return fmt.Errorf("watch %s: %w", path, err)
 				}
@@ -214,19 +185,18 @@ func (m *Monitor) hasDirtyParent(path string) bool {
 }
 
 // New starts monitoring the current directory. Call Close after the last build.
-func New(poll bool) *Monitor {
+func New() *Monitor {
 	m := new(Monitor)
-	if poll {
-		m.fallback(nil)
-	} else {
-		m.reset()
-	}
+	m.reset()
 	return m
 }
 
+// Err reports the terminal watch error, if any, after Next or Finish.
+func (m *Monitor) Err() error { return m.err }
+
 // Next waits for an initial or changed snapshot.
 func (m *Monitor) Next(ctx context.Context) bool {
-	if _, stale := m.next(ctx, m.last, nil); stale {
+	if _, stale := m.next(ctx, m.last, nil, nil); stale {
 		return false
 	}
 	m.last = maps.Clone(m.files)
@@ -234,9 +204,9 @@ func (m *Monitor) Next(ctx context.Context) bool {
 }
 
 // Finish drains events until the build completes. A stale result must never run.
-// Join the build even on cancellation so its temporary files can be removed.
-func (m *Monitor) Finish(ctx context.Context, done <-chan error) (error, bool) {
-	err, stale := m.next(ctx, m.last, done)
+// Cancel and join the build on watch failure or shutdown so its temporary files can be removed.
+func (m *Monitor) Finish(ctx context.Context, cancel context.CancelFunc, done <-chan error) (error, bool) {
+	err, stale := m.next(ctx, m.last, cancel, done)
 	if stale {
 		m.last = nil
 	}
@@ -245,7 +215,7 @@ func (m *Monitor) Finish(ctx context.Context, done <-chan error) (error, bool) {
 
 // Wait for a distinct revision, or for the compiler and any pending edits.
 // Continue draining notifications while building. Only this loop owns the index.
-func (m *Monitor) next(ctx context.Context, last sources, done <-chan error) (buildErr error, stale bool) {
+func (m *Monitor) next(ctx context.Context, last sources, cancel context.CancelFunc, done <-chan error) (buildErr error, stale bool) {
 	building := done != nil
 
 	var timer *time.Timer
@@ -255,7 +225,7 @@ func (m *Monitor) next(ctx context.Context, last sources, done <-chan error) (bu
 			timer.Stop()
 		}
 	}()
-	for ctx.Err() == nil {
+	for ctx.Err() == nil && m.err == nil {
 		changed := !maps.Equal(last, m.files)
 		// Once a different revision was observed, changing back cannot prove
 		// which revision the compiler read.
@@ -269,7 +239,7 @@ func (m *Monitor) next(ctx context.Context, last sources, done <-chan error) (bu
 			select {
 			case e, ok := <-m.events:
 				if !ok {
-					m.fallback(errors.New("event stream closed"))
+					m.err = errors.New("event stream closed")
 					continue
 				}
 				if !m.mark(e) {
@@ -287,30 +257,11 @@ func (m *Monitor) next(ctx context.Context, last sources, done <-chan error) (bu
 				continue
 			case err := <-done:
 				buildErr, done = err, nil
-				if m.poll != nil {
-					m.rescan()
-				}
 				continue
-			case <-m.ticks:
-				m.rescan()
-				// A poll may split a multi-file save. Confirm a stable
-				// snapshot before assigning a version. During compilation
-				// any observed change must still invalidate the build.
-				if building || m.files == nil || maps.Equal(last, m.files) {
-					continue
-				}
 			case <-quiet:
 				quiet = nil
-				if m.poll != nil {
-					previous := m.files
-					m.rescan()
-					if m.files == nil || maps.Equal(previous, m.files) || maps.Equal(last, m.files) {
-						continue
-					}
-					break // Still changing, restart the debounce timer.
-				}
 				if err := m.flush(); err != nil {
-					m.fallback(err)
+					m.err = err
 				}
 				continue
 			case err, ok := <-m.failures:
@@ -319,7 +270,7 @@ func (m *Monitor) next(ctx context.Context, last sources, done <-chan error) (bu
 				continue
 			case e, ok := <-m.events:
 				if !ok {
-					m.fallback(errors.New("event stream closed"))
+					m.err = errors.New("event stream closed")
 					quiet = nil
 					continue
 				}
@@ -336,6 +287,7 @@ func (m *Monitor) next(ctx context.Context, last sources, done <-chan error) (bu
 		quiet = timer.C
 	}
 	if done != nil {
+		cancel()
 		<-done
 	}
 	return ctx.Err(), true

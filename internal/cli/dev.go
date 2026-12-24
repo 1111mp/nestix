@@ -63,7 +63,7 @@ func generateForDev(version, expected string) error {
 	})
 }
 
-func dev(version string, poll bool, timeout time.Duration) error {
+func dev(version string, timeout time.Duration) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if err := checkVersion(ctx, version); err != nil {
@@ -74,7 +74,7 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	m := watcher.New(poll)
+	m := watcher.New()
 	defer m.Close()
 	var live *child
 	defer func() { live.stop() }()
@@ -85,8 +85,13 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		}
 		log.Printf("dev: preparing v%d", n)
 		done := make(chan error, 1)
-		go func() { done <- compile(ctx, version, file) }()
-		err, stale := m.Finish(ctx, done)
+		buildCtx, stopBuild := context.WithCancel(ctx)
+		go func() { done <- compile(buildCtx, version, file) }()
+		err, stale := m.Finish(ctx, stopBuild, done)
+		stopBuild()
+		if m.Err() != nil {
+			break
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -129,6 +134,9 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		}
 		live = next
 		log.Printf("dev: serving %s pid=%d addr=%s", live.name(), live.cmd.Process.Pid, live.listener.Addr())
+	}
+	if err := m.Err(); err != nil {
+		return fmt.Errorf("dev: fsnotify: %w", err)
 	}
 	return nil
 }

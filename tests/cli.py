@@ -363,7 +363,7 @@ def dev(mode):
     moved = controller.read_text().replace("/orders", "/sales")
     main = root / "main.go"
     original = main.read_text()
-    args = ["ginapp", "dev", "--ready-timeout=2s"] + (["--watch=poll"] if mode == "poll" else [])
+    args = ["ginapp", "dev", "--ready-timeout=2s"]
     logfile = tmp / (mode + ".log")
     with listener() as sock:
         addr = "127.0.0.1:%d" % sock.getsockname()[1]
@@ -508,5 +508,4 @@ def dev(mode):
         check.bind(("127.0.0.1", int(addr.split(":")[1])))
 
 
-for mode in ("fsnotify", "poll"):
-    dev(mode)
+dev("fsnotify")
