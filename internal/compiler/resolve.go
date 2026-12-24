@@ -1,0 +1,105 @@
+package compiler
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+func (c *Constructor) label() string {
+	return fmt.Sprintf("%s.%s (%s)", c.Module.ID, c.Func.Name(), c.Pos)
+}
+
+// Structural matching is local. Across module boundaries only the exact
+// exported interface (or an alias) is visible, never its concrete implementer.
+func (m *Module) local(t types.Type) []*Constructor {
+	var matches []*Constructor
+	for _, c := range m.Providers {
+		if types.Identical(c.Result, t) || types.IsInterface(t) && types.AssignableTo(c.Result, t) {
+			matches = append(matches, c)
+		}
+	}
+	return matches
+}
+
+func (m *Module) visible(t types.Type) []*Constructor {
+	matches := m.local(t)
+	for _, child := range m.Imports {
+		for _, ex := range child.Exports {
+			if types.Identical(ex.Type, t) {
+				matches = append(matches, ex.Provider)
+			}
+		}
+	}
+	return matches
+}
+
+func unique(matches []*Constructor, at token.Position, chain string, t types.Type) (*Constructor, error) {
+	switch len(matches) {
+	case 0:
+		return nil, fmt.Errorf("%s: %s -> %s: missing provider", at, chain, t)
+	case 1:
+		return matches[0], nil
+	}
+	var labels []string
+	for _, c := range matches {
+		labels = append(labels, c.label())
+	}
+	return nil, fmt.Errorf("%s: %s -> %s: ambiguous providers: %s", at, chain, t, strings.Join(labels, ", "))
+}
+
+func (g *Graph) resolve() error {
+	for _, m := range g.Modules {
+		for i := range m.Exports {
+			ex := &m.Exports[i]
+			provider, err := unique(m.local(ex.Type), ex.Pos, m.ID+" -> Export", ex.Type)
+			if err != nil {
+				return err
+			}
+			ex.Provider = provider
+		}
+	}
+	// Mark actual providers, not interface types. A private implementation can
+	// satisfy several interfaces, including one of its own dependencies.
+	done := map[*Constructor]bool{}
+	active := map[*Constructor]bool{}
+	var visit func(*Constructor, string) error
+	visit = func(c *Constructor, chain string) error {
+		if done[c] {
+			return nil
+		}
+		if active[c] {
+			return fmt.Errorf("%s: dependency cycle: %s", c.Pos, chain)
+		}
+		active[c] = true
+		for param := range c.Func.Signature().Params().Variables() {
+			at := c.Module.Package.Fset.Position(param.Pos())
+			if !at.IsValid() {
+				at = c.Pos
+			}
+			dep, err := unique(c.Module.visible(param.Type()), at, chain, param.Type())
+			if err != nil {
+				return err
+			}
+			c.Inputs = append(c.Inputs, dep)
+			if err := visit(dep, chain+" -> "+param.Type().String()+" -> "+dep.label()); err != nil {
+				return err
+			}
+		}
+		delete(active, c)
+		done[c] = true
+		g.Order = append(g.Order, c)
+		return nil
+	}
+	for _, m := range g.Modules {
+		for _, group := range [][]*Constructor{m.Providers, m.Controllers} {
+			for _, c := range group {
+				if err := visit(c, c.label()); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}

@@ -1,0 +1,231 @@
+package compiler
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// Run by tests/shop.sh after installing the real framework in a clean module
+// cache. No source overlays, replace directives or workspace are involved.
+func TestStandaloneShop(t *testing.T) {
+	dir := os.Getenv("GINAPP_TEST_SHOP")
+	if dir == "" {
+		t.Skip("run tests/shop.sh for the isolated application")
+	}
+	g, err := Analyze(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Modules) != 3 || len(g.Order) != 3 || g.Root.ID != "shop.test/store.AppModule" {
+		t.Fatalf("unexpected graph: %+v", g)
+	}
+	users, orders := g.Root.Imports[0], g.Root.Imports[1]
+	provider := users.Providers[0]
+	if orders.Imports[0] != users || users.Controllers[0].Inputs[0] != provider || orders.Controllers[0].Inputs[0] != provider || g.Order[0] != provider {
+		t.Fatal("shop controllers must share the users provider node")
+	}
+}
+
+func write(t *testing.T, dir, file, src string) {
+	t.Helper()
+	path := filepath.Join(dir, file)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Batch-load the synthetic packages in one type universe. Only these compiler
+// unit tests use a temporary replacement to avoid a network or proxy dependency.
+func fixture(t *testing.T) string {
+	t.Helper()
+	t.Setenv("GOWORK", "off")
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for _, file := range []string{"go.mod", "go.sum"} {
+		data, err := os.ReadFile(filepath.Join(root, "tests/shop", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(data)
+		if file == "go.mod" {
+			src += "\nreplace " + framework + " => " + strconv.Quote(filepath.ToSlash(root)) + "\n"
+		}
+		write(t, dir, file, src)
+	}
+	return dir
+}
+
+const prelude = `package main
+import app "github.com/1111mp/gin-app"
+type Lookup interface{Find()}
+type Alias = Lookup
+type Other interface{Find()}
+type service struct{}
+func (*service)Find(){}
+type second struct{service}
+func NewService()*service{panic("must not execute")}
+func NewSecond()*second{return nil}
+func Controller(s Lookup)*int{return nil}
+func Factory()app.Module{return app.Module{}}
+var Users=app.Module{Providers:[]any{NewService},Exports:[]any{app.Export[Lookup]()}}
+var Hidden=app.Module{Providers:[]any{NewService}}
+var Middle=app.Module{Imports:[]app.Module{Users}}
+`
+
+func TestMatrix(t *testing.T) {
+	dir := fixture(t)
+	cases := []struct{ name, src, want string }{
+		{"direct", `var Root=app.Module{Imports:[]app.Module{Users,Users},Controllers:[]any{Controller}}`, ""},
+		{"local", `var Root=app.Module{Providers:[]any{NewService},Controllers:[]any{Controller}}`, ""},
+		{"alias", `func Use(Alias)*int{return nil}
+ var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, ""},
+		{"unreachable", `var Bad=Factory()
+ var Root=app.Module{}`, ""},
+		{"missing", `var Root=app.Module{Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider"},
+		{"hidden", `var Root=app.Module{Imports:[]app.Module{Hidden},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider"},
+		{"indirect", `var Root=app.Module{Imports:[]app.Module{Middle},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider"},
+		{"concrete", `func Use(*service)*int{return nil}
+ var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, "Use|service|missing provider"},
+		{"structural", `func Use(Other)*int{return nil}
+ var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, "Use|Other|missing provider"},
+		{"reexport", `var Root=app.Module{Imports:[]app.Module{Users},Exports:[]any{app.Export[Lookup]()}}`, "Export|Lookup|missing provider"},
+		{"ambiguous", `var Root=app.Module{Providers:[]any{NewService,NewSecond},Exports:[]any{app.Export[Lookup]()}}`, "Export|ambiguous|NewService|NewSecond"},
+		{"twoimports", `var More=app.Module{Providers:[]any{NewSecond},Exports:[]any{app.Export[Lookup]()}}
+ var Root=app.Module{Imports:[]app.Module{Users,More},Controllers:[]any{Controller}}`, "Controller|ambiguous|NewService|NewSecond"},
+		{"collision", `var Root=app.Module{Imports:[]app.Module{Users},Providers:[]any{NewSecond},Controllers:[]any{Controller}}`, "Controller|ambiguous|NewService|NewSecond"},
+		{"self", `func Self(Lookup)*service{return nil}
+ var Root=app.Module{Providers:[]any{Self}}`, "dependency cycle|Self|Lookup"},
+		{"cycle", `func A(*second)*service{return nil}
+ func B(*service)*second{return nil}
+ var Root=app.Module{Providers:[]any{A,B}}`, "dependency cycle|Root.A|Root.B"},
+		{"cross", `var Root=app.Module{Imports:[]app.Module{B}}
+ var B=app.Module{Imports:[]app.Module{Root}}`, "initialization cycle|Root|B"},
+		{"dynamic", `var Root=Factory()`, "Root|direct reference"},
+		{"copy", `var Copy=Users
+ var Root=app.Module{Imports:[]app.Module{Copy}}`, "Root|Copy|direct reference"},
+		{"rootcopy", `var Root=Users`, "Root|direct reference"},
+		{"importcall", `var Root=app.Module{Imports:[]app.Module{Factory()}}`, "Root|direct reference"},
+		{"mutation", `var Root=app.Module{Imports:[]app.Module{Users}}
+ func init(){Users.Providers[0]=NewSecond}`, "Root|Users|dynamic module modification"},
+		{"clear", `var Root=app.Module{Imports:[]app.Module{Users}}
+ func init(){clear(Users.Providers)}`, "Users|dynamic module modification"},
+		{"badexport", `var Root=app.Module{Exports:[]any{app.Export[*service]()}}`, "Root|Export[Interface]"},
+		{"signature", `func Bad()(*service,error){return nil,nil}
+ var Root=app.Module{Providers:[]any{Bad}}`, "Root|Bad|one result"},
+		{"nonfunc", `var Root=app.Module{Controllers:[]any{42}}`, "Root|Controllers|package function"},
+	}
+	for _, tc := range cases {
+		write(t, dir, tc.name+"/main.go", prelude+tc.src+"\nfunc main(){app.New(Root)}\n")
+	}
+	roots, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly"}}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]*packages.Package{}
+	for _, p := range roots {
+		byName[filepath.Base(p.PkgPath)] = p
+	}
+	at := regexp.MustCompile(`main\.go:[0-9]+:[0-9]+`)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := byName[tc.name]
+			if p == nil {
+				t.Fatal("missing test package")
+			}
+			g, err := analyze(p)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.name == "unreachable" {
+					if len(g.Modules) != 1 || len(g.Order) != 0 {
+						t.Fatal("included unreachable declaration")
+					}
+					return
+				}
+				if len(g.Order) != 2 || g.Order[1].Inputs[0] != g.Order[0] || len(g.Root.Imports) > 1 {
+					t.Fatal("inconsistent provider graph")
+				}
+				return
+			}
+			if err == nil || g != nil || !at.MatchString(err.Error()) {
+				t.Fatalf("expected source diagnostic, got %v", err)
+			}
+			t.Log(err)
+			if tc.name != "cross" && !strings.Contains(err.Error(), " -> ") {
+				t.Fatal("missing chain")
+			}
+			for _, part := range strings.Split(tc.want, "|") {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("missing %q", part)
+				}
+			}
+		})
+	}
+}
+
+func TestDiamond(t *testing.T) {
+	dir := fixture(t)
+	write(t, dir, "shared/module.go", `package shared
+ import g "github.com/1111mp/gin-app"
+ type Lookup interface{ Find() }
+ type service struct{}
+ func (*service)Find(){}
+ func New()*service{return nil}
+ var Module=g.Module{Providers:[]any{New},Exports:[]any{g.Export[Lookup]()}}`)
+	for _, branch := range []string{"left", "right"} {
+		write(t, dir, branch+"/module.go", `package branch
+ import g "github.com/1111mp/gin-app"
+ import "shop.test/store/shared"
+ type Service struct{}
+ func New(shared.Lookup)*Service{return nil}
+ var Module=g.Module{Imports:[]g.Module{shared.Module,shared.Module},Providers:[]any{New}}`)
+	}
+	write(t, dir, "main.go", `package main
+ import g "github.com/1111mp/gin-app"
+ import a "shop.test/store/left"
+ import b "shop.test/store/right"
+ var Root=g.Module{Imports:[]g.Module{a.Module,b.Module,a.Module}}
+ func main(){g.New(Root)}`)
+	g, err := Analyze(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Modules) != 4 || len(g.Root.Imports) != 2 || len(g.Order) != 3 {
+		t.Fatalf("unexpected diamond: %+v", g)
+	}
+	left, right := g.Root.Imports[0], g.Root.Imports[1]
+	if left.ID != "shop.test/store/left.Module" || right.ID != "shop.test/store/right.Module" || left.Imports[0] != right.Imports[0] || len(left.Imports) != 1 || len(right.Imports) != 1 {
+		t.Fatal("wrong module identity")
+	}
+	for i, m := range g.Root.Imports {
+		if m.Providers[0] != g.Order[i+1] || m.Providers[0].Inputs[0] != g.Order[0] {
+			t.Fatal("wrong provider identity or order")
+		}
+	}
+
+	// A shared ancestor cannot inject a service exported only by the leaf.
+	write(t, dir, "bad.go", `package main
+ import "shop.test/store/shared"
+ func Use(shared.Lookup)*int{return nil}`)
+	main, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "main.go", strings.Replace(string(main), "Root=g.Module{", "Root=g.Module{Controllers:[]any{Use},", 1))
+	if _, err := Analyze(dir); err == nil || !strings.Contains(err.Error(), "bad.go:3:") || !strings.Contains(err.Error(), "Root.Use") || !strings.Contains(err.Error(), " -> shop.test/store/shared.Lookup: missing provider") {
+		t.Fatalf("expected indirect visibility failure, got %v", err)
+	}
+}

@@ -1,0 +1,306 @@
+// Package compiler analyzes application declarations without executing user code.
+package compiler
+
+import (
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/packages"
+)
+
+const framework = "github.com/1111mp/gin-app"
+const direct = "use a direct reference such as ginapp.New(AppModule) or Imports: []ginapp.Module{users.Module} to a package-level ginapp.Module literal"
+
+// Graph retains source and type information for generation. Both lists are in
+// dependency-first order, with ties broken by source declaration order.
+type Graph struct {
+	Root    *Module
+	Modules []*Module
+	Order   []*Constructor
+}
+
+type Module struct {
+	ID                     string
+	Package                *packages.Package
+	Pos                    token.Position
+	Imports                []*Module
+	Providers, Controllers []*Constructor
+	Exports                []Export
+}
+
+type Export struct {
+	Type     types.Type
+	Pos      token.Position
+	Provider *Constructor
+}
+
+type Constructor struct {
+	Module *Module
+	Func   *types.Func
+	Pos    token.Position
+	Result types.Type
+	// Inputs corresponds one-to-one with the signature's parameter list.
+	Inputs []*Constructor
+}
+
+// Analyze loads the active build of the entry package, including dependencies
+// outside the application's module. Tests and unrelated packages are excluded.
+func Analyze(dir string) (*Graph, error) {
+	pkgs, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadAllSyntax, BuildFlags: []string{"-mod=readonly"}}, ".")
+	if err != nil {
+		return nil, err
+	}
+	if len(pkgs) != 1 {
+		return nil, fmt.Errorf("expected one entry package, got %d", len(pkgs))
+	}
+	return analyze(pkgs[0])
+}
+
+type declaration struct {
+	pkg  *packages.Package
+	expr ast.Expr
+}
+
+type analyzer struct {
+	graph   Graph
+	decls   map[*types.Var]declaration
+	modules map[*types.Var]*Module
+	writes  map[*types.Var]token.Position
+}
+
+func analyze(entry *packages.Package) (*Graph, error) {
+	a := &analyzer{decls: make(map[*types.Var]declaration), modules: make(map[*types.Var]*Module), writes: make(map[*types.Var]token.Position)}
+	var diagnostics []error
+	packages.Visit([]*packages.Package{entry}, func(p *packages.Package) bool {
+		for _, e := range p.Errors {
+			diagnostics = append(diagnostics, e)
+		}
+		return true
+	}, nil)
+	// Preserve the Go checker's original initialization-cycle chain.
+	if len(diagnostics) > 0 {
+		return nil, errors.Join(diagnostics...)
+	}
+	// A package may write an imported declaration without importing ginapp
+	// directly. Index the reverse dependency closure, skipping the framework itself.
+	consumers := map[string]bool{framework: true}
+	packages.Visit([]*packages.Package{entry}, func(p *packages.Package) bool {
+		return p.PkgPath != framework
+	}, func(p *packages.Package) {
+		for path := range p.Imports {
+			if consumers[path] {
+				consumers[p.PkgPath] = true
+				a.index(p)
+				break
+			}
+		}
+	})
+	var root *ast.CallExpr
+	for _, file := range entry.Syntax {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name.Name != "main" || fn.Body == nil {
+				continue
+			}
+			for call := range ast.Preorder(fn.Body) {
+				c, ok := call.(*ast.CallExpr)
+				if !ok || !frameworkFunc(entry, c.Fun, "New") {
+					continue
+				}
+				if root != nil {
+					return nil, fmt.Errorf("%s: multiple ginapp.New calls, first at %s", entry.Fset.Position(c.Pos()), entry.Fset.Position(root.Pos()))
+				}
+				root = c
+			}
+		}
+	}
+	if root == nil {
+		return nil, fmt.Errorf("%s: missing ginapp.New in main, %s", entry.PkgPath, direct)
+	}
+	var err error
+	a.graph.Root, err = a.module(entry, root.Args[0], "main -> ginapp.New")
+	if err != nil {
+		return nil, err
+	}
+	if err = a.graph.resolve(); err != nil {
+		return nil, err
+	}
+	return &a.graph, nil
+}
+
+// Only accept a name or a package-qualified name, never a field or method.
+func object(p *packages.Package, e ast.Expr) types.Object {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return p.TypesInfo.ObjectOf(x)
+	case *ast.SelectorExpr:
+		if p.TypesInfo.Selections[x] == nil {
+			return p.TypesInfo.ObjectOf(x.Sel)
+		}
+	}
+	return nil
+}
+
+func frameworkFunc(p *packages.Package, e ast.Expr, name string) bool {
+	f, ok := object(p, e).(*types.Func)
+	return ok && f.Pkg() != nil && f.Pkg().Path() == framework && f.Name() == name
+}
+
+func (a *analyzer) index(p *packages.Package) {
+	for _, file := range p.Syntax {
+		for _, decl := range file.Decls {
+			d, ok := decl.(*ast.GenDecl)
+			if !ok || d.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range d.Specs {
+				s := spec.(*ast.ValueSpec)
+				if len(s.Values) != len(s.Names) {
+					continue
+				}
+				for i, id := range s.Names {
+					if v, ok := p.TypesInfo.Defs[id].(*types.Var); ok {
+						a.decls[v] = declaration{p, s.Values[i]}
+					}
+				}
+			}
+		}
+		for node := range ast.Preorder(file) {
+			switch n := node.(type) {
+			case *ast.AssignStmt:
+				for _, lhs := range n.Lhs {
+					a.write(p, lhs)
+				}
+			case *ast.UnaryExpr:
+				if n.Op == token.AND {
+					a.write(p, n.X)
+				}
+			case *ast.CallExpr:
+				if b, ok := object(p, n.Fun).(*types.Builtin); ok && (b.Name() == "copy" || b.Name() == "clear") {
+					a.write(p, n.Args[0])
+				}
+			case *ast.RangeStmt:
+				if n.Tok == token.ASSIGN {
+					a.write(p, n.Key)
+					a.write(p, n.Value)
+				}
+			}
+		}
+	}
+}
+
+// Track direct assignments, field/index writes and address escapes. Arbitrary
+// side effects through aliases cannot be proved safe by a syntax scan.
+func (a *analyzer) write(p *packages.Package, e ast.Expr) {
+	if e == nil {
+		return
+	}
+	pos := p.Fset.Position(e.Pos())
+	for {
+		if v, ok := object(p, e).(*types.Var); ok {
+			if _, exists := a.writes[v]; !exists {
+				a.writes[v] = pos
+			}
+			return
+		}
+		switch x := ast.Unparen(e).(type) {
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.SliceExpr:
+			e = x.X
+		default:
+			return
+		}
+	}
+}
+
+func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string) (*Module, error) {
+	pos := p.Fset.Position(e.Pos())
+	v, _ := object(p, e).(*types.Var)
+	d, ok := a.decls[v]
+	if !ok {
+		return nil, fmt.Errorf("%s: %s: %s", pos, chain, direct)
+	}
+	id := v.Pkg().Path() + "." + v.Name()
+	chain += " -> " + id
+	if m := a.modules[v]; m != nil {
+		return m, nil
+	}
+	p = d.pkg
+	lit, ok := ast.Unparen(d.expr).(*ast.CompositeLit)
+	if !ok {
+		return nil, fmt.Errorf("%s: %s: %s", p.Fset.Position(d.expr.Pos()), chain, direct)
+	}
+	if at, modified := a.writes[v]; modified {
+		return nil, fmt.Errorf("%s: %s: dynamic module modification, %s", at, chain, direct)
+	}
+	m := &Module{ID: id, Package: p, Pos: p.Fset.Position(v.Pos())}
+	for _, field := range lit.Elts {
+		kv, ok := field.(*ast.KeyValueExpr)
+		if !ok {
+			return nil, fmt.Errorf("%s: %s: use named module fields", p.Fset.Position(field.Pos()), chain)
+		}
+		list, ok := ast.Unparen(kv.Value).(*ast.CompositeLit)
+		if !ok {
+			return nil, fmt.Errorf("%s: %s: expected a slice literal, %s", p.Fset.Position(kv.Pos()), chain, direct)
+		}
+		name := kv.Key.(*ast.Ident).Name
+		for _, item := range list.Elts {
+			at := p.Fset.Position(item.Pos())
+			switch name {
+			case "Imports":
+				child, err := a.module(p, item, chain)
+				if err != nil {
+					return nil, err
+				}
+				if !slices.Contains(m.Imports, child) {
+					m.Imports = append(m.Imports, child)
+				}
+			case "Exports":
+				t := exportType(p, item)
+				if t == nil || !types.IsInterface(t) {
+					return nil, fmt.Errorf("%s: %s: expected ginapp.Export[Interface]()", at, chain)
+				}
+				for _, prev := range m.Exports {
+					if types.Identical(prev.Type, t) {
+						return nil, fmt.Errorf("%s: %s: duplicate export %s at %s", at, chain, t, prev.Pos)
+					}
+				}
+				m.Exports = append(m.Exports, Export{Type: t, Pos: at})
+			case "Providers", "Controllers":
+				f, ok := object(p, item).(*types.Func)
+				if !ok || f.Pkg() == nil || f.Parent() != f.Pkg().Scope() {
+					return nil, fmt.Errorf("%s: %s -> %s: expected package function", at, chain, name)
+				}
+				sig := f.Signature()
+				if sig.Results().Len() != 1 || sig.Variadic() || sig.TypeParams().Len() != 0 {
+					return nil, fmt.Errorf("%s: %s -> %s: expected non-variadic constructor with one result", at, chain, f.FullName())
+				}
+				c := &Constructor{Module: m, Func: f, Pos: at, Result: sig.Results().At(0).Type()}
+				if name == "Controllers" {
+					m.Controllers = append(m.Controllers, c)
+				} else {
+					m.Providers = append(m.Providers, c)
+				}
+			}
+		}
+	}
+	a.modules[v] = m
+	a.graph.Modules = append(a.graph.Modules, m)
+	return m, nil
+}
+
+func exportType(p *packages.Package, e ast.Expr) types.Type {
+	if call, ok := ast.Unparen(e).(*ast.CallExpr); ok {
+		if x, ok := ast.Unparen(call.Fun).(*ast.IndexExpr); ok && frameworkFunc(p, x.X, "Export") {
+			return p.TypesInfo.TypeOf(x.Index)
+		}
+	}
+	return nil
+}
