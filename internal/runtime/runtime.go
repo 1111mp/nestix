@@ -64,8 +64,7 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 		httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 		lc.Append(fx.Hook{
 			OnStart: func(ctx context.Context) error {
-				var cfg net.ListenConfig
-				ln, err := cfg.Listen(ctx, "tcp", addr)
+				ln, err := launch.Listen(ctx, addr)
 				if err != nil {
 					return fmt.Errorf("ginapp: listen %s: %w", addr, err)
 				}
@@ -74,7 +73,6 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 					s.served <- httpServer.Serve(ln)
 				}()
 				s.listening <- ln.Addr()
-				launch.NotifyListening(ln.Addr().String())
 				return nil
 			},
 			OnStop: func(ctx context.Context) error {

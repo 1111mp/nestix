@@ -15,7 +15,7 @@ func TestInvalidCommands(t *testing.T) {
 		nil, {"new"}, {"new", "shop", "extra"}, {"g"}, {"g", "module"}, {"g", "controller", "users"},
 		{"unknown"}, {"test", "extra"}, {"dev", "--watch=unknown"}, {"dev", "--watch=poll", "extra"},
 		{"dev", "--watch"}, {"dev", "--watch="}, {"dev", "--watch=poll", "--watch=poll"},
-		{"dev", "--unknown"}, {"test", "--watch=poll"}, {"generate", "extra"}, {"build", "--bad"},
+		{"dev", "--ready-timeout=0"}, {"dev", "--ready-timeout=-1s"}, {"dev", "--unknown"}, {"test", "--watch=poll"}, {"generate", "extra"}, {"build", "--bad"},
 		{"g", "module", "users", "extra"}, {launch.Command}, {launch.Command, "--help"},
 	} {
 		if err := Run(args, "v1.0.0"); err == nil || !strings.Contains(err.Error(), "usage:") {

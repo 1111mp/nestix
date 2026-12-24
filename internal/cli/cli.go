@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/1111mp/gin-app/internal/compiler"
 	"github.com/1111mp/gin-app/internal/launch"
@@ -74,11 +75,18 @@ func newRoot(version string) *cobra.Command {
 		RunE: func(_ *cobra.Command, args []string) error { return newModule(args[0], version) },
 	})
 	var poll bool
+	var timeout time.Duration
 	develop := &cobra.Command{
 		Use: "dev", Short: "Run the application and rebuild on changes",
 		Args: withUsage(cobra.NoArgs),
-		RunE: func(_ *cobra.Command, _ []string) error { return dev(version, poll) },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if timeout <= 0 {
+				return usageError(cmd, errors.New("--ready-timeout must be positive"))
+			}
+			return dev(version, poll, timeout)
+		},
 	}
+	develop.Flags().DurationVar(&timeout, "ready-timeout", 32*time.Second, "maximum wait for application readiness")
 	develop.Flags().Func("watch", "use `poll` instead of filesystem events", func(value string) error {
 		if value != "poll" || poll {
 			return errors.New("expected --watch=poll at most once")

@@ -75,7 +75,9 @@ curl -i http://localhost:8080/users/u1           # 404
 
 将 `internal/users/controller.go` 的 `@Controller /users` 改为 `@Controller /members`，保存并等终端显示下一次 `dev: serving`。此时 `curl -i http://localhost:8080/api/members/u1` 应返回 200，原路径返回 404。改回 /users 再保存，确认原路径恢复。
 
-写错注解或编译失败时旧服务继续响应，修复后自动重试。切换时可能短暂中断，若新进程无法启动，修复后再保存。文件事件不可用时可用 `ginapp dev --watch=poll`。按 Ctrl+C 停止。
+写错注解、编译失败、新进程启动失败或等待就绪超时时，旧服务继续响应。看到 `still serving` 后修复并保存即可重试。首次启动失败时没有旧服务，终端显示 `not listening`。默认等待新进程就绪 32 秒，可用 `ginapp dev --ready-timeout=10s` 调整。文件事件不可用时可用 `ginapp dev --watch=poll`。按 Ctrl+C 停止。
+
+开发模式下新旧进程会短暂并存。地址不变时复用监听端口，新进程完成启动钩子并取得监听套接字后，旧进程才开始退出。启动钩子涉及独占资源或后台任务时要考虑重叠运行。就绪后发生的业务错误或崩溃不会触发回滚。详见 [T08b](architecture/T06.md#t08b-就绪保护)。
 
 要让 orders 使用 users，参考 [orders 示例](../tests/shop/internal/orders)。在 orders.Module 的 Imports 中直接导入 users.Module，以 users.Lookup 作为构造参数，再把 orders.Module 加到根模块。示例使用 shop.test/store，复制时按自己的 go.mod 修改路径。只有 users.Module 显式导出的接口可跨模块注入。
 

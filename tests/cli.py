@@ -1,4 +1,6 @@
 """Run only from shop.sh, in its disposable module/proxy."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import hashlib
 import os
 from pathlib import Path
@@ -319,7 +321,7 @@ def dev(mode):
     moved = controller.read_text().replace("/orders", "/sales")
     main = root / "main.go"
     original = main.read_text()
-    args = ["ginapp", "dev"] + (["--watch=poll"] if mode == "poll" else [])
+    args = ["ginapp", "dev", "--ready-timeout=2s"] + (["--watch=poll"] if mode == "poll" else [])
     logfile = tmp / (mode + ".log")
     with listener() as sock:
         addr = "127.0.0.1:%d" % sock.getsockname()[1]
@@ -396,11 +398,22 @@ def dev(mode):
             controller.unlink()
             serving(9)
             http("sales", 404)
-            with listener() as busy:
-                port = busy.getsockname()[1]
-                main.write_text(original.replace('os.Getenv("SHOP_ADDR")', f'"127.0.0.1:{port}"'))
-                data = until("v10 start failed:")
-                assert "address already in use" in data and "not listening" in data
+            stop = Event()
+
+            def traffic():
+                count = 0
+                while not stop.is_set():
+                    with client.open("http://" + addr + "/api/users/u1", timeout=2) as r:
+                        assert r.status == 200 and r.read() == b'{"id":"u1"}'
+                    count += 1
+                    stop.wait(.01)
+                return count
+
+            def rejected_start(n, text, diagnostic):
+                main.write_text(text)
+                data = until(f"still serving v9 pid={pids[-1]}")
+                assert f"v{n} start failed:" in data and diagnostic in data, data
+                assert os.getpgid(pids[-1]) == proc.pid
                 failed_pid = int(re.search(r"TRACE (\d+) main", data)[1])
                 try:
                     os.kill(failed_pid, 0)
@@ -408,18 +421,37 @@ def dev(mode):
                     pass
                 else:
                     raise AssertionError("failed child survived")
-            main.write_text(original)
-            serving(11)
+                http("users")
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                requests = pool.submit(traffic)
+                try:
+                    with listener() as busy:
+                        port = busy.getsockname()[1]
+                        rejected_start(10, original.replace('os.Getenv("SHOP_ADDR")', f'"127.0.0.1:{port}"'),
+                                       "address already in use")
+                    rejected_start(11, original.replace("app := ", 'log.Fatal("injected failure"); app := '),
+                                   "injected failure")
+                    stalled = original.replace('"log"', '"log";"time"').replace(
+                        "app := ", "time.Sleep(time.Minute); app := ")
+                    rejected_start(12, stalled, "listener startup timed out after 2s")
+                    main.write_text(original)
+                    serving(13)
+                finally:
+                    stop.set()
+                count = requests.result()
+                assert count >= 50, count
+                print(mode, count, "continuous HTTP 200, no failures", flush=True)
             time.sleep(1.4)
             http("sales", 404)
             proc.send_signal(signal.SIGINT)
             assert proc.wait(timeout=20) == 0
             data = logfile.read_text()
-            assert data.count("dev: preparing") == 11 and "falling back" not in data
+            assert data.count("dev: preparing") == 13 and "falling back" not in data
             assert not list(root.parent.glob("ginapp-dev-*"))
             for pid in pids:
                 assert re.findall(rf"TRACE {pid} (\w+)", data) == ["init", "main", "start", "stop"]
-            assert data.count(" main\n") == len(pids) + 1
+            assert data.count(" main\n") == len(pids) + 3
             print(mode, "lifecycle 1/1/1/1 per successful PID", pids, flush=True)
         except Exception:
             print(logfile.read_text(), flush=True)

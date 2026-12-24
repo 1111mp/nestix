@@ -1,14 +1,16 @@
 package cli
 
 import (
-	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -16,10 +18,12 @@ import (
 )
 
 type child struct {
-	file string
-	cmd  *exec.Cmd
-	done chan struct{}
-	err  error
+	file     string
+	cmd      *exec.Cmd
+	done     chan struct{}
+	err      error
+	addr     string
+	listener *net.TCPListener
 }
 
 func (c *child) name() string { return filepath.Base(c.file) }
@@ -38,19 +42,75 @@ func (c *child) stop() {
 	}
 }
 
-// Only the child that bound the listener can acknowledge startup. A TCP
-// probe could mistake an unrelated process occupying the port for our app.
-func start(ctx context.Context, file string) (*child, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+// Each generation owns a duplicate so an unexpected exit releases its
+// reservation without closing a replacement's listener.
+func reserve(ctx context.Context, addr string, live *child) (*net.TCPListener, error) {
+	if live != nil && live.addr == addr {
+		f, err := live.listener.File()
+		if err == nil {
+			defer f.Close()
+			ln, err := net.FileListener(f)
+			if err != nil {
+				return nil, err
+			}
+			return ln.(*net.TCPListener), nil
+		}
+		if !errors.Is(err, net.ErrClosed) {
+			return nil, err
+		}
 	}
-	r, w, err := os.Pipe()
+	var cfg net.ListenConfig
+	ln, err := cfg.Listen(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	defer r.Close()
+	return ln.(*net.TCPListener), nil
+}
+
+func (c *child) handoff(ctx context.Context, conn net.Conn, live *child) error {
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	if err := json.NewDecoder(io.LimitReader(conn, 4096)).Decode(&c.addr); err != nil {
+		return err
+	}
+	ln, err := reserve(ctx, c.addr, live)
+	if err != nil {
+		return err
+	}
+	c.listener = ln
+	f, err := ln.File()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := launch.SendListener(conn, f); err != nil {
+		return err
+	}
+	var ready [1]byte
+	if _, err := io.ReadFull(conn, ready[:]); err != nil {
+		return err
+	}
+	if ready[0] != 1 {
+		return errors.New("invalid readiness message")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err = conn.Write([]byte{1})
+	return err
+}
+
+func start(ctx context.Context, file string, live *child, timeout time.Duration) (*child, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	conn, w, err := launch.DevSocket()
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
 	cmd := exec.Command(file)
-	cmd.Env = append(os.Environ(), launch.ReadyMarker+"=1", launch.Marker+"=dev")
+	cmd.Env = append(os.Environ(), launch.ReadyMarker+"=socket", launch.Marker+"=dev")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.ExtraFiles = []*os.File{w}
 	err = cmd.Start()
@@ -59,31 +119,35 @@ func start(ctx context.Context, file string) (*child, error) {
 		return nil, err
 	}
 	c := &child{file: file, cmd: cmd, done: make(chan struct{})}
+	ready, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	go func() {
 		c.err = cmd.Wait()
 		close(c.done)
+		conn.Close()
 		if c.err != nil {
 			log.Printf("dev: %s pid=%d exited: %v", c.name(), cmd.Process.Pid, c.err)
 		}
 	}()
-	ready := make(chan string, 1)
-	go func() {
-		line, err := bufio.NewReader(r).ReadString('\n')
-		if err == nil {
-			ready <- strings.TrimSpace(line)
+	err = c.handoff(ready, conn, live)
+	if err != nil {
+		conn.Close()
+		cause := ready.Err()
+		if c.listener != nil {
+			c.listener.Close()
 		}
-	}()
-	select {
-	case addr := <-ready:
-		log.Printf("dev: serving %s pid=%d addr=%s", c.name(), cmd.Process.Pid, addr)
-		return c, nil
-	case <-c.done:
-		return nil, fmt.Errorf("exited before listening (%v)", c.err)
-	case <-ctx.Done():
 		c.stop()
-		return nil, ctx.Err()
-	case <-time.After(32 * time.Second):
-		c.stop()
-		return nil, fmt.Errorf("listener startup timed out")
+		if cause == context.DeadlineExceeded {
+			return nil, fmt.Errorf("listener startup timed out after %s", timeout)
+		}
+		if cause != nil {
+			return nil, cause
+		}
+		if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
+			return nil, fmt.Errorf("exited before listening (%v)", c.err)
+		}
+		return nil, err
 	}
+	go func() { <-c.done; c.listener.Close() }()
+	return c, nil
 }

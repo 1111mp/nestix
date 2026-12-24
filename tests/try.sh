@@ -28,7 +28,7 @@ grep -F 'already exists. Nothing changed.' "$scratch/repeat.log"
 cd "$TRY_DIR/shop"
 cmp app.module.go "$scratch/edited"
 . ../activate
-# Bind to a new loopback port per generation, using the CLI readiness message.
+# An ephemeral loopback port must stay stable across generations.
 sed 's/":8080"/"127.0.0.1:0"/' main.go >"$scratch/main.go"
 mv "$scratch/main.go" main.go
 python3 - <<'PYTHON'
@@ -41,6 +41,8 @@ controller = Path("internal/users/controller.go")
 original = controller.read_text()
 with subprocess.Popen(["ginapp", "dev"], stdout=subprocess.PIPE,
                       stderr=subprocess.STDOUT, text=True) as proc:
+    first_addr = None
+
     def timeout(*_):
         raise TimeoutError("ginapp dev did not become ready")
 
@@ -52,6 +54,10 @@ with subprocess.Popen(["ginapp", "dev"], stdout=subprocess.PIPE,
                 print(line, end="")
                 if "dev: serving " in line:
                     addr = line.split("addr=")[1].strip()
+                    if first_addr is None:
+                        first_addr = addr
+                    elif first_addr != addr:
+                        raise AssertionError((first_addr, addr))
                     break
             else:
                 raise RuntimeError("ginapp dev exited early")

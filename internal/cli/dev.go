@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/1111mp/gin-app/internal/compiler"
 	"github.com/1111mp/gin-app/internal/watcher"
@@ -24,7 +25,7 @@ func compile(ctx context.Context, version, file string) error {
 	return goCommand(ctx, "build", overlay, "-o", file, ".")
 }
 
-func dev(version string, poll bool) error {
+func dev(version string, poll bool, timeout time.Duration) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if err := checkVersion(ctx, version); err != nil {
@@ -53,6 +54,17 @@ func dev(version string, poll bool) error {
 			log.Printf("dev: discarded v%d, source changed during build", n)
 			continue
 		}
+		var next *child
+		if err == nil {
+			next, err = start(ctx, file, live, timeout)
+			if err != nil {
+				err = fmt.Errorf("start failed: %w", err)
+			}
+		}
+		if ctx.Err() != nil {
+			next.stop()
+			return nil
+		}
 		if err != nil {
 			os.Remove(file)
 			if live != nil {
@@ -70,19 +82,12 @@ func dev(version string, poll bool) error {
 			}
 			continue
 		}
-		// Release the old port only after the replacement has linked successfully.
 		if live != nil {
 			live.stop()
 			os.Remove(live.file)
 		}
-		live, err = start(ctx, file)
-		if err != nil {
-			os.Remove(file)
-			if ctx.Err() != nil {
-				return nil
-			}
-			log.Printf("dev: v%d start failed: %v; not listening", n, err)
-		}
+		live = next
+		log.Printf("dev: serving %s pid=%d addr=%s", live.name(), live.cmd.Process.Pid, live.listener.Addr())
 	}
 	return nil
 }
