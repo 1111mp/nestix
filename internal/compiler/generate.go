@@ -88,6 +88,23 @@ func Generate(dir string) (string, error) {
 
 // GenerateContext allows dev shutdown to interrupt Go commands.
 func GenerateContext(ctx context.Context, dir string) (string, error) {
+	return generate(ctx, dir, os.DevNull)
+}
+
+// BuildDev retains the validation binary in the supervisor's private directory.
+// The caller owns output even on error and may only launch it after publication.
+func BuildDev(ctx context.Context, dir, output string) error {
+	if !filepath.IsAbs(output) {
+		return fmt.Errorf("expected absolute dev output path")
+	}
+	if _, err := os.Lstat(output); !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("expected unused dev output path %s", output)
+	}
+	_, err := generate(ctx, dir, output)
+	return err
+}
+
+func generate(ctx context.Context, dir, output string) (string, error) {
 	g, err := loadGraph(ctx, dir)
 	if err != nil {
 		return "", err
@@ -96,7 +113,7 @@ func GenerateContext(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return publish(ctx, dir, src)
+	return publish(ctx, dir, src, output)
 }
 
 func overlay(file string) []byte {
@@ -104,7 +121,7 @@ func overlay(file string) []byte {
 	return data
 }
 
-func publish(ctx context.Context, dir string, src []byte) (string, error) {
+func publish(ctx context.Context, dir string, src []byte, output string) (string, error) {
 	if _, err := os.Lstat(filepath.Join(dir, virtual)); !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("cannot overlay existing %s", virtual)
 	}
@@ -150,10 +167,13 @@ func publish(ctx context.Context, dir string, src []byte) (string, error) {
 	if err = os.WriteFile(check, overlay(filepath.Join(rel, "assembly.go")), 0644); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-mod=readonly", "-overlay="+filepath.Join(rel, "overlay.json"), "-o", os.DevNull, ".")
+	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-mod=readonly", "-overlay="+filepath.Join(rel, "overlay.json"), "-o", output, ".")
 	cmd.Dir = dir
 	if log, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("validate assembly: %w: %s", err, strings.TrimSpace(string(log)))
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	// The overlay is constant. Only the single source file changes between builds.
 	if prior == nil {

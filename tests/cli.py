@@ -367,15 +367,44 @@ def dev(mode):
         addr = "127.0.0.1:%d" % sock.getsockname()[1]
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def http(path, status=200):
+    def http(path, status=200, body=b'{"id":"u1"}'):
         try:
             with client.open("http://" + addr + "/api/" + path + "/u1", timeout=2) as r:
-                assert r.status == status and r.read() == b'{"id":"u1"}'
+                assert r.status == status and r.read() == body
         except urllib.error.HTTPError as exc:
             assert exc.code == status, exc
         print(mode, path, status, flush=True)
 
-    env = dict(os.environ, SHOP_ADDR=addr, TMPDIR=str(root.parent))
+    tools = root.parent / "tools"
+    tools.mkdir()
+    builds = tools / "builds"
+    stub = tools / "go"
+    stub.write_text("""#!/bin/sh
+set -eu
+if [ "$1" = build ]; then
+    echo "$@" >> "$BUILDS"
+    case "$GINAPP_DEV_OUTPUT" in
+        */v15)
+            "$REAL_GO" "$@"
+            # Remove only the staged source after linking, before publication.
+            for arg do
+                case "$arg" in
+                    -overlay=.ginapp/stage-*/overlay.json)
+                        overlay=${arg#-overlay=}
+                        rm "${overlay%/*}/assembly.go" ;;
+                esac
+            done
+            exit 0 ;;
+        */v18)
+            exec sleep 60 ;;
+    esac
+fi
+exec "$REAL_GO" "$@"
+""")
+    stub.chmod(0o755)
+    env = dict(os.environ, SHOP_ADDR=addr, TMPDIR=str(root.parent),
+               PATH=str(tools) + os.pathsep + os.environ["PATH"],
+               REAL_GO=shutil.which("go"), BUILDS=str(builds))
     with logfile.open("w") as log, sp.Popen(args, cwd=root, env=env, start_new_session=True,
                                            stdout=log, stderr=sp.STDOUT) as proc:
         offset = 0
@@ -396,12 +425,12 @@ def dev(mode):
 
         pids = []
 
-        def serving(n):
+        def serving(n, body=b'{"id":"u1"}'):
             data = until(f"dev: serving v{n} pid=")
             pid = int(re.search(r"serving v\d+ pid=(\d+)", data)[1])
             assert os.getpgid(pid) == proc.pid
             pids.append(pid)
-            http("users")
+            http("users", body=body)
 
         def failed(n, diagnostic):
             data = until(f"still serving v{n} pid={pids[-1]}")
@@ -465,13 +494,51 @@ def dev(mode):
             rejected_start(12, stalled, "listener startup timed out after 2s")
             main.write_text(original)
             serving(13)
-            time.sleep(1.4)
             http("sales", 404)
+            users = root / "internal/users/controller.go"
+            source_text = users.read_text()
+            extra = source_text + """
+// @GET /extra/:id
+func (c *Controller) Extra(ctx context.Context, in getInput) (User, error) {
+    return c.Get(ctx, in)
+}
+"""
+            users.write_text(extra)
+            serving(14)
+            http("users/extra")
+            valid = snapshot(root / ".ginapp/generated")
+            users.write_text(extra.replace("/extra/", "/other/"))
+            data = until(f"still serving v14 pid={pids[-1]}")
+            assert "assembly.go" in data and "rename" in data, data
+            assert snapshot(root / ".ginapp/generated") == valid
+            assert not list(root.parent.glob("ginapp-dev-*/v15"))
+            http("users/extra")
+            users.write_text(source_text)
+            serving(16)
+            http("users/extra", 404)
+            valid = snapshot(root / ".ginapp/generated")
+            users.write_text(source_text.replace("return u, err", 'u.ID = "edited"; return u, err'))
+            serving(17, b'{"id":"edited"}')
+            time.sleep(1.4)
+            assert snapshot(root / ".ginapp/generated") == valid
+            users.write_text(source_text)
+            # Interrupt the supervisor while the validation build owns its stage.
+            deadline = time.monotonic() + 15
+            while "/v18 ." not in builds.read_text():
+                assert time.monotonic() < deadline
+                time.sleep(.05)
             proc.send_signal(signal.SIGINT)
             assert proc.wait(timeout=20) == 0
             data = logfile.read_text()
-            assert data.count("dev: preparing") == 13 and "falling back" not in data
+            assert data.count("dev: preparing") == 18 and "falling back" not in data
             assert not list(root.parent.glob("ginapp-dev-*"))
+            assert not list((root / ".ginapp").glob("stage-*"))
+            calls = builds.read_text().splitlines()
+            print(mode, "go calls", calls, flush=True)
+            assert [int(re.search(r"/v(\d+) \.$", line)[1]) for line in calls] == [
+                1, 2, 4, *range(6, 19)]
+            assert all(line.startswith("build -trimpath -mod=readonly -overlay=.ginapp/stage-")
+                       for line in calls)
             for pid in pids:
                 assert re.findall(rf"TRACE {pid} (\w+)", data) == ["init", "main", "start", "stop"]
             for prev, nxt in zip(pids, pids[1:]):

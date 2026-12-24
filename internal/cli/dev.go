@@ -12,20 +12,24 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/1111mp/gin-app/internal/compiler"
 	"github.com/1111mp/gin-app/internal/watcher"
 )
 
-const devGenerator = "GINAPP_DEV_GENERATOR"
+const (
+	devGenerator = "GINAPP_DEV_GENERATOR"
+	devOutput    = "GINAPP_DEV_OUTPUT"
+)
 
-// The generator owns the package graph. Return only the published overlay path
-// to the supervisor and let the OS reclaim the heap before the final build.
+// Keep the package graph in a short-lived worker. Its validation build
+// produces the exact executable used by the supervisor.
 func compile(ctx context.Context, version, file string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, exe, "generate")
-	cmd.Env = append(os.Environ(), devGenerator+"="+version)
+	cmd.Env = append(os.Environ(), devGenerator+"="+version, devOutput+"="+file)
 	cmd.Stderr = os.Stderr
 	// EOF lets the worker cancel nested Go commands and clean its staging
 	// directory on both Unix and Windows. Bound shutdown if it gets stuck.
@@ -36,14 +40,13 @@ func compile(ctx context.Context, version, file string) error {
 	defer pipe.Close()
 	cmd.Cancel = pipe.Close
 	cmd.WaitDelay = 5 * time.Second
-	overlay, err := cmd.Output()
-	if err != nil {
+	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("generate: %w", err)
 	}
-	if !filepath.IsAbs(string(overlay)) {
-		return fmt.Errorf("generate: missing or invalid overlay path")
+	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("generate: missing or invalid dev executable")
 	}
-	return goCommand(ctx, "build", string(overlay), "-o", file, ".")
+	return nil
 }
 
 func generateForDev(version, expected string) error {
@@ -57,10 +60,14 @@ func generateForDev(version, expected string) error {
 		os.Stdin.Read(b[:])
 		cancel()
 	}()
-	return withAssembly(ctx, version, func(_, overlay string) error {
-		_, err := os.Stdout.WriteString(overlay)
+	if err := checkVersion(ctx, version); err != nil {
 		return err
-	})
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	return compiler.BuildDev(ctx, dir, os.Getenv(devOutput))
 }
 
 func dev(version string, poll bool, timeout time.Duration) error {
@@ -69,7 +76,11 @@ func dev(version string, poll bool, timeout time.Duration) error {
 	if err := checkVersion(ctx, version); err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp("", "ginapp-dev-*")
+	base, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(base, "ginapp-dev-*")
 	if err != nil {
 		return err
 	}

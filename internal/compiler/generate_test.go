@@ -24,6 +24,22 @@ func readSource(t *testing.T, path string) string {
 	return string(data)
 }
 
+func TestBuildDevRequiresFreshAbsolutePath(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "existing")
+	if err := os.WriteFile(file, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"", "relative", dir, file} {
+		if err := BuildDev(t.Context(), dir, path); err == nil || !strings.Contains(err.Error(), "dev output path") {
+			t.Fatalf("output %q: %v", path, err)
+		}
+	}
+	if readSource(t, file) != "keep" {
+		t.Fatal("existing output changed")
+	}
+}
+
 // tests/shop.sh runs this test in its disposable, no-replace copy only.
 func TestGeneratedShop(t *testing.T) {
 	dir := os.Getenv("GINAPP_TEST_SHOP")
@@ -62,7 +78,7 @@ func TestGeneratedShop(t *testing.T) {
 		t.Fatal("rebuild changed output")
 	}
 	write(t, dir, ".ginapp/generated/unrelated", "keep")
-	if _, err := publish(t.Context(), dir, []byte(header+"package main\nvar _ = badAssembly\n")); err == nil || !strings.Contains(err.Error(), "badAssembly") {
+	if _, err := publish(t.Context(), dir, []byte(header+"package main\nvar _ = badAssembly\n"), os.DevNull); err == nil || !strings.Contains(err.Error(), "badAssembly") {
 		t.Fatalf("bad assembly: %v", err)
 	}
 	orders := "internal/orders/controller.go"
@@ -187,7 +203,7 @@ func TestProtectHandwritten(t *testing.T) {
 			dir := t.TempDir()
 			const original = "handwritten"
 			write(t, dir, file, original)
-			if _, err := publish(t.Context(), dir, []byte(header+"package main\n")); err == nil || !strings.Contains(err.Error(), filepath.Base(file)) {
+			if _, err := publish(t.Context(), dir, []byte(header+"package main\n"), os.DevNull); err == nil || !strings.Contains(err.Error(), filepath.Base(file)) {
 				t.Fatalf("expected collision at %s, got %v", file, err)
 			}
 			if readSource(t, filepath.Join(dir, file)) != original {
