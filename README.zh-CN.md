@@ -6,23 +6,24 @@ gin-app 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块�
 
 新模块通过 `@Discover` 发现本包的 `@Provider` 和 `@Controller`，用 `inject:""` 标记依赖。旧模块继续显式注册，详见[迁移指南](docs/getting-started.md#从手写构造迁移)。
 
-## 体验开发版
+## 跑通第一个 API
 
-实验性 Windows PowerShell 流程见[上手指南](docs/getting-started.md)，原生验证进度见 [T08c](docs/architecture/T08c.md)。
+当前开发版**尚未发布**。macOS 或 Linux 需 Go 1.26.4+、Make、Python 3 和 POSIX shell。进入框架仓库根目录，选择一条路径。
 
-准备 Go 1.26.4 或更高版本、Git、Make、zip、Python 3 和 POSIX shell，并允许本机回环连接。当前测试版本尚未发布。
-
-要保留项目，在框架仓库执行 `make try`。项目位于 `~/ginapp-try/shop`，同级目录保存独立的 CLI 和模块缓存。新终端接续步骤见[上手指南](docs/getting-started.md)。
-
-如需自动验收并在结束后清理测试项目，执行以下命令。
+- **自己写接口**。首次执行下列命令，再按[上手指南接入 users](docs/getting-started.md#显式接入-users)，运行 `ginapp dev`。
 
 ~~~sh
-GOWORK=off go mod download
-GOWORK=off go mod tidy -diff
-make shop
+make try
+cd "$HOME/ginapp-try/shop"
+. ../activate
+ginapp g module users
 ~~~
 
-脚本通过临时 Go 代理安装固定版本的 CLI，创建 shop，接入 users 和 orders，验证热更新、测试及独立二进制运行。退出后自动清理临时项目。手动开发流程见[上手指南](docs/getting-started.md)。
+- **直接运行[双模块商城](tests/shop/README.md)**，看 orders 如何注入 users 导出的接口。若只需自动回归，在仓库根目录依次运行 `GOWORK=off go mod download` 和 `make shop`，另需 Git、zip 和本机回环网络。退出后脚本会清理临时项目。
+
+`make try` 在新目录中安装带版本号的 CLI 并创建项目，请保留同级工具和缓存。正式版本发布后再使用[固定版本安装流程](docs/getting-started.md#从已发布版本安装和创建)。
+
+[平台验证进度](docs/architecture/T11.md) · Windows amd64 仅交叉编译通过，[PowerShell 步骤](docs/getting-started.md#windows-powershell-本地体验实验性)仍属实验性。Intel Mac 和 Linux amd64 的原生 Delve 调试待验证。
 
 ## 代码导航
 

@@ -1,0 +1,49 @@
+# shop · 跨模块查询用户
+
+这是独立 Go 模块 `shop.test/store`。示例只有内存用户 u1。订单接口通过用户查询接口返回用户，演示依赖如何跨模块传递，不存储订单。
+
+## 在仓库外运行
+
+从框架仓库根目录打开新终端，按[上手指南](../../docs/getting-started.md)准备 macOS 或 Linux 环境。下面在全新目录中创建带版本的项目，再复制示例源码。若创建失败请停止，换一个不存在的目标目录。不要在已有业务项目中覆盖文件。
+
+~~~sh
+repo="$PWD"
+preview="$HOME/ginapp-shop-demo"
+make try TRY_DIR="$preview" &&
+cd "$preview/shop" &&
+. ../activate &&
+go mod edit -module=shop.test/store &&
+cp "$repo/tests/shop/app.module.go" . &&
+cp -R "$repo/tests/shop/internal" . &&
+ginapp test &&
+ginapp build &&
+./bin/shop
+~~~
+
+`make try` 已生成与示例相同的 main.go，并为本次源码快照准备 CLI、go.mod 和 go.sum。仓库内的 `v0.0.0-t07` 只供本地验证，不能从公共代理安装。构建文件名取自目录名 shop。另开终端验证以下请求。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/users/u1       # 200 {"id":"u1"}
+curl -i http://127.0.0.1:8080/api/orders/u1      # 200 {"id":"u1"}
+curl -i http://127.0.0.1:8080/api/users/missing  # 404 {"code":"USER_NOT_FOUND"}
+curl -i http://127.0.0.1:8080/orders/u1          # 404，缺少 /api
+~~~
+
+在第一个终端按 Ctrl+C 停止。以后在新终端运行以下命令即可修改源码并观察热更新。需要轮询时先停止 dev，再执行 `ginapp dev --watch=poll`。
+
+~~~sh
+cd "$HOME/ginapp-shop-demo/shop"
+. ../activate
+ginapp dev
+~~~
+
+## 从请求追到实现
+
+1. [main.go](main.go) 设置全局前缀 /api。[根模块](app.module.go) 显式接入 users 和 orders。
+2. [orders 控制器](internal/orders/controller.go) 在 `@Controller /orders` 下声明 `@GET /:id`，将路径参数传给 `c.Users.Get`。字段 `Users users.Lookup` 带有 `inject:""`。
+3. [orders 模块](internal/orders/module.go) 直接导入 users.Module。[users 模块](internal/users/module.go) 通过 `ginapp.Export[Lookup]()` 导出接口。[users.Service](internal/users/service.go) 由 `@Provider` 发现，指针实现该接口。
+4. [users 控制器](internal/users/controller.go) 将 ErrNotFound 转成 404。orders 直接返回查询结果，没有这层映射。单测分别见 [users](internal/users/controller_test.go) 和 [orders](internal/orders/controller_test.go)。
+
+可在副本中把 orders 的 `Users users.Lookup` 改为 `Users *users.Service`。Go 可以引用这个类型，但模块只导出了接口。`ginapp generate` 应提示缺少可见实现。恢复接口类型再执行 `ginapp test`。
+
+需要自动验收时，在框架根目录执行 `GOWORK=off go mod download` 和 `make shop`。脚本会比对脚手架、运行三种注册方式和独立产物的 HTTP 测试。更多内容见[调试与诊断](../../docs/getting-started.md#常见诊断)和[平台验证范围](../../docs/architecture/T11.md)。

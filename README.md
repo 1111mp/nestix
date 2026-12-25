@@ -6,23 +6,24 @@ gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules
 
 New modules use `@Discover` to register `@Provider` and `@Controller` types in the module package. Mark dependencies with `inject:""`. Existing modules keep explicit registration until they opt in. See the [migration guide](docs/getting-started.md#从手写构造迁移).
 
-## Try the development version
+## Run your first API
 
-For the experimental Windows PowerShell workflow, see [T08c](docs/architecture/T08c.md) and the [guide](docs/getting-started.md). Native Windows verification is pending.
+The development snapshot is **unpublished**. On macOS or Linux, use Go 1.26.4+, Make, Python 3 and a POSIX shell. From this repository's root, choose one path.
 
-Use Go 1.26.4 or newer, Git, Make, zip, Python 3 and a POSIX shell. Allow loopback connections. The current test version is unpublished.
-
-For a persistent project, run `make try` in the framework repository. It creates `~/ginapp-try/shop` with an isolated CLI and module cache next to it. Follow the [guide](docs/getting-started.md) to resume in a new terminal.
-
-For an automated, disposable test, run
+- **Build your own API** with the [step-by-step guide](docs/getting-started.md). Run the following once, then [import users in app.module.go](docs/getting-started.md#显式接入-users) before starting `ginapp dev`.
 
 ~~~sh
-GOWORK=off go mod download
-GOWORK=off go mod tidy -diff
-make shop
+make try
+cd "$HOME/ginapp-try/shop"
+. ../activate
+ginapp g module users
 ~~~
 
-This installs a pinned CLI through a temporary local Go proxy, creates a shop, adds users and orders, exercises live reload and tests the standalone binary. The temporary project is removed on exit. See [the guide](docs/getting-started.md) for the manual workflow.
+- **Run the [two-module shop](tests/shop/README.md)** to see how orders injects the interface exported by users. To run the disposable regression suite instead, execute `GOWORK=off go mod download` and then `make shop` in the repository. This also needs Git, zip and loopback networking.
+
+`make try` installs a versioned CLI and creates a project in a fresh directory. Keep the adjacent cache and tools. For a published release, follow the [pinned installation steps](docs/getting-started.md#从已发布版本安装和创建) once the version is available.
+
+[Platform status](docs/architecture/T11.md) · Windows amd64 has only been cross-compiled. Native Delve checks on Intel macOS and Linux amd64 are pending. See the [experimental PowerShell instructions](docs/getting-started.md#windows-powershell-本地体验实验性).
 
 ## Repository map
 
