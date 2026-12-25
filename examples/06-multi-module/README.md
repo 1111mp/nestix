@@ -1,0 +1,23 @@
+# 06 · 跨模块依赖
+
+让问候模块通过接口使用独立的称呼服务。
+
+[names](internal/names/module.go) 导出 Formatter 接口。[greetings](internal/greetings/module.go) 直接导入 names.Module，[控制器](internal/greetings/controller.go) 只依赖接口。把字段改成 *names.Service 会触发可见性诊断，因为具体类型没有导出。
+
+## 运行
+
+先按[示例索引](../README.md)准备本地预览 CLI。在仓库根目录、已激活的终端运行以下命令。按 Ctrl+C 停止。
+
+~~~sh
+cd examples/06-multi-module
+ginapp test
+ginapp build
+ginapp dev
+~~~
+
+另开终端请求，预期 HTTP 200。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+# "Hello, Dr. Ada!"
+~~~
