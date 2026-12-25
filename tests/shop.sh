@@ -92,12 +92,12 @@ GO
 )
 # Give the application its own import path and explicitly wire in both modules.
 go mod edit -module=shop.test/store
-cp "$repo/tests/shop/app.module.go" .
-cp -R "$repo/tests/shop/internal/orders" internal/
-cmp main.go "$repo/tests/shop/main.go"
-cmp .gitignore "$repo/tests/shop/.gitignore"
+cp "$repo/examples/08-shop/app.module.go" .
+cp -R "$repo/examples/08-shop/internal/orders" internal/
+cmp main.go "$repo/examples/08-shop/main.go"
+cmp .gitignore "$repo/examples/08-shop/.gitignore"
 # The checked-in users module should match a freshly scaffolded module.
-diff -ru "$repo/tests/shop/internal/users" internal/users
+diff -ru "$repo/examples/08-shop/internal/users" internal/users
 grep -Fx '// @Discover' internal/orders/module.go
 grep -F 'users.Lookup `inject:""`' internal/orders/controller.go
 if grep -E 'New(Service|Controller)|Providers:|Controllers:' internal/orders/*.go; then exit 1; fi
@@ -108,9 +108,9 @@ if grep -q '"Replace": \[' "$tmp/module.json"; then
     exit 1
 fi
 if [ "${1:-}" != --refresh ]; then
-    cmp go.mod "$repo/tests/shop/go.mod"
-    cmp go.sum "$repo/tests/shop/go.sum"
-    cmp ginapp.yaml "$repo/tests/shop/ginapp.yaml"
+    cmp go.mod "$repo/examples/08-shop/go.mod"
+    cmp go.sum "$repo/examples/08-shop/go.sum"
+    cmp ginapp.yaml "$repo/examples/08-shop/ginapp.yaml"
 fi
 test ! -e .ginapp
 test ! -e bin
@@ -139,5 +139,5 @@ if grep -E "^$module/(cmd|internal/(cli|compiler|watcher))(/|$)|^github.com/spf1
     exit 1
 fi
 if [ "${1:-}" = --refresh ]; then
-    cp go.mod go.sum ginapp.yaml "$repo/tests/shop/"
+    cp go.mod go.sum ginapp.yaml "$repo/examples/08-shop/"
 fi

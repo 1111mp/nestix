@@ -1,0 +1,36 @@
+# 07 · 内存任务 API
+
+用同一个资源练习新增、列表、详情、更新和删除，无需数据库。热更新和重启都会清空数据。
+
+[控制器](controller.go) 在相同路径上按 HTTP 方法分发。POST 和 PUT 接收 JSON 对象，标题必填且最多 120 个字符。PUT 从 URL 取 ID，`json:"-"` 防止正文设置 ID。路径参数格式错误返回 400，资源不存在返回 404。[Store](store.go) 通过字段注入共享，用读写锁保护 map，列表按 ID 排序。示例没有认证，仅供本地练习。
+
+## 运行
+
+按[示例索引](../README.md)准备本地预览 CLI。在仓库根目录、已激活的终端执行，按 Ctrl+C 停止。
+
+~~~sh
+cd examples/07-rest-api
+ginapp test
+ginapp build
+ginapp dev
+~~~
+
+在新进程启动后，另开终端按顺序运行。每条命令下方是预期状态和正文。
+
+~~~sh
+url=http://127.0.0.1:8080/api/tasks
+curl -i -H 'Content-Type: application/json' -d '{"title":"read"}' "$url"
+# 200 {"id":1,"title":"read"}
+curl -i "$url"
+# 200 [{"id":1,"title":"read"}]
+curl -i "$url/1"
+# 200 {"id":1,"title":"read"}
+curl -i -X PUT -H 'Content-Type: application/json' -d '{"title":"write"}' "$url/1"
+# 200 {"id":1,"title":"write"}
+curl -i -X DELETE "$url/1"
+# 200 {"id":1,"title":"write"}
+curl -i "$url/1"
+# 404 {"code":"TASK_NOT_FOUND"}
+curl -i -H 'Content-Type: application/json' -d '{}' "$url"
+# 400 {"code":"INVALID_ARGUMENT"}
+~~~

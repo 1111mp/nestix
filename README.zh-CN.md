@@ -19,7 +19,7 @@ cd "$HOME/ginapp-try/shop"
 ginapp g module users
 ~~~
 
-- **直接运行[双模块商城](tests/shop/README.md)**，看 orders 如何注入 users 导出的接口。若只需自动回归，在仓库根目录依次运行 `GOWORK=off go mod download` 和 `make shop`，另需 Git、zip 和本机回环网络。退出后脚本会清理临时项目。
+- **直接运行[双模块商城](examples/08-shop/README.md)**，看 orders 如何注入 users 导出的接口。若只需自动回归，在仓库根目录依次运行 `GOWORK=off go mod download` 和 `make shop`，另需 Git、zip 和本机回环网络。退出后脚本会清理临时项目。
 
 `make try` 在新目录中安装带版本号的 CLI 并创建项目，请保留同级工具和缓存。正式版本发布后再使用[固定版本安装流程](docs/guides/getting-started.md#从已发布版本安装和创建)。
 

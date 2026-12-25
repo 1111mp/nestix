@@ -2,7 +2,18 @@
 
 这是独立 Go 模块 `shop.test/store`。示例只有内存用户 u1。订单接口通过用户查询接口返回用户，演示依赖如何跨模块传递，不存储订单。
 
-## 在仓库外运行
+## 在仓库内运行
+
+按[示例索引](../README.md)准备预览 CLI，从仓库根目录进入已激活的终端。另开终端执行下方请求，按 Ctrl+C 停止。
+
+~~~sh
+cd examples/08-shop
+ginapp test
+ginapp build
+ginapp dev
+~~~
+
+## 在仓库外运行（可选）
 
 从框架仓库根目录打开新终端，按[上手指南](../../docs/guides/getting-started.md)准备 macOS 或 Linux 环境。下面在全新目录中创建带版本的项目，再复制示例源码。若创建失败请停止，换一个不存在的目标目录。不要在已有业务项目中覆盖文件。
 
@@ -13,8 +24,8 @@ make try TRY_DIR="$preview" &&
 cd "$preview/shop" &&
 . ../activate &&
 go mod edit -module=shop.test/store &&
-cp "$repo/tests/shop/app.module.go" . &&
-cp -R "$repo/tests/shop/internal" . &&
+cp "$repo/examples/08-shop/app.module.go" . &&
+cp -R "$repo/examples/08-shop/internal" . &&
 ginapp test &&
 ginapp build &&
 ./bin/shop

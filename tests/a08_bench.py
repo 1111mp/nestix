@@ -28,7 +28,9 @@ def prepare(tmp, ref):
     env = dict(os.environ, GOWORK="off", GIN_MODE="release", GOBIN=str(tmp / "tools"),
                GOMODCACHE=str(tmp / "modules"), GONOSUMDB=MODULE, GONOPROXY="none",
                GOPROXY=(tmp / "proxy").as_uri() + "," + (cache / "cache/download").as_uri())
-    shop = tmp / "tests/shop"
+    shop = tmp / "examples/08-shop"
+    if not shop.is_dir():  # The pinned pre-A08 baseline predates the migration.
+        shop = tmp / "tests" / "shop"
     sp.run(["go", "install", MODULE + "/cmd/ginapp@" + VERSION], cwd=tmp, env=env, check=True)
     with socket.socket() as sock:
         sock.bind((HOST, 0))

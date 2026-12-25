@@ -54,7 +54,7 @@ func fixture(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	for _, file := range []string{"go.mod", "go.sum"} {
-		data, err := os.ReadFile(filepath.Join(root, "tests/shop", file))
+		data, err := os.ReadFile(filepath.Join(root, "examples/08-shop", file))
 		if err != nil {
 			t.Fatal(err)
 		}

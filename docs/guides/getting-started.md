@@ -1,6 +1,6 @@
 # 用 gin-app 创建第一个 API
 
-首次使用请按顺序完成[本地安装](#本地体验未发布版本) → [接入 users](#显式接入-users) → [新增接口](#新增一个-get-接口) → [测试与交付](#测试与交付)。想直接运行两个模块，可从[商城示例](../../tests/shop/README.md)开始。两条路径各用一个新目录，默认都监听 8080，请一次只运行一个服务。
+首次使用请按顺序完成[本地安装](#本地体验未发布版本) → [接入 users](#显式接入-users) → [新增接口](#新增一个-get-接口) → [测试与交付](#测试与交付)。想直接运行两个模块，可从[商城示例](../../examples/08-shop/README.md)开始。两条路径各用一个新目录，默认都监听 8080，请一次只运行一个服务。
 
 ## 本地体验未发布版本
 
@@ -133,7 +133,7 @@ func (c *Controller) Self(ctx context.Context, _ struct{}) (User, error) {
 curl -i http://127.0.0.1:8080/api/users/self  # 200 {"id":"u1"}
 ~~~
 
-支持 `@GET`、`@POST`、`@PUT`、`@DELETE`。同一路径可按不同方法注册。注解紧贴导出方法，参数为 context.Context 和结构体，返回结果及 error。模板的 [getInput](../../tests/shop/internal/users/controller.go) 用 `uri:"id"` 绑定 `/:id`，用 `binding:"required"` 校验必填。方法和控制器路径都以 / 开头。
+支持 `@GET`、`@POST`、`@PUT`、`@DELETE`。同一路径可按不同方法注册。注解紧贴导出方法，参数为 context.Context 和结构体，返回结果及 error。模板的 [getInput](../../examples/08-shop/internal/users/controller.go) 用 `uri:"id"` 绑定 `/:id`，用 `binding:"required"` 校验必填。方法和控制器路径都以 / 开头。
 
 POST 和 PUT 要求 Content-Type 为 application/json，正文为不超过 1 MiB 的 JSON 对象。先解码正文，再绑定路径参数并校验 DTO。路径字段建议加 `json:"-"`。媒体类型错误返回 415，超限返回 413，格式或校验错误返回 400。GET 和 DELETE 只绑定路径。成功时统一返回 200 和 JSON。
 
@@ -191,7 +191,7 @@ type Controller struct {
 
 ### 显式跨模块依赖
 
-在[双模块商城](../../tests/shop/README.md)中，users 导出 Lookup，orders 通过控制器字段消费它。以下摘自 orders 的 module.go 和 controller.go，省略了包名、导入及方法。
+在[双模块商城](../../examples/08-shop/README.md)中，users 导出 Lookup，orders 通过控制器字段消费它。以下摘自 orders 的 module.go 和 controller.go，省略了包名、导入及方法。
 
 ```go
 // @Discover
@@ -205,7 +205,7 @@ type Controller struct {
 }
 ```
 
-[根模块](../../tests/shop/app.module.go)同时接入两个模块只保证它们可达。orders 还必须在自己的 Imports 中直接声明 users.Module，并使用 users.Exports 公开的接口。Go 的包导入不会自动开放依赖。示例的模块路径是 `shop.test/store`，若沿用默认项目名，Go 导入请写 `shop/internal/users`。
+[根模块](../../examples/08-shop/app.module.go)同时接入两个模块只保证它们可达。orders 还必须在自己的 Imports 中直接声明 users.Module，并使用 users.Exports 公开的接口。Go 的包导入不会自动开放依赖。示例的模块路径是 `shop.test/store`，若沿用默认项目名，Go 导入请写 `shop/internal/users`。
 
 ### 从手写构造迁移
 
