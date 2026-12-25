@@ -4,6 +4,7 @@ package watcher
 import (
 	"context"
 	"crypto/sha256"
+
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,7 +19,22 @@ import (
 
 const debounce = 150 * time.Millisecond
 
-type sources map[string][sha256.Size]byte
+// Immutable contents let the supervisor parse only changed files. Cloning
+// a revision shares unchanged strings, including during a build.
+type snapshot struct {
+	digest [sha256.Size]byte
+	text   string
+}
+type sources map[string]snapshot
+
+func capture(path string, data []byte) snapshot {
+	s := snapshot{digest: sha256.Sum256(data)}
+	// Avoid retaining large generated sources or non-Go inputs.
+	if strings.HasSuffix(path, ".go") && len(data) <= 256<<10 {
+		s.text = string(data)
+	}
+	return s
+}
 
 func ignored(name string) bool {
 	return name != "." && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "vendor" || name == "testdata")
@@ -34,6 +50,8 @@ func source(path string) bool {
 type Monitor struct {
 	warn      func(string, ...any)
 	last      sources
+	previous  sources
+	invalid   bool
 	watcher   *fsnotify.Watcher
 	events    <-chan fsnotify.Event
 	failures  <-chan error
@@ -57,7 +75,7 @@ func (m *Monitor) Close() {
 
 func (m *Monitor) reset() {
 	m.Close()
-	*m = Monitor{warn: m.warn, last: m.last, dirs: make(map[string]bool), dirty: make(map[string]bool)}
+	*m = Monitor{warn: m.warn, last: m.last, invalid: true, dirs: make(map[string]bool), dirty: make(map[string]bool)}
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		m.err = err
@@ -85,6 +103,7 @@ func (m *Monitor) failure(err error, ok bool) {
 func (m *Monitor) rescan() {
 	if err := m.scan(); err != nil {
 		m.files = nil
+		m.invalid = true
 		if err.Error() != m.scanError {
 			m.warn("Scan failed: %v", err)
 			m.scanError = err.Error()
@@ -131,7 +150,7 @@ func (m *Monitor) walk(root string, files sources) error {
 		if err != nil {
 			return err
 		}
-		files[path] = sha256.Sum256(data)
+		files[path] = capture(path, data)
 		return nil
 	})
 }
@@ -222,8 +241,34 @@ func (m *Monitor) Next(ctx context.Context) bool {
 	if _, stale := m.next(ctx, m.last, nil, nil); stale {
 		return false
 	}
-	m.last = maps.Clone(m.files)
+	m.previous, m.last = m.last, maps.Clone(m.files)
+	if m.invalid {
+		m.previous = nil
+		m.invalid = false
+	}
 	return true
+}
+
+// OnlyEdits accepts a nonempty set of in-place edits between consecutive
+// snapshots. Initial builds, resets, stale builds and tree changes fail closed.
+func (m *Monitor) OnlyEdits(accept func(path, before, after string) bool) bool {
+	if m.previous == nil || len(m.previous) != len(m.last) {
+		return false
+	}
+	changed := false
+	for path, after := range m.last {
+		before, ok := m.previous[path]
+		if !ok {
+			return false
+		}
+		if before != after {
+			if before.text == "" || after.text == "" || !accept(path, before.text, after.text) {
+				return false
+			}
+			changed = true
+		}
+	}
+	return changed
 }
 
 // Finish drains events until the build completes. A stale result must never run.

@@ -217,3 +217,29 @@ func TestExplicitPoll(t *testing.T) {
 	}
 	change(t, m, func() { put(t, "internal/users/controller.go", "new") })
 }
+
+func TestOnlyEdits(t *testing.T) {
+	a, b := capture("a.go", []byte("a")), capture("a.go", []byte("b"))
+	accept := func(path, before, after string) bool { return path == "a.go" && before == "a" && after == "b" }
+	m := Monitor{last: sources{"a.go": b, "c.go": a}}
+	if m.OnlyEdits(accept) {
+		t.Fatal("initial revision")
+	}
+	m.previous = sources{"a.go": a, "c.go": a}
+	if !m.OnlyEdits(accept) {
+		t.Fatal("in-place edit")
+	}
+	for _, bad := range []sources{
+		{"a.go": a, "c.go": a},
+		{"a.go": b},
+		{"a.go": b, "d.go": a},
+		{"a.go": b, "c.go": b},
+		{"a.go": b, "c.go": a, "x.go": b},
+		{"a.go": capture("a.go", make([]byte, 256<<10+1)), "c.go": a},
+	} {
+		m.last = bad
+		if m.OnlyEdits(accept) {
+			t.Fatal("accepted uncertain snapshot")
+		}
+	}
+}
