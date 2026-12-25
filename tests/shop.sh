@@ -139,5 +139,8 @@ if grep -E "^$module/(cmd|internal/(cli|compiler|watcher))(/|$)|^github.com/spf1
     exit 1
 fi
 if [ "${1:-}" = --refresh ]; then
-    cp go.mod go.sum ginapp.yaml "$repo/examples/08-shop/"
+    cp go.mod ginapp.yaml "$repo/examples/08-shop/"
+    for example in "$repo"/examples/[0-9][0-9]-*; do
+        cp go.sum "$example/"
+    done
 fi

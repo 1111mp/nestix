@@ -1,8 +1,8 @@
 # gin-app
 
-[中文](README.zh-CN.md) · [Getting started (中文)](docs/guides/getting-started.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
+[中文](README.zh-CN.md) · [Getting started (中文)](docs/guides/getting-started.md) · [Examples](examples/README.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
 
-gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET handlers. Generated files stay under the application's ignored `.ginapp/` directory.
+gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET, POST, PUT and DELETE handlers. Generated files stay under the application's ignored `.ginapp/` directory.
 
 New modules use `@Discover` to register `@Provider` and `@Controller` types in the module package. Mark dependencies with `inject:""`. Existing modules keep explicit registration until they opt in. See the [migration guide](docs/guides/getting-started.md#从手写构造迁移).
 
@@ -19,6 +19,7 @@ cd "$HOME/ginapp-try/shop"
 ginapp g module users
 ~~~
 
+- **Explore [eight runnable examples](examples/README.md)** from Hello World to a JSON CRUD API. Run `make examples` to verify them all.
 - **Run the [two-module shop](examples/08-shop/README.md)** to see how orders injects the interface exported by users. To run the disposable regression suite instead, execute `GOWORK=off go mod download` and then `make shop` in the repository. This also needs Git, zip and loopback networking.
 
 `make try` installs a versioned CLI and creates a project in a fresh directory. Keep the adjacent cache and tools. For a published release, follow the [pinned installation steps](docs/guides/getting-started.md#从已发布版本安装和创建) once the version is available.
@@ -34,7 +35,8 @@ ginapp g module users
 | `internal/compiler/` | Module graph, diagnostics and code generation |
 | `internal/runtime/`, `internal/adapter/gin/` | Fx lifecycle and Gin request handling |
 | `internal/watcher/`, `internal/launch/` | File watching and process handoff |
-| `tests/` | Import boundaries and the standalone shop application |
+| `examples/` | Eight standalone Go modules |
+| `tests/` | Import boundaries and integration checks |
 
 Run `make check` for vet, race detection, the full test suite and module consistency. `make build` compiles a local CLI to `bin/ginapp`. Scaffolding requires a versioned installation.
 

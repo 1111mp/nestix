@@ -160,13 +160,14 @@ def prepare_shop(cli):
     return port, main, original
 
 
-def check_http(port):
+def check_http(port, probe=http):
     from time import sleep
     end = monotonic() + 120
     while True:
         try:
-            http(port)
-            print('GET /api/users/u1 -> 200 {"id":"u1"}', flush=True)
+            probe(port)
+            if probe is http:
+                print('GET /api/users/u1 -> 200 {"id":"u1"}', flush=True)
             return
         except ConnectionRefusedError:
             if monotonic() > end:

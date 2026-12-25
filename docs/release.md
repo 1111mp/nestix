@@ -13,6 +13,7 @@ export GOWORK=off
 go mod download
 go mod tidy -diff
 make check
+make examples
 python3 -B scripts/release_check.py
 sh scripts/cross_check.sh
 ~~~
@@ -26,6 +27,7 @@ sh scripts/cross_check.sh
 
 ## 发布前必须通过
 
+- [ ] [八个示例](../examples/README.md) 使用本地预览 CLI 逐个通过 test、build、dev 和独立二进制 HTTP 验证，确认 07 增删改查及错误响应、08 跨模块查询，检查未提交生成物。示例预览版本与下述正式版本安装分开核对。
 - [ ] 候选 SHA 的上述检查全部通过，审查依赖、许可证、变更说明、升级步骤及已知限制。核对版本没有被占用，冻结候选 SHA。任何变更都应重新验证。
 - [ ] [五平台原生 CI](../.github/workflows/ci.yml) 在同一 SHA 上通过，留存日志。按 [T11](reports/T11.md)，Windows amd64 目前仅交叉编译通过，仍需原生验证 CLI、双监听、失败恢复、进程清理和 Delve。macOS Intel 与 Linux amd64 仍需原生调试通过。转译或模拟结果不能替代原生验证。
 - [ ] 负责人确认以上证据并授权正式发布。只给已验证的提交打版本标签。本地演练不会创建标签、推送或发布。

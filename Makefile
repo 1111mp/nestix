@@ -1,12 +1,15 @@
 export GOWORK := off
 
-.PHONY: test shop try vet race check build
+.PHONY: test examples shop try vet race check build
 
 test:
 	./tests/t01.sh
 
 try:
 	@sh ./scripts/try.sh
+
+examples:
+	python3 -B tests/examples.py
 
 shop:
 	./tests/shop.sh

@@ -1,8 +1,8 @@
 # gin-app
 
-[English](README.md) · [上手指南](docs/guides/getting-started.md) · [架构设计](docs/architecture/A07.md) · [发布检查清单](docs/release.md)
+[English](README.md) · [上手指南](docs/guides/getting-started.md) · [入门示例](examples/README.md) · [架构设计](docs/architecture/A07.md) · [发布检查清单](docs/release.md)
 
-gin-app 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块、服务和控制器，显式接入根模块。CLI 检查模块可见性，按注解生成 GET 路由和依赖装配。生成物集中在应用的 `.ginapp/` 下，由 Git 忽略。
+gin-app 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块、服务和控制器，显式接入根模块。CLI 检查模块可见性，按注解生成 GET、POST、PUT、DELETE 路由和依赖装配。生成物集中在应用的 `.ginapp/` 下，由 Git 忽略。
 
 新模块通过 `@Discover` 发现本包的 `@Provider` 和 `@Controller`，用 `inject:""` 标记依赖。旧模块继续显式注册，详见[迁移指南](docs/guides/getting-started.md#从手写构造迁移)。
 
@@ -19,6 +19,7 @@ cd "$HOME/ginapp-try/shop"
 ginapp g module users
 ~~~
 
+- **按顺序学习[八个独立示例](examples/README.md)**，从第一个接口到内存 CRUD。执行 `make examples` 可一次验证全部示例。
 - **直接运行[双模块商城](examples/08-shop/README.md)**，看 orders 如何注入 users 导出的接口。若只需自动回归，在仓库根目录依次运行 `GOWORK=off go mod download` 和 `make shop`，另需 Git、zip 和本机回环网络。退出后脚本会清理临时项目。
 
 `make try` 在新目录中安装带版本号的 CLI 并创建项目，请保留同级工具和缓存。正式版本发布后再使用[固定版本安装流程](docs/guides/getting-started.md#从已发布版本安装和创建)。
@@ -34,7 +35,8 @@ ginapp g module users
 | `internal/compiler/` | 模块图、诊断和代码生成 |
 | `internal/runtime/`、`internal/adapter/gin/` | Fx 生命周期和 Gin 请求处理 |
 | `internal/watcher/`、`internal/launch/` | 源码监听和进程转交 |
-| `tests/` | 依赖边界和独立 shop 验收 |
+| `examples/` | 八个独立 Go 模块 |
+| `tests/` | 依赖边界和集成验收 |
 
 运行 `make check` 检查静态问题、竞态、完整回归与依赖清单。运行 `make build` 将本地 CLI 编译到 `bin/ginapp`。创建项目需要安装带版本号的 CLI。
 
