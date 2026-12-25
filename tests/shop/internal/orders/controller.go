@@ -7,9 +7,9 @@ import (
 )
 
 // @Controller /orders
-type Controller struct{ svc users.Lookup }
-
-func NewController(s users.Lookup) *Controller { return &Controller{svc: s} }
+type Controller struct {
+	Users users.Lookup `inject:""`
+}
 
 type getInput struct {
 	ID string `uri:"id" binding:"required"`
@@ -17,5 +17,5 @@ type getInput struct {
 
 // @GET /:id
 func (c *Controller) Get(ctx context.Context, in getInput) (users.User, error) {
-	return c.svc.Get(ctx, in.ID)
+	return c.Users.Get(ctx, in.ID)
 }

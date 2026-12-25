@@ -15,21 +15,15 @@ type Lookup interface {
 	Get(context.Context, string) (User, error)
 }
 
-type service struct {
-	items map[string]User
-}
+// @Provider
+type Service struct{}
 
-func NewService() *service {
-	return &service{items: map[string]User{"u1": {ID: "u1"}}}
-}
-
-func (s *service) Get(ctx context.Context, id string) (User, error) {
+func (s *Service) Get(ctx context.Context, id string) (User, error) {
 	if err := ctx.Err(); err != nil {
 		return User{}, err
 	}
-	u, ok := s.items[id]
-	if !ok {
+	if id != "u1" {
 		return User{}, ErrNotFound
 	}
-	return u, nil
+	return User{ID: id}, nil
 }

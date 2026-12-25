@@ -96,9 +96,11 @@ cp "$repo/tests/shop/app.module.go" .
 cp -R "$repo/tests/shop/internal/orders" internal/
 cmp main.go "$repo/tests/shop/main.go"
 cmp .gitignore "$repo/tests/shop/.gitignore"
-# Retain the pre-discovery application as a compatibility fixture.
-mv internal/users "$tmp/generated-users"
-cp -R "$repo/tests/shop/internal/users" internal/
+# The checked-in users module should match a freshly scaffolded module.
+diff -ru "$repo/tests/shop/internal/users" internal/users
+grep -Fx '// @Discover' internal/orders/module.go
+grep -F 'users.Lookup `inject:""`' internal/orders/controller.go
+if grep -E 'New(Service|Controller)|Providers:|Controllers:' internal/orders/*.go; then exit 1; fi
 test "$(go list -mod=readonly -m)" = shop.test/store
 go mod edit -json >"$tmp/module.json"
 if grep -q '"Replace": \[' "$tmp/module.json"; then
@@ -115,9 +117,20 @@ test ! -e bin
 go test -trimpath -mod=readonly -count=1 ./...
 go build -trimpath -mod=readonly ./...
 python3 "$repo/tests/cli.py" "$tmp" "$version" "$bad"
-cp -R "$tmp/shop" "$tmp/auto"
+# Exercise the unmodified discovery graph and its real CLI output.
+ginapp test
+ginapp build
+GINAPP_TEST_SHOP="$PWD" "$tmp/compiler.test" -test.run '^TestStandaloneShop$' -test.v
+
+# TestGeneratedShop instruments the private constructor and removes an explicit
+# controller registration. Keep those checks on the pre-A08 source only.
+mkdir "$tmp/legacy"
+cp go.mod go.sum ginapp.yaml main.go app.module.go "$tmp/legacy/"
+cp -R "$repo/tests/testdata/legacy/internal" "$tmp/legacy/"
+cp -R "$tmp/legacy" "$tmp/auto"
 (cd "$tmp/auto" && python3 -B "$repo/tests/auto.py" "$tmp")
-GINAPP_TEST_SHOP="$PWD" "$tmp/compiler.test" -test.run '^Test(Standalone|Generated)Shop$' -test.v
+(cd "$tmp/legacy" && ginapp test && ginapp build)
+GINAPP_TEST_SHOP="$tmp/legacy" "$tmp/compiler.test" -test.run '^Test(Standalone|Generated)Shop$' -test.v
 go list -overlay=.ginapp/generated/overlay.json -mod=readonly -deps . >"$tmp/deps"
 grep -Fx "$module" "$tmp/deps"
 if grep -E "^$module/(cmd|internal/(cli|compiler|watcher))(/|$)|^github.com/spf13/(cobra|pflag)$|^github.com/inconshreveable/mousetrap$|^github.com/fsnotify/fsnotify$|^golang.org/x/tools/" "$tmp/deps"; then

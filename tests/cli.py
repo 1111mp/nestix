@@ -124,16 +124,17 @@ def rejected(case, path, old, new, diagnostic):
 
 orders = "internal/orders/module.go"
 users = "internal/users/module.go"
-rejected("no-import", orders, '"shop.test/store/internal/users"\n)\n\nvar Module = ginapp.Module{\n'
-         '\tImports:     []ginapp.Module{users.Module},', ')\nvar Module = ginapp.Module{', "missing provider")
+rejected("no-import", orders, '"shop.test/store/internal/users"\n)\n\n// @Discover\nvar Module = ginapp.Module{\n'
+         '\tImports: []ginapp.Module{users.Module},', ')\n// @Discover\nvar Module = ginapp.Module{', "missing provider")
 rejected("no-export", users, "ginapp.Export[Lookup]()", "", "missing provider")
-rejected("indirect", orders, "var Module = ginapp.Module{\n\tImports:     []ginapp.Module{users.Module}",
+# Two modules in one package require explicit registration.
+rejected("indirect", orders, "// @Discover\nvar Module = ginapp.Module{\n\tImports: []ginapp.Module{users.Module}",
          "var Mid = ginapp.Module{Imports: []ginapp.Module{users.Module}}\n"
-         "var Module = ginapp.Module{Imports: []ginapp.Module{Mid}", "missing provider")
-rejected("ambiguous", users, "var Module = ginapp.Module{\n\tProviders:   []any{NewService}",
-         "type second struct{ *service }\nfunc Another() *second { return nil }\n"
-         "var Module = ginapp.Module{Providers: []any{NewService, Another}", "ambiguous")
-rejected("self", "internal/users/service.go", "NewService()", "NewService(Lookup)", "dependency cycle")
+         "var Module = ginapp.Module{Controllers: []any{Controller{}}, Imports: []ginapp.Module{Mid}", "missing provider")
+service = "internal/users/service.go"
+rejected("ambiguous", service, "type Service struct{}",
+         "type Service struct{}\n// @Provider\ntype Second struct{ *Service }", "ambiguous")
+rejected("self", service, "type Service struct{}", 'type Service struct{ Self Lookup `inject:""` }', "dependency cycle")
 rejected("cycle", "app.module.go", "users.Module, orders.Module",
          "users.Module, orders.Module, Other}}\nvar Other = ginapp.Module{Imports: []ginapp.Module{AppModule",
          "initialization cycle")
@@ -173,7 +174,7 @@ output = run(project, "ginapp", "test")
 for package in ["shop.test/store\t", "shop.test/store/internal/users", "shop.test/store/internal/orders"]:
     assert package in output, output
 
-# Instrument only the temporary consumer, including its private resource.
+# Trace startup via a root provider without changing the discovered modules.
 def instrument(root):
     main = root / "main.go"
     text = main.read_text().replace('"log"', '"log";"os";"fmt"')
@@ -186,9 +187,12 @@ func main() { mark("main")
   if err := os.WriteFile(path, []byte(fmt.Sprint(os.Getpid())),0600); err != nil { panic(err) }
  }''').replace('":8080"', 'os.Getenv("SHOP_ADDR")')
     main.write_text(text.rstrip()[:-1] + 'mark("stop")\n}\n')
-    svc = root / "internal/users/service.go"
-    svc.write_text(svc.read_text().replace('"errors"', '"errors";"fmt";"os"')
-                   .replace('return &service', 'fmt.Println("TRACE",os.Getpid(),"start");return &service'))
+    entry = root / "app.module.go"
+    entry.write_text(entry.read_text().replace("ginapp.Module{Imports:",
+        "ginapp.Module{Providers: []any{start}, Imports:") + """
+type trace struct{}
+func start(users.Lookup) *trace { mark("start"); return &trace{} }
+""")
 
 
 def listener():
@@ -223,6 +227,14 @@ def serve(root, args, compat, group=False, diamond=False):
                     if time.monotonic() >= deadline:
                         raise
                     time.sleep(.05)
+            with client.open("http://" + addr + "/api/orders/u1", timeout=2) as response:
+                assert response.status == 200 and response.read() == b'{"id":"u1"}'
+            try:
+                client.open("http://" + addr + "/api/users/missing", timeout=2)
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 404 and exc.read() == b'{"code":"USER_NOT_FOUND"}'
+            else:
+                raise AssertionError("missing user returned success")
             pid = int((tmp / "server.pid").read_text()) if compat else proc.pid
             assert os.getpgid(pid) == proc.pid
             os.kill(-proc.pid if group else pid, signal.SIGINT)
@@ -462,8 +474,7 @@ exec "$REAL_GO" "$@"
             (root / "broken.go").unlink()
             (root / "broken.s").unlink()
             serving(8)
-            module_file = orders / "module.go"
-            module_file.write_text(module_file.read_text().replace("Controllers: []any{NewController},", ""))
+            # Removing just the discovered controller must remove its routes.
             controller.unlink()
             serving(9)
             http("sales", 404)

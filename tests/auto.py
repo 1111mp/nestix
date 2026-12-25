@@ -1,4 +1,4 @@
-"""Run from shop.sh in a disposable copy of the standalone consumer."""
+"""Exercise explicit order types alongside the legacy hand-written users module."""
 from pathlib import Path
 import os
 import re
@@ -14,7 +14,9 @@ if not __debug__ or not Path.cwd().samefile(Path(sys.argv[1]) / "auto"):
 # The users module still constructs a private service by hand.
 orders = Path("internal/orders")
 module = orders / "module.go"
-module.write_text(module.read_text().replace("Controllers: []any{NewController}",
+registration = "Controllers: []any{NewController}"
+assert registration in module.read_text() and "@Discover" not in module.read_text()
+module.write_text(module.read_text().replace(registration,
     "Providers: []any{Service{}}, Controllers: []any{Controller{}}"))
 controller = orders / "controller.go"
 valid = '''package orders
@@ -50,7 +52,9 @@ func (c *Controller) Get(ctx context.Context, in getInput) (users.User, error) {
 '''
 controller.write_text(valid)
 unit = orders / "controller_test.go"
-unit.write_text(unit.read_text().replace("c := NewController(users.NewService())", """
+setup = "c := NewController(users.NewService())"
+assert setup in unit.read_text()
+unit.write_text(unit.read_text().replace(setup, """
     u := users.NewService()
     s := &Service{Users: u, Again: u}
     c := &Controller{Service: s, Same: s}"""))

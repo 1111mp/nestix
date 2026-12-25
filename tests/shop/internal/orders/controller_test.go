@@ -9,7 +9,7 @@ import (
 )
 
 func TestLookup(t *testing.T) {
-	c := NewController(users.NewService())
+	c := &Controller{Users: &users.Service{}}
 	got, err := c.Get(t.Context(), getInput{ID: "u1"})
 	if err != nil || got.ID != "u1" {
 		t.Fatalf("u1: got %+v, %v", got, err)

@@ -5,7 +5,7 @@ import (
 	"shop.test/store/internal/users"
 )
 
+// @Discover
 var Module = ginapp.Module{
-	Imports:     []ginapp.Module{users.Module},
-	Controllers: []any{NewController},
+	Imports: []ginapp.Module{users.Module},
 }
