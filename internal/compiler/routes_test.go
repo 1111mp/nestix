@@ -30,7 +30,11 @@ func TestRoutes(t *testing.T) {
  `
 	cases := []struct{ name, old, new, want string }{
 		{"valid", "", "", ""},
-		{"method", "@GET /:id", "@POST /:id", "unsupported annotation"},
+		{"post", "@GET /search", "@POST /:id", ""},
+		{"put", "@GET /search", "@PUT /:id", ""},
+		{"delete", "@GET /search", "@DELETE /:id", ""},
+		{"mixed", "@GET /search", "@PUT /:id\n // @DELETE /:id", "duplicate"},
+		{"method", "@GET /:id", "@PATCH /:id", "unsupported annotation"},
 		{"typo", "@GET /:id", "@GTE /:id", "unsupported annotation"},
 		{"status", "@GET /:id", "@GET /:id 201", "unsupported annotation"},
 		{"guard", "@GET", "@Guard", "unsupported annotation"},
@@ -87,6 +91,9 @@ func TestRoutes(t *testing.T) {
 					t.Log(err)
 				}
 				return
+			}
+			if tc.want == "" && tc.name != "valid" && !strings.Contains(string(out), strings.ToUpper(tc.name)+" /items/:id") {
+				t.Fatalf("missing verb: %v: %s", err, out)
 			}
 			if err != nil || !strings.Contains(string(out), `route.Of("/items/:id", c.Find)`) || strings.Count(string(out), "route.Of(") != 2 {
 				t.Fatalf("%v: %s", err, out)

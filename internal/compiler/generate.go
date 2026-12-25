@@ -66,7 +66,11 @@ func (g *Graph) render() ([]byte, error) {
 			}
 			fmt.Fprintf(&body, "Routes:func(v any)[]route.Route{c:=v.(%s);return []route.Route{\n", types.TypeString(typ, qualifier))
 			for _, r := range rs {
-				fmt.Fprintf(&body, "route.Of(%q,c.%s),\n", r.path, r.method)
+				pattern := r.path
+				if r.verb != "GET" {
+					pattern = r.verb + " " + r.path
+				}
+				fmt.Fprintf(&body, "route.Of(%q,c.%s),\n", pattern, r.method)
 			}
 			fmt.Fprint(&body, "}},")
 		}

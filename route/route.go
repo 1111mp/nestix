@@ -11,8 +11,9 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Code }
 
-// Route is a GET endpoint for generated code. NewInput returns a fresh
-// pointer, which the adapter populates from URI parameters before Invoke.
+// Route describes a generated endpoint. Path is either a plain GET path
+// or a method and path separated by a space (for example "PUT /items/:id").
+// NewInput returns a fresh DTO pointer for each request.
 type Route struct {
 	Path     string
 	NewInput func() any

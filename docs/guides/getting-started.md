@@ -133,7 +133,9 @@ func (c *Controller) Self(ctx context.Context, _ struct{}) (User, error) {
 curl -i http://127.0.0.1:8080/api/users/self  # 200 {"id":"u1"}
 ~~~
 
-目前只支持 `@GET`。注解紧贴导出方法，参数为 context.Context 和结构体，返回结果及 error。模板的 [getInput](../../tests/shop/internal/users/controller.go) 用 `uri:"id"` 绑定 `/:id`，用 `binding:"required"` 校验必填。方法和控制器路径都以 / 开头。
+支持 `@GET`、`@POST`、`@PUT`、`@DELETE`。同一路径可按不同方法注册。注解紧贴导出方法，参数为 context.Context 和结构体，返回结果及 error。模板的 [getInput](../../tests/shop/internal/users/controller.go) 用 `uri:"id"` 绑定 `/:id`，用 `binding:"required"` 校验必填。方法和控制器路径都以 / 开头。
+
+POST 和 PUT 要求 Content-Type 为 application/json，正文为不超过 1 MiB 的 JSON 对象。先解码正文，再绑定路径参数并校验 DTO。路径字段建议加 `json:"-"`。媒体类型错误返回 415，超限返回 413，格式或校验错误返回 400。GET 和 DELETE 只绑定路径。成功时统一返回 200 和 JSON。
 
 ## 热更新与失败恢复
 

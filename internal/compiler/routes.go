@@ -7,14 +7,15 @@ import (
 	"go/types"
 	"iter"
 	"path"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
 )
 
 type endpoint struct {
-	path, method string
-	pos          token.Position
+	path, method, verb string
+	pos                token.Position
 }
 
 func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, token.Position] {
@@ -40,20 +41,20 @@ func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, t
 }
 
 // Allow ordinary Go documentation next to a single annotation.
-func annotation(p *packages.Package, doc *ast.CommentGroup, want string) (string, token.Position, error) {
-	var value string
+func annotation(p *packages.Package, doc *ast.CommentGroup, allowed ...string) (string, string, token.Position, error) {
+	var value, name string
 	var pos token.Position
 	for line, at := range annotations(p, doc) {
 		fields := strings.Fields(line)
-		if len(fields) != 2 || fields[0] != want || !validPath(fields[1]) {
-			return "", at, fmt.Errorf("%s: unsupported annotation %q, expected %s /path", at, line, want)
+		if len(fields) != 2 || !slices.Contains(allowed, fields[0]) || !validPath(fields[1]) {
+			return "", "", at, fmt.Errorf("%s: unsupported annotation %q, expected %s /path", at, line, strings.Join(allowed, " or "))
 		}
 		if value != "" {
-			return "", at, fmt.Errorf("%s: duplicate %s, first at %s\n  hint: keep one %s annotation on this declaration", at, want, pos, want)
+			return "", "", at, fmt.Errorf("%s: duplicate %s, first at %s\n  hint: keep one %s annotation on this declaration", at, name, pos, name)
 		}
-		value, pos = fields[1], at
+		name, value, pos = fields[0], fields[1], at
 	}
-	return value, pos, nil
+	return name, value, pos, nil
 }
 
 func validPath(s string) bool {
@@ -120,7 +121,7 @@ func discover(c *Constructor, p *packages.Package, t *types.Named, ptr bool) ([]
 						doc = d.Doc
 					}
 					var err error
-					prefix, _, err = annotation(p, doc, "@Controller")
+					_, prefix, _, err = annotation(p, doc, "@Controller")
 					if err != nil {
 						return nil, err
 					}
@@ -137,7 +138,7 @@ func discover(c *Constructor, p *packages.Package, t *types.Named, ptr bool) ([]
 				if recv != t {
 					continue
 				}
-				sub, at, err := annotation(p, d.Doc, "@GET")
+				tag, sub, at, err := annotation(p, d.Doc, "@GET", "@POST", "@PUT", "@DELETE")
 				if err != nil {
 					return nil, err
 				}
@@ -147,7 +148,7 @@ func discover(c *Constructor, p *packages.Package, t *types.Named, ptr bool) ([]
 				if pointer && !ptr || !signature(f) {
 					return nil, fmt.Errorf("%s: %s: expected accessible exported handler (context.Context, struct DTO) (result, error)", at, f.FullName())
 				}
-				routes = append(routes, endpoint{sub, f.Name(), at})
+				routes = append(routes, endpoint{path: sub, method: f.Name(), verb: tag[1:], pos: at})
 			}
 		}
 	}
@@ -155,7 +156,7 @@ func discover(c *Constructor, p *packages.Package, t *types.Named, ptr bool) ([]
 		return nil, fmt.Errorf("%s: %s: missing @Controller /path", p.Fset.Position(t.Obj().Pos()), t)
 	}
 	if len(routes) == 0 {
-		return nil, fmt.Errorf("%s: %s: missing @GET /path", p.Fset.Position(t.Obj().Pos()), t)
+		return nil, fmt.Errorf("%s: %s: missing HTTP annotation (e.g. @GET /path)", p.Fset.Position(t.Obj().Pos()), t)
 	}
 	for i, r := range routes {
 		joined := path.Join(prefix, r.path)
@@ -184,12 +185,12 @@ func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
 			}
 			for _, r := range routes {
 				for _, prev := range seen {
-					if conflict(prev.path, r.path) {
-						hint := "change one @GET path or @Controller prefix so the full paths differ"
+					if prev.verb == r.verb && conflict(prev.path, r.path) {
+						hint := "change one @" + r.verb + " path or @Controller prefix so the full paths differ"
 						if r.path != prev.path {
 							hint = "use the same parameter name at the shared path segment and keep full paths distinct"
 						}
-						return nil, fmt.Errorf("%s: GET %s conflicts with GET %s at %s\n  hint: %s", r.pos, r.path, prev.path, prev.pos, hint)
+						return nil, fmt.Errorf("%s: %s %s conflicts with %s %s at %s\n  hint: %s", r.pos, r.verb, r.path, prev.verb, prev.path, prev.pos, hint)
 					}
 				}
 				seen = append(seen, r)

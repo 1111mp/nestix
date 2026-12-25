@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/1111mp/gin-app/internal/adapter/gin"
@@ -130,6 +131,46 @@ func TestURIValidationBeforeInvoke(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/num/"+tc.value, nil))
 		if w.Code != tc.status || calls != tc.calls || w.Body.String() != tc.body {
 			t.Fatalf("%s: HTTP %d %s, %d calls", tc.value, w.Code, w.Body, calls)
+		}
+	}
+}
+
+func TestWriteRoutes(t *testing.T) {
+	type item struct {
+		ID   string `uri:"id" json:"id" binding:"required"`
+		Name string `json:"name" binding:"required"`
+	}
+	save := func(_ context.Context, v item) (item, error) { return v, nil }
+	h, err := gin.Build("", []route.Route{
+		route.Of("POST /items/:id", save),
+		route.Of("PUT /items/:id", save),
+		route.Of("DELETE /items/:id", get),
+		route.Of("/items/:id", get),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, content, body string
+		status                int
+		want                  string
+	}{
+		{"POST", "application/json", `{"name":"hat"}`, 200, `{"id":"one","name":"hat"}`},
+		{"PUT", "application/json; charset=utf-8", `{"name":"hat","id":"two"}`, 200, `{"id":"one","name":"hat"}`},
+		{"PUT", "application/json", `{}`, 400, `{"code":"INVALID_ARGUMENT"}`},
+		{"POST", "application/json", "{}{}", 400, `{"code":"INVALID_ARGUMENT"}`},
+		{"POST", "application/json", "null", 400, `{"code":"INVALID_ARGUMENT"}`},
+		{"POST", "text/plain", "{}", 415, `{"code":"UNSUPPORTED_MEDIA_TYPE"}`},
+		{"POST", "application/json", strings.Repeat(" ", 1<<20+1), 413, `{"code":"BODY_TOO_LARGE"}`},
+		{"DELETE", "", "", 200, `{"id":"one"}`},
+		{"GET", "", "", 200, `{"id":"one"}`},
+	} {
+		req := httptest.NewRequest(tc.method, "/items/one", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", tc.content)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.status || w.Body.String() != tc.want {
+			t.Errorf("%s: %d %s", tc.method, w.Code, w.Body)
 		}
 	}
 }

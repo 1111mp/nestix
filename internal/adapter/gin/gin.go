@@ -1,10 +1,12 @@
-// Package gin binds generated GET endpoints without exposing Gin to controllers.
+// Package gin binds generated HTTP endpoints without exposing Gin to controllers.
 package gin
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -20,30 +22,42 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 	engine := gin.New()
 	group := engine.Group(prefix)
 	for _, r := range routes {
-		if !strings.HasPrefix(r.Path, "/") || r.NewInput == nil || r.Invoke == nil {
-			return nil, fmt.Errorf("invalid GET route %q", r.Path)
+		method, path, ok := strings.Cut(r.Path, " ")
+		if !ok {
+			method, path = http.MethodGet, r.Path
 		}
-		if err := register(group, r); err != nil {
+		switch method {
+		case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete:
+		default:
+			return nil, fmt.Errorf("unsupported HTTP method %q", method)
+		}
+		if !strings.HasPrefix(path, "/") || r.NewInput == nil || r.Invoke == nil {
+			return nil, fmt.Errorf("invalid %s route %q", method, path)
+		}
+		if err := register(group, method, path, r); err != nil {
 			return nil, err
 		}
 	}
 	return engine, nil
 }
 
-func register(group *gin.RouterGroup, r route.Route) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
-			err = fmt.Errorf("register GET %s: %v", r.Path, cause)
+			err = fmt.Errorf("register %s %s: %v", method, path, cause)
 		}
 	}()
-	group.GET(r.Path, func(c *gin.Context) {
+	group.Handle(method, path, func(c *gin.Context) {
 		defer func() {
 			if recover() != nil && !c.Writer.Written() {
 				c.AbortWithStatusJSON(500, gin.H{"code": "INTERNAL"})
 			}
 		}()
 		in := r.NewInput()
+		if (method == http.MethodPost || method == http.MethodPut) && !bindJSON(c, in) {
+			return
+		}
 		if err := c.ShouldBindUri(in); err != nil {
 			c.AbortWithStatusJSON(400, gin.H{"code": "INVALID_ARGUMENT"})
 			return
@@ -66,4 +80,25 @@ func register(group *gin.RouterGroup, r route.Route) (err error) {
 		c.Data(200, "application/json; charset=utf-8", data)
 	})
 	return nil
+}
+
+// Bind the body before URI parameters so validation runs once on the
+// complete DTO and the URL takes precedence over any JSON field.
+func bindJSON(c *gin.Context, in any) bool {
+	if c.ContentType() != gin.MIMEJSON {
+		c.AbortWithStatusJSON(415, gin.H{"code": "UNSUPPORTED_MEDIA_TYPE"})
+		return false
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		c.AbortWithStatusJSON(413, gin.H{"code": "BODY_TOO_LARGE"})
+		return false
+	}
+	body = bytes.TrimSpace(body)
+	if err != nil || len(body) == 0 || body[0] != '{' || json.Unmarshal(body, in) != nil {
+		c.AbortWithStatusJSON(400, gin.H{"code": "INVALID_ARGUMENT"})
+		return false
+	}
+	return true
 }
