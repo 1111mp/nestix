@@ -228,6 +228,19 @@ type Controller struct {
 | GET … conflicts with GET … | 比较两个位置的完整路径。修改前缀或方法路径，同一层共享的路径参数要同名，完整路径仍需不同。 |
 | 请求 404 | 核对 /api 前缀、根模块 Imports 和最近一次监听成功的地址。若返回 USER_NOT_FOUND，说明已命中 users 方法，请用 u1 测试。 |
 
+### 启动前的源码警告
+
+`ginapp dev` 会在启动应用前输出 `文件:行:列: warning:` 和修改建议。也可用 `ginapp generate`、`ginapp test` 或 `ginapp build` 复查。警告不阻止编译或启动，也不会自动修改注册、注入或请求处理逻辑。
+
+| 提示 | 如何处理 |
+| --- | --- |
+| `in Providers has route` | 类型有合法的 Controller 和 HTTP 注解。若要对外提供接口，将它从 Providers 移到 Controllers。 |
+| `did you mean inject:""?` | 例如把 `injcet:""` 改为 `inject:""`。只提示自动构造中有可见依赖的具名导出字段，跳过手写构造。 |
+| `binding rule` | 例如把 `requried` 改为 `required`。仅检查接近常用内置规则的拼写。若是自定义规则，请确认启动时已注册。 |
+| `matches no path parameter` | 例如路径是 `/:id`，将 `uri:"other"` 改为 `uri:"id"` 或移除不用的标签。共享 DTO 在任一路径匹配即可。 |
+
+检查覆盖已加载的业务源码和请求 DTO 的直接导出字段。可识别的 validator 自定义注册与别名会被跳过。无法确定注册名或全局前缀时，分别跳过规则或路径推断。外部包或间接调用可能无法识别，请保留 HTTP 测试。
+
 ## 用 Delve 调试单测
 
 可选。使用默认模块名 shop，在项目目录运行。Delve 安装到临时工具目录，Go 编译测试程序时关闭优化和内联。这里调试模板单测，不需要启动 dev。

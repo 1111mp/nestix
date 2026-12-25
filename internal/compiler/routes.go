@@ -16,6 +16,7 @@ import (
 type endpoint struct {
 	path, method, verb string
 	pos                token.Position
+	dto                *types.Struct
 }
 
 func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, token.Position] {
@@ -101,7 +102,7 @@ func signature(f *types.Func) bool {
 	return ok && ctx.Obj().Pkg() != nil && ctx.Obj().Pkg().Path() == "context" && ctx.Obj().Name() == "Context" && dto && types.Identical(s.Results().At(1).Type(), types.Universe.Lookup("error").Type())
 }
 
-func discover(c *Constructor, p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error) {
+func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error) {
 	var prefix string
 	var routes []endpoint
 	for _, file := range p.Syntax {
@@ -148,7 +149,8 @@ func discover(c *Constructor, p *packages.Package, t *types.Named, ptr bool) ([]
 				if pointer && !ptr || !signature(f) {
 					return nil, fmt.Errorf("%s: %s: expected accessible exported handler (context.Context, struct DTO) (result, error)", at, f.FullName())
 				}
-				routes = append(routes, endpoint{path: sub, method: f.Name(), verb: tag[1:], pos: at})
+				dto := f.Signature().Params().At(1).Type().Underlying().(*types.Struct)
+				routes = append(routes, endpoint{dto: dto, path: sub, method: f.Name(), verb: tag[1:], pos: at})
 			}
 		}
 	}
@@ -179,7 +181,7 @@ func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
 			if t == nil || t.TypeArgs().Len() != 0 || pkgs[t.Obj().Pkg()] == nil || t.Obj().Pkg() != g.entry.Types && !t.Obj().Exported() {
 				return nil, fmt.Errorf("%s: expected accessible non-generic controller, got %s", c.Pos, c.Result)
 			}
-			routes, err := discover(c, pkgs[t.Obj().Pkg()], t, ptr)
+			routes, err := discover(pkgs[t.Obj().Pkg()], t, ptr)
 			if err != nil {
 				return nil, err
 			}
@@ -197,6 +199,9 @@ func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
 			}
 			result[c] = routes
 		}
+	}
+	if g.warn != nil {
+		g.checkWarnings(pkgs, result)
 	}
 	return result, nil
 }

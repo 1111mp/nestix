@@ -21,6 +21,8 @@ const direct = "use a direct reference such as ginapp.New(AppModule) or Imports:
 // dependency-first order, with ties broken by source declaration order.
 type Graph struct {
 	entry   *packages.Package
+	warn    func(string)
+	hints   sourceHints
 	Root    *Module
 	Modules []*Module
 	Order   []*Constructor
@@ -263,6 +265,7 @@ func (a *analyzer) index(p *packages.Package) {
 					a.write(p, n.X)
 				}
 			case *ast.CallExpr:
+				a.graph.hints.record(p, n)
 				if b, ok := object(p, n.Fun).(*types.Builtin); ok && (b.Name() == "copy" || b.Name() == "clear") {
 					a.write(p, n.Args[0])
 				}

@@ -116,6 +116,7 @@ test ! -e .ginapp
 test ! -e bin
 go test -trimpath -mod=readonly -count=1 ./...
 go build -trimpath -mod=readonly ./...
+python3 -B "$repo/tests/source_warnings.py" "$tmp"
 python3 "$repo/tests/cli.py" "$tmp" "$version" "$bad"
 # Exercise the unmodified discovery graph and its real CLI output.
 ginapp test

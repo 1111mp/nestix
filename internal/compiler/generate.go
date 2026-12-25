@@ -110,6 +110,7 @@ func generate(ctx context.Context, dir, output string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	g.warn = func(message string) { fmt.Fprintln(os.Stderr, message) }
 	src, err := g.render()
 	if err != nil {
 		return "", err

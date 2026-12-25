@@ -48,6 +48,10 @@ func compile(ctx context.Context, version, file string) error {
 		}
 		return fmt.Errorf("generate: %w", err)
 	}
+	// The worker also emits non-fatal source diagnostics on successful builds.
+	if diagnostics.Len() != 0 {
+		fmt.Fprint(os.Stderr, diagnostics.String())
+	}
 	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("generate: missing or invalid dev executable")
 	}
