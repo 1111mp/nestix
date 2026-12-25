@@ -1,8 +1,8 @@
 package main
 
-import (
-	"github.com/1111mp/gin-app"
-)
+import "github.com/1111mp/gin-app"
 
-// @Discover
-var AppModule = ginapp.Module{}
+var AppModule = ginapp.Module{
+	Providers:   []any{Service{}},
+	Controllers: []any{Controller{}},
+}

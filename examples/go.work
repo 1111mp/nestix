@@ -1,0 +1,15 @@
+go 1.26.4
+
+use (
+	..
+	./01-hello-world
+	./02-controller
+	./03-provider
+	./04-dependency-injection
+	./05-module
+	./06-multi-module
+	./07-rest-api
+	./08-shop
+)
+
+replace github.com/1111mp/gin-app v0.0.0-t07 => ..

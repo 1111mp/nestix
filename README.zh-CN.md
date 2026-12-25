@@ -4,7 +4,7 @@
 
 gin-app 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块、服务和控制器，显式接入根模块。CLI 检查模块可见性，按注解生成 GET、POST、PUT、DELETE 路由和依赖装配。生成物集中在应用的 `.ginapp/` 下，由 Git 忽略。
 
-新模块通过 `@Discover` 发现本包的 `@Provider` 和 `@Controller`，用 `inject:""` 标记依赖。旧模块继续显式注册，详见[迁移指南](docs/guides/getting-started.md#从手写构造迁移)。
+可以在 `Module` 中显式列出类型或构造函数。脚手架生成的业务模块使用 `@Discover` 发现本包组件，用 `inject:""` 标记依赖。详见[迁移指南](docs/guides/getting-started.md#从手写构造迁移)。
 
 ## 跑通第一个 API
 
@@ -19,7 +19,7 @@ cd "$HOME/ginapp-try/shop"
 ginapp g module users
 ~~~
 
-- **按顺序学习[八个独立示例](examples/README.md)**，从第一个接口到内存 CRUD。执行 `make examples` 可一次验证全部示例。
+- **按顺序学习[八个独立示例](examples/README.md)**，从第一个接口到内存 CRUD。无需安装 CLI，先运行 `(cd examples/01-hello-world && go test ./...)`。执行 `make examples` 可验证全部示例的 HTTP 行为。
 - **直接运行[双模块商城](examples/08-shop/README.md)**，看 orders 如何注入 users 导出的接口。若只需自动回归，在仓库根目录依次运行 `GOWORK=off go mod download` 和 `make shop`，另需 Git、zip 和本机回环网络。退出后脚本会清理临时项目。
 
 `make try` 在新目录中安装带版本号的 CLI 并创建项目，请保留同级工具和缓存。正式版本发布后再使用[固定版本安装流程](docs/guides/getting-started.md#从已发布版本安装和创建)。

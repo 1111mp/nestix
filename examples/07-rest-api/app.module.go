@@ -1,8 +1,6 @@
 package main
 
-import (
-	"github.com/1111mp/gin-app"
-)
+import "github.com/1111mp/gin-app"
 
 // @Discover
 var AppModule = ginapp.Module{}

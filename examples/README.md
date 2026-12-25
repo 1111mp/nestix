@@ -4,14 +4,25 @@
 
 | 示例 | 重点 | 先读这里 |
 | --- | --- | --- |
-| [01 · Hello World](01-hello-world/README.md) | 启动、全局前缀 | [main.go](01-hello-world/main.go) |
+| [01 · Hello World](01-hello-world/README.md) | 显式注册控制器、启动、全局前缀 | [main.go](01-hello-world/main.go) |
 | [02 · Controller](02-controller/README.md) | 注解路由和路径参数 | [controller.go](02-controller/controller.go) |
-| [03 · Provider](03-provider/README.md) | 发现并调用服务 | [service.go](03-provider/service.go) |
+| [03 · Provider](03-provider/README.md) | 显式注册并调用服务 | [service.go](03-provider/service.go) |
 | [04 · Dependency injection](04-dependency-injection/README.md) | 字段注入与手写构造混用 | [app.module.go](04-dependency-injection/app.module.go) |
-| [05 · Module](05-module/README.md) | 把业务移入独立包 | [app.module.go](05-module/app.module.go) |
+| [05 · Module](05-module/README.md) | 模块内自动发现、显式导入 | [app.module.go](05-module/app.module.go) |
 | [06 · Multiple modules](06-multi-module/README.md) | 导出接口、直接导入与测试替身 | [names](06-multi-module/internal/names/module.go) |
 | [07 · REST API](07-rest-api/README.md) | 内存任务 CRUD、JSON 校验、错误响应 | [controller.go](07-rest-api/controller.go) |
 | [08 · Shop](08-shop/README.md) | 用户查询与订单模块联调 | [orders](08-shop/internal/orders/controller.go) |
+
+## 先跑单测 · Unit tests
+
+在仓库根目录打开新终端，使用 Go 1.26.4+，无需安装 CLI。首次运行需能下载第三方依赖。
+
+~~~sh
+cd examples/01-hello-world
+go test ./...
+~~~
+
+[go.work](go.work) 只在 examples 下生效，把未发布的框架版本指向当前检出源码。每个示例保留自己的 go.mod 和 go.sum。若全局禁用了工作区，可执行 `GOWORK=auto go test ./...`。普通单测直接调用业务方法，不验证装配或 HTTP。单独复制示例目录会失去工作区，发布前请保留仓库结构。
 
 ## 本地预览 · Local preview
 
@@ -28,7 +39,7 @@ cd "$preview/shop" &&
 cd "$repo"
 ~~~
 
-以上命令只需执行一次，跳过 make try 输出的创建业务模块步骤。若预览目录已存在，换一个新目录。后续新终端从仓库根目录执行同一段命令，省略 make try 那一行。更新框架源码后使用新的预览目录。
+`activate` 在当前终端设置 `GOWORK=off`，CLI 用配套的版本缓存执行预检和生成。以上命令只需执行一次，跳过 make try 输出的创建业务模块步骤。若预览目录已存在，换一个新目录。后续新终端从仓库根目录执行同一段命令，省略 make try 那一行。更新框架源码后使用新的预览目录。
 
 ~~~sh
 cd examples/01-hello-world
@@ -46,4 +57,4 @@ curl -i http://127.0.0.1:8080/api/hello/world
 
 ## 回归验证
 
-在仓库根目录用新的终端运行 `make examples`。脚本在临时目录安装一次 CLI，逐例测试、构建并验证 dev 和独立程序的 HTTP 响应及退出清理。修改框架生产源码后，用 `./tests/shop.sh --refresh` 刷新预览校验和，审查差异后复跑。详见[上手指南](../docs/guides/getting-started.md)和[发布清单](../docs/release.md)。
+在仓库根目录用新的终端运行 `make examples`。脚本先用工作区跑各模块单测，再关闭工作区，在临时目录安装一次 CLI，逐例测试、构建并验证 dev 和独立程序的 HTTP 响应及退出清理。修改框架生产源码后，用 `./tests/shop.sh --refresh` 刷新预览校验和，审查差异后复跑。详见[上手指南](../docs/guides/getting-started.md)和[发布清单](../docs/release.md)。

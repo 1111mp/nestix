@@ -1,8 +1,14 @@
 # 01 · Hello World
 
-启动最小应用，返回一个 JSON 字符串。
+从仓库根目录打开新终端，先执行 `cd examples/01-hello-world` 和 `go test ./...`。只需 Go 1.26.4+。[单测](controller_test.go) 直接调用 Hello，不会启动 HTTP 服务。
 
-[入口](main.go) 将根模块交给 ginapp.New，设置 /api 前缀并监听 8080。[根模块](app.module.go) 启用发现，[控制器](controller.go) 把 /hello 与 /world 拼成完整接口。试着修改返回值并保存，观察自动重编译。
+1. [入口](main.go) 把 `AppModule` 交给 `ginapp.New`，设置全局前缀 `/api` 并监听 8080。
+2. [根模块](app.module.go) 用 `Controllers: []any{Controller{}}` 注册本包控制器。空结构体是类型标记，生成器会创建返回 `*Controller` 的构造函数。这里没有子模块，无需 Imports。
+3. [控制器](controller.go) 的 `@Controller /hello` 与 `@GET /world` 定义路由。CLI 生成的 `.ginapp/generated/assembly.go` 把 `/hello/world` 绑定到 Hello，启动时再加全局前缀。
+
+试着在副本里只删除 Controllers 这一行，保留注解并重新执行 `ginapp generate`。生成文件中的路由会消失，直接调用方法的单测仍能通过。
+
+[go.mod](go.mod) 直接依赖 gin-app。Gin 和 Fx 带来的间接依赖、产物大小及可选精简方式见[最小应用实测](../../docs/reports/hello-world.md)。
 
 ## 运行
 

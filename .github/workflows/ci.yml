@@ -21,8 +21,10 @@ jobs:
       - run: go mod download
       - run: go mod tidy -diff
       - run: make check
-      - name: Verify example modules, live dev servers and standalone HTTP
-        run: make examples
+      - name: Verify workspace, explicit registration, runtime dependencies and example HTTP
+        run: |
+          make examples
+          test -z "$(git status --porcelain -- examples)"
       - name: Rehearse pinned installation from the checked-out commit
         run: python3 -B scripts/release_check.py
       - run: sh scripts/cross_check.sh

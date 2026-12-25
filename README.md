@@ -4,7 +4,7 @@
 
 gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET, POST, PUT and DELETE handlers. Generated files stay under the application's ignored `.ginapp/` directory.
 
-New modules use `@Discover` to register `@Provider` and `@Controller` types in the module package. Mark dependencies with `inject:""`. Existing modules keep explicit registration until they opt in. See the [migration guide](docs/guides/getting-started.md#从手写构造迁移).
+Register types or constructors explicitly in `Module`. Scaffolded modules opt into package-local discovery with `@Discover`. Mark dependencies with `inject:""`. See the [migration guide](docs/guides/getting-started.md#从手写构造迁移).
 
 ## Run your first API
 
@@ -19,7 +19,7 @@ cd "$HOME/ginapp-try/shop"
 ginapp g module users
 ~~~
 
-- **Explore [eight runnable examples](examples/README.md)** from Hello World to a JSON CRUD API. Run `make examples` to verify them all.
+- **Explore [eight runnable examples](examples/README.md)** from Hello World to a JSON CRUD API. Try `(cd examples/01-hello-world && go test ./...)` before installing the CLI. Run `make examples` for end-to-end checks.
 - **Run the [two-module shop](examples/08-shop/README.md)** to see how orders injects the interface exported by users. To run the disposable regression suite instead, execute `GOWORK=off go mod download` and then `make shop` in the repository. This also needs Git, zip and loopback networking.
 
 `make try` installs a versioned CLI and creates a project in a fresh directory. Keep the adjacent cache and tools. For a published release, follow the [pinned installation steps](docs/guides/getting-started.md#从已发布版本安装和创建) once the version is available.

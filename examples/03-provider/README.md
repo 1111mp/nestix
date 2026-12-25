@@ -1,8 +1,10 @@
-# 03 · 服务发现
+# 03 · 显式注册服务
 
-把问候逻辑从控制器移到服务。
+把问候逻辑从控制器移到 [Service](service.go)。
 
-[根模块](app.module.go) 的 @Discover 只扫描当前包。[Service](service.go) 由 @Provider 注册，控制器通过带 inject 标签的字段调用 Greet。移除 @Provider 后重新生成，可以看到缺少依赖的诊断。
+[根模块](app.module.go) 的 `Providers` 列出 `Service{}`，`Controllers` 列出 `Controller{}`。生成器为前者创建 `*Service`，再按类型填入[控制器](controller.go) 中标了 `inject:""` 的 Service 字段。只有控制器提供 HTTP 路由。
+
+在副本中移除 Providers 这一行，再执行 `ginapp generate`，观察缺少依赖的诊断。[单测](controller_test.go) 则直接为控制器传入服务。
 
 ## 运行
 

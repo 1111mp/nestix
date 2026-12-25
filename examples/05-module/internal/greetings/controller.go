@@ -1,8 +1,6 @@
 package greetings
 
-import (
-	"context"
-)
+import "context"
 
 // @Controller /hello
 type Controller struct {

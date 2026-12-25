@@ -1,8 +1,8 @@
 # 02 · 控制器
 
-从 URL 读取名字。
+沿用 01 的[显式注册](app.module.go)，把固定的 world 改为路径参数。
 
-[控制器](controller.go) 的 @Controller /hello 与 @GET /:name 组合成路径。uri 标签把 name 绑定到导出字段 Name。把 Ada 换成 Lin，响应会跟着变化。
+[控制器](controller.go) 的 `@Controller /hello` 与 `@GET /:name` 组合成路径。`uri:"name"` 把参数绑定到导出字段 Name。把 Ada 换成 Lin，响应会跟着变化。
 
 ## 运行
 

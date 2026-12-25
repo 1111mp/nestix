@@ -1,8 +1,13 @@
 # 04 · 字段注入与手写构造
 
-为有私有初始值的服务手写构造，同时保留自动字段注入。
+03 的服务可以直接用零值。这里的服务有私有字段 prefix，由 [NewService](service.go) 设置初始值。
 
-[根模块](app.module.go) 显式注册 [NewService](service.go)，由它设置私有 prefix。发现机制构造[控制器](controller.go)，将返回的 *Service 注入 Service 字段。不要再给 Service 添加 @Provider，否则会重复注册。
+比较[根模块](app.module.go) 的两行注册。
+
+- `Providers: []any{NewService}` 传入函数本身。框架调用它取得 `*Service`，不再对手写构造的返回值做字段注入。不要同时注册 `Service{}`。
+- `Controllers: []any{Controller{}}` 仍由生成器构造。[控制器](controller.go) 保留 `inject:""`，得到上面创建的服务。
+
+修改私有前缀，再观察返回值及[测试](controller_test.go)的变化。
 
 ## 运行
 
