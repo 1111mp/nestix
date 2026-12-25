@@ -1,6 +1,6 @@
 # gin-app
 
-[中文](README.zh-CN.md) · [Getting started (中文)](docs/getting-started.md) · [Architecture](docs/architecture/A07.md)
+[中文](README.zh-CN.md) · [Getting started (中文)](docs/getting-started.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
 
 gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET handlers. Generated files stay under the application's ignored `.ginapp/` directory.
 

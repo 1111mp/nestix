@@ -122,8 +122,7 @@ def check_reaped(pid):
         raise RuntimeError(f"child {pid} still alive")
 
 
-def check(tmp, skip_debug):
-    cli = create(tmp)
+def prepare_shop(cli):
     run(cli, "g", "module", "users")
     guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
     Path("app.module.go").write_text(guide.split("~~~go\n")[1].split("~~~")[0])
@@ -133,6 +132,26 @@ def check(tmp, skip_debug):
     main = Path("main.go")
     original = main.read_text().replace(":8080", f"{HOST}:{port}")
     main.write_text(original)
+    return port, main, original
+
+
+def check_http(port):
+    from time import sleep
+    end = monotonic() + 120
+    while True:
+        try:
+            http(port)
+            print('GET /api/users/u1 -> 200 {"id":"u1"}', flush=True)
+            return
+        except ConnectionRefusedError:
+            if monotonic() > end:
+                raise
+            sleep(.05)
+
+
+def check(tmp, skip_debug):
+    cli = create(tmp)
+    port, main, original = prepare_shop(cli)
     controller = Path("internal/users/controller.go")
     src = controller.read_text()
     shim = tmp / "trace" / ("go" + EXE)
@@ -147,16 +166,7 @@ def check(tmp, skip_debug):
     # Exercise both the deployed binary and the CLI handoff.
     for args in ((str(Path("bin", "shop" + EXE).resolve()),), ("go", "run", ".")):
         with server(port, *args):
-            from time import sleep
-            end = monotonic() + 120
-            while True:
-                try:
-                    http(port)
-                    break
-                except ConnectionRefusedError:
-                    if monotonic() > end:
-                        raise
-                    sleep(.05)
+            check_http(port)
     if skip_debug:
         print("Delve skipped by request")
         return

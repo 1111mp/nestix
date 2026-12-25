@@ -1,6 +1,6 @@
 # gin-app
 
-[English](README.md) · [上手指南](docs/getting-started.md) · [架构设计](docs/architecture/A07.md)
+[English](README.md) · [上手指南](docs/getting-started.md) · [架构设计](docs/architecture/A07.md) · [发布检查清单](docs/release.md)
 
 gin-app 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块、服务和控制器，显式接入根模块。CLI 检查模块可见性，按注解生成 GET 路由和依赖装配。生成物集中在应用的 `.ginapp/` 下，由 Git 忽略。
 
