@@ -2,8 +2,7 @@ package {{.Name}}
 
 import "github.com/1111mp/gin-app"
 
+// @Discover
 var Module = ginapp.Module{
-	Providers:   []any{NewService},
-	Controllers: []any{NewController},
-	Exports:     []any{ginapp.Export[Lookup]()},
+	Exports: []any{ginapp.Export[Lookup]()},
 }

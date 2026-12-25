@@ -116,7 +116,48 @@ curl -i http://localhost:8080/users/u1           # 404
 
 开发模式下应用的标准输入用于退出通知。按 Ctrl+C 停止。详见 [开发模式](architecture/T06.md)。
 
-要让 orders 使用 users，参考 [orders 示例](../tests/shop/internal/orders)。在 orders.Module 的 Imports 中直接导入 users.Module，以 users.Lookup 作为构造参数，再把 orders.Module 加到根模块。示例使用 shop.test/store，复制时按自己的 go.mod 修改路径。只有 users.Module 显式导出的接口可跨模块注入。
+## 模块内自动发现
+
+新模板在模块变量正上方单独写一行 `// @Discover`。CLI 从根模块沿 Imports 进入可达模块，只扫描该模块所在包当前参与构建的 Go 文件。子包不会递归扫描，测试文件、被构建条件排除的文件和未接入的模块不参与发现。同包声明多个模块时，移除 `@Discover` 并显式注册各自的 Providers 和 Controllers。
+
+以 users 为例，以下是三个文件中的关键声明，省略了接口和方法。保留模板的 Get 和 `@GET` 注解。
+
+```go
+// @Discover
+var Module = ginapp.Module{
+    Exports: []any{ginapp.Export[Lookup]()},
+}
+
+// @Provider
+type Service struct{}
+
+// @Controller /users
+type Controller struct {
+    Service *Service `inject:""`
+}
+```
+
+自动构造类型须为本包导出的非泛型具名结构体，提供指针实例。只有直接声明、具名且导出的字段支持 `inject:""`，未标记字段保留零值。比如在 orders 中直接导入 users.Module 后，可以按下面的方式消费 users 导出的接口。把 orders.Module 接入根模块，已有的订单服务只需增加 Users 字段。
+
+```go
+// @Discover
+var Module = ginapp.Module{
+    Imports: []ginapp.Module{users.Module},
+}
+
+// @Provider
+type Service struct {
+    Users users.Lookup `inject:""`
+    Last  users.Lookup // 普通状态，保持 nil
+}
+```
+
+### 从手写构造迁移
+
+1. 旧项目默认关闭发现，可继续使用[手写构造示例](../tests/shop/internal/orders)。示例使用 shop.test/store，复制时调整导入路径。迁移前先检查构造函数的初始化逻辑，私有依赖、配置校验和非零初始值可继续使用手写构造。
+2. 对只负责赋值的构造函数，将依赖改为上面的导出字段并更新使用处。先将注册项换成 `Providers: []any{Service{}}` 和 `Controllers: []any{Controller{}}`，用 `ginapp test` 检查。单测直接创建 `&Controller{Service: &Service{}}`，将不再被引用的简单构造函数删除。
+3. 每个包可单独开启 `@Discover`。给自动服务添加 `@Provider` 并移除对应显式注册，否则会报告两处冲突位置。保留手写服务时只显式注册构造函数。控制器始终保留 `@Controller /路径`，显式注册的控制器只读取路由元数据，可移除自动控制器的显式注册。
+4. 保留原有 Imports、Exports 和根模块接入。运行 `ginapp generate` 查看 .ginapp/generated/assembly.go，再运行下方测试与构建。删除声明后重新生成会清理相应装配。生成失败时先修复报错，旧装配仍会保留。
 
 ## 测试与交付
 

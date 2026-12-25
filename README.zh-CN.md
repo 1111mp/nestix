@@ -4,6 +4,8 @@
 
 gin-app 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块、服务和控制器，显式接入根模块。CLI 检查模块可见性，按注解生成 GET 路由和依赖装配。生成物集中在应用的 `.ginapp/` 下，由 Git 忽略。
 
+新模块通过 `@Discover` 发现本包的 `@Provider` 和 `@Controller`，用 `inject:""` 标记依赖。旧模块继续显式注册，详见[迁移指南](docs/getting-started.md#从手写构造迁移)。
+
 ## 体验开发版
 
 实验性 Windows PowerShell 流程见[上手指南](docs/getting-started.md)，原生验证进度见 [T08c](docs/architecture/T08c.md)。

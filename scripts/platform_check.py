@@ -161,13 +161,14 @@ def check(tmp, skip_debug):
         print("Delve skipped by request")
         return
     debug = str(tmp / ("debug" + EXE))
-    run("go", "build", "-overlay=.ginapp/generated/overlay.json", "-gcflags=all=-N -l", "-o", debug, ".")
+    # TestGet invokes the real handler without a second HTTP client under Delve.
+    run("go", "test", "-c", "-gcflags=all=-N -l", "-o", debug, "./internal/users")
     commands = tmp / "break.txt"
-    commands.write_text("break shop/internal/users.NewController\ncontinue\nexit\n")
+    commands.write_text("break shop/internal/users.(*Controller).Get\ncontinue\nexit\n")
     result = sp.run(["dlv", "exec", debug, "--allow-non-terminal-interactive", "--init=" + str(commands)],
                     input="", text=True, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=45)
     print(result.stdout)
-    if result.returncode or not re.search(r"> .*NewController.*controller.go:", result.stdout):
+    if result.returncode or not re.search(r"> .*Controller.*\.Get.*controller.go:", result.stdout):
         raise RuntimeError("controller breakpoint missed")
 
 

@@ -129,6 +129,7 @@ func (g *Graph) hasControllerSources(roots []*packages.Package) bool {
 type declaration struct {
 	pkg  *packages.Package
 	expr ast.Expr
+	doc  *ast.CommentGroup
 }
 
 type analyzer struct {
@@ -235,7 +236,11 @@ func (a *analyzer) index(p *packages.Package) {
 				}
 				for i, id := range s.Names {
 					if v, ok := p.TypesInfo.Defs[id].(*types.Var); ok {
-						a.decls[v] = declaration{p, s.Values[i]}
+						doc := s.Doc
+						if !d.Lparen.IsValid() {
+							doc = d.Doc
+						}
+						a.decls[v] = declaration{p, s.Values[i], doc}
 					}
 				}
 			}
@@ -349,20 +354,14 @@ func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string) (*Modul
 				if err != nil {
 					return nil, fmt.Errorf("%s: %s -> %s: %w", at, chain, name, err)
 				}
-				for _, group := range [][]*Constructor{m.Providers, m.Controllers} {
-					for _, prev := range group {
-						if types.Identical(prev.Result, c.Result) {
-							return nil, fmt.Errorf("%s: %s -> %s: duplicate registration of %s, already registered by %s", at, chain, name, c.Result, prev.label())
-						}
-					}
-				}
-				if name == "Controllers" {
-					m.Controllers = append(m.Controllers, c)
-				} else {
-					m.Providers = append(m.Providers, c)
+				if err := m.register(c, name, chain, false); err != nil {
+					return nil, err
 				}
 			}
 		}
+	}
+	if err := m.discoverTypes(v, d.doc); err != nil {
+		return nil, err
 	}
 	a.modules[v] = m
 	a.graph.Modules = append(a.graph.Modules, m)

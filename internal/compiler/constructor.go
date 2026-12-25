@@ -27,8 +27,16 @@ func (m *Module) constructor(item ast.Expr) (*Constructor, error) {
 	if !ok {
 		return nil, fmt.Errorf("expected package function or empty struct marker T{} (not &T{})")
 	}
-	obj, ok := object(p, lit.Type).(*types.TypeName)
-	if !ok || obj.IsAlias() || obj.Pkg() != p.Types || !obj.Exported() {
+	obj, _ := object(p, lit.Type).(*types.TypeName)
+	if len(lit.Elts) != 0 {
+		return nil, fmt.Errorf("expected empty struct marker T{}")
+	}
+	return c.automatic(obj)
+}
+
+func (c *Constructor) automatic(obj *types.TypeName) (*Constructor, error) {
+	p := c.Module.Package
+	if obj == nil || obj.IsAlias() || obj.Pkg() != p.Types || !obj.Exported() {
 		return nil, fmt.Errorf("expected local exported non-generic struct T{} (no aliases)")
 	}
 	named, ok := obj.Type().(*types.Named)
@@ -36,7 +44,7 @@ func (m *Module) constructor(item ast.Expr) (*Constructor, error) {
 		return nil, fmt.Errorf("expected non-generic named type T{}")
 	}
 	st, ok := named.Underlying().(*types.Struct)
-	if !ok || len(lit.Elts) != 0 {
+	if !ok {
 		return nil, fmt.Errorf("expected empty struct marker %s{}", obj.Name())
 	}
 	c.Result = types.NewPointer(named)

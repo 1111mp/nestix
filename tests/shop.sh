@@ -35,6 +35,10 @@ test "$(cat ginapp.yaml)" = "cliVersion: $version"
 cp app.module.go "$tmp/root.before"
 ginapp g module users
 cmp app.module.go "$tmp/root.before"
+grep -Fx '// @Discover' internal/users/module.go
+grep -Fx '// @Provider' internal/users/service.go
+grep -F 'inject:""' internal/users/controller.go
+if grep -E 'New(Service|Controller)|Providers:|Controllers:' internal/users/*.go; then exit 1; fi
 test ! -e .ginapp
 test ! -e bin
 go test -count=1 ./...
@@ -47,7 +51,44 @@ cp -R "$tmp/shop" "$tmp/guide/shop"
     awk '/^~~~go$/ {show=1; next} /^~~~$/ {show=0} show' "$repo/docs/getting-started.md" >app.module.go
     gofmt -w app.module.go
     ginapp test
-    grep -F '"/users/:id"' .ginapp/generated/assembly.go
+    assembly=.ginapp/generated/assembly.go
+    grep -F '"/users/:id"' "$assembly"
+    cp "$assembly" "$tmp/discovered"
+    # A Go import alone does not make this module reachable in the app graph.
+    mkdir internal/users/child
+    cat >internal/users/child/module.go <<'GO'
+package child
+import "github.com/1111mp/gin-app"
+// @Discover
+var Module = ginapp.Module{}
+// @Provider
+type invalid struct{}
+GO
+    echo 'package users; import _ "shop/internal/users/child"' >internal/users/helper.go
+    printf 'package users\n// @Provider\ntype invalid struct{}\n' >internal/users/skip_test.go
+    printf '//go:build ignore\n\npackage users\n// @Provider\ntype invalid struct{}\n' >internal/users/skip.go
+    ginapp generate
+    cmp "$assembly" "$tmp/discovered"
+    cat >internal/users/extra.go <<'GO'
+package users
+import "context"
+// @Provider
+type Extra struct{}
+// @Controller /more
+type More struct { Extra *Extra `inject:""` }
+// @GET /all
+func (*More) List(context.Context, struct{}) (string,error) { return "",nil }
+GO
+    ginapp generate
+    grep -F '"/more/all"' "$assembly"
+    grep -F '.Extra{' "$assembly"
+    cp "$assembly" "$tmp/with-extra"
+    ginapp generate
+    cmp "$assembly" "$tmp/with-extra"
+    rm internal/users/extra.go
+    ginapp generate
+    cmp "$assembly" "$tmp/discovered"
+    echo 'Discovery scope, stable assembly and removal passed.'
 )
 # Give the application its own import path and explicitly wire in both modules.
 go mod edit -module=shop.test/store
@@ -55,7 +96,9 @@ cp "$repo/tests/shop/app.module.go" .
 cp -R "$repo/tests/shop/internal/orders" internal/
 cmp main.go "$repo/tests/shop/main.go"
 cmp .gitignore "$repo/tests/shop/.gitignore"
-diff -ru "$repo/tests/shop/internal/users" internal/users
+# Retain the pre-discovery application as a compatibility fixture.
+mv internal/users "$tmp/generated-users"
+cp -R "$repo/tests/shop/internal/users" internal/
 test "$(go list -mod=readonly -m)" = shop.test/store
 go mod edit -json >"$tmp/module.json"
 if grep -q '"Replace": \[' "$tmp/module.json"; then

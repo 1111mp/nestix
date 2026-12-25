@@ -8,7 +8,7 @@ import (
 )
 
 func TestGet(t *testing.T) {
-	c := NewController(NewService())
+	c := &Controller{Service: &Service{}}
 	got, err := c.Get(t.Context(), getInput{ID: "{{.ID}}"})
 	if err != nil || got.ID != "{{.ID}}" {
 		t.Fatalf("{{.ID}}: got %+v, %v", got, err)

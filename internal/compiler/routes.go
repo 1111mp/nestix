@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"iter"
 	"path"
 	"strings"
 
@@ -16,30 +17,41 @@ type endpoint struct {
 	pos          token.Position
 }
 
+func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, token.Position] {
+	return func(yield func(string, token.Position) bool) {
+		if doc == nil {
+			return
+		}
+		for _, comment := range doc.List {
+			raw := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(comment.Text, "//"), "/*"), "*/")
+			for i, line := range strings.Split(raw, "\n") {
+				line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "*"))
+				if !strings.HasPrefix(line, "@") {
+					continue
+				}
+				at := p.Fset.Position(comment.Pos())
+				at.Line += i
+				if !yield(line, at) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // Allow ordinary Go documentation next to a single annotation.
 func annotation(p *packages.Package, doc *ast.CommentGroup, want string) (string, token.Position, error) {
 	var value string
 	var pos token.Position
-	if doc == nil {
-		return "", pos, nil
-	}
-	for _, comment := range doc.List {
-		raw := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(comment.Text, "//"), "/*"), "*/")
-		for _, line := range strings.Split(raw, "\n") {
-			line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "*"))
-			if !strings.HasPrefix(line, "@") {
-				continue
-			}
-			at := p.Fset.Position(comment.Pos())
-			fields := strings.Fields(line)
-			if len(fields) != 2 || fields[0] != want || !validPath(fields[1]) {
-				return "", at, fmt.Errorf("%s: unsupported annotation %q, expected %s /path", at, line, want)
-			}
-			if value != "" {
-				return "", at, fmt.Errorf("%s: duplicate %s, first at %s", at, want, pos)
-			}
-			value, pos = fields[1], at
+	for line, at := range annotations(p, doc) {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || fields[0] != want || !validPath(fields[1]) {
+			return "", at, fmt.Errorf("%s: unsupported annotation %q, expected %s /path", at, line, want)
 		}
+		if value != "" {
+			return "", at, fmt.Errorf("%s: duplicate %s, first at %s", at, want, pos)
+		}
+		value, pos = fields[1], at
 	}
 	return value, pos, nil
 }

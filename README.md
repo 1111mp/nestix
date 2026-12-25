@@ -4,6 +4,8 @@
 
 gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET handlers. Generated files stay under the application's ignored `.ginapp/` directory.
 
+New modules use `@Discover` to register `@Provider` and `@Controller` types in the module package. Mark dependencies with `inject:""`. Existing modules keep explicit registration until they opt in. See the [migration guide](docs/getting-started.md#从手写构造迁移).
+
 ## Try the development version
 
 For the experimental Windows PowerShell workflow, see [T08c](docs/architecture/T08c.md) and the [guide](docs/getting-started.md). Native Windows verification is pending.
