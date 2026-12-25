@@ -128,6 +128,7 @@ mkdir "$tmp/legacy"
 cp go.mod go.sum ginapp.yaml main.go app.module.go "$tmp/legacy/"
 cp -R "$repo/tests/testdata/legacy/internal" "$tmp/legacy/"
 cp -R "$tmp/legacy" "$tmp/auto"
+python3 -B "$repo/tests/a08.py" "$tmp"
 (cd "$tmp/auto" && python3 -B "$repo/tests/auto.py" "$tmp")
 (cd "$tmp/legacy" && ginapp test && ginapp build)
 GINAPP_TEST_SHOP="$tmp/legacy" "$tmp/compiler.test" -test.run '^Test(Standalone|Generated)Shop$' -test.v
