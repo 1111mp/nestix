@@ -1,10 +1,10 @@
 # 用 gin-app 创建第一个 API
 
-首次使用请按顺序完成[本地安装](#本地体验未发布版本) → [接入 users](#显式接入-users) → [新增接口](#新增一个-get-接口) → [测试与交付](#测试与交付)。想直接运行两个模块，可从[商城示例](../tests/shop/README.md)开始。两条路径各用一个新目录，默认都监听 8080，请一次只运行一个服务。
+首次使用请按顺序完成[本地安装](#本地体验未发布版本) → [接入 users](#显式接入-users) → [新增接口](#新增一个-get-接口) → [测试与交付](#测试与交付)。想直接运行两个模块，可从[商城示例](../../tests/shop/README.md)开始。两条路径各用一个新目录，默认都监听 8080，请一次只运行一个服务。
 
 ## 本地体验未发布版本
 
-Windows 用户可跳到下方 PowerShell 流程。macOS 和 Linux 准备 Go 1.26.4 或更高版本、Make、Python 3 和 POSIX shell。首次下载第三方依赖可能需要联网。还需 curl 和本机回环网络。本文使用 Go 1.27.5。详见 [T11 实测记录](architecture/T11.md)，macOS arm64 和 Linux arm64 容器已命中 Delve 断点，Intel Mac 与 Linux amd64 仅在转译下跑通开发流程，原生调试待验证。
+Windows 用户可跳到下方 PowerShell 流程。macOS 和 Linux 准备 Go 1.26.4 或更高版本、Make、Python 3 和 POSIX shell。首次下载第三方依赖可能需要联网。还需 curl 和本机回环网络。本文使用 Go 1.27.5。详见 [T11 实测记录](../reports/T11.md)，macOS arm64 和 Linux arm64 容器已命中 Delve 断点，Intel Mac 与 Linux amd64 仅在转译下跑通开发流程，原生调试待验证。
 
 在框架仓库根目录运行一次。
 
@@ -25,7 +25,7 @@ cd "$HOME/ginapp-try/shop"
 
 ## Windows PowerShell 本地体验（实验性）
 
-准备 Go 1.26.4+ 和 Python 3.10+，在框架仓库根目录打开 PowerShell。无需 WSL、Make 或系统 zip。以下命令尚待 Windows 原生实测，Windows amd64 仅交叉编译通过，详见 [T11](architecture/T11.md)。
+准备 Go 1.26.4+ 和 Python 3.10+，在框架仓库根目录打开 PowerShell。无需 WSL、Make 或系统 zip。以下命令尚待 Windows 原生实测，Windows amd64 仅交叉编译通过，详见 [T11](../reports/T11.md)。
 
 ~~~powershell
 $root = Join-Path $HOME 'ginapp-windows-try'
@@ -133,7 +133,7 @@ func (c *Controller) Self(ctx context.Context, _ struct{}) (User, error) {
 curl -i http://127.0.0.1:8080/api/users/self  # 200 {"id":"u1"}
 ~~~
 
-目前只支持 `@GET`。注解紧贴导出方法，参数为 context.Context 和结构体，返回结果及 error。模板的 [getInput](../tests/shop/internal/users/controller.go) 用 `uri:"id"` 绑定 `/:id`，用 `binding:"required"` 校验必填。方法和控制器路径都以 / 开头。
+目前只支持 `@GET`。注解紧贴导出方法，参数为 context.Context 和结构体，返回结果及 error。模板的 [getInput](../../tests/shop/internal/users/controller.go) 用 `uri:"id"` 绑定 `/:id`，用 `binding:"required"` 校验必填。方法和控制器路径都以 / 开头。
 
 ## 热更新与失败恢复
 
@@ -162,7 +162,7 @@ curl -i http://127.0.0.1:8080/api/users/self  # 200 {"id":"u1"}
 - `dev` 首启和每轮更新只执行一次应用 `go build`。生成文件发布成功且源码未再次变化后，先停止旧服务，再启动本轮校验构建的二进制。重启期间请求可能失败，使用 `:0` 时端口可能变化。
 - 端口冲突、启动异常或超时后，终端显示 `not listening`，CLI 继续监听。修复并保存即可重试。默认等待绑定端口 32 秒，可用 `ginapp dev --ready-timeout=10s` 调整。
 
-开发模式下应用的标准输入用于退出通知。按 Ctrl+C 停止后再调试、运行测试或启动独立产物。详见 [开发模式](architecture/T06.md)。
+开发模式下应用的标准输入用于退出通知。按 Ctrl+C 停止后再调试、运行测试或启动独立产物。详见 [开发模式](../reports/T06.md)。
 
 ## 模块内自动发现
 
@@ -189,7 +189,7 @@ type Controller struct {
 
 ### 显式跨模块依赖
 
-在[双模块商城](../tests/shop/README.md)中，users 导出 Lookup，orders 通过控制器字段消费它。以下摘自 orders 的 module.go 和 controller.go，省略了包名、导入及方法。
+在[双模块商城](../../tests/shop/README.md)中，users 导出 Lookup，orders 通过控制器字段消费它。以下摘自 orders 的 module.go 和 controller.go，省略了包名、导入及方法。
 
 ```go
 // @Discover
@@ -203,11 +203,11 @@ type Controller struct {
 }
 ```
 
-[根模块](../tests/shop/app.module.go)同时接入两个模块只保证它们可达。orders 还必须在自己的 Imports 中直接声明 users.Module，并使用 users.Exports 公开的接口。Go 的包导入不会自动开放依赖。示例的模块路径是 `shop.test/store`，若沿用默认项目名，Go 导入请写 `shop/internal/users`。
+[根模块](../../tests/shop/app.module.go)同时接入两个模块只保证它们可达。orders 还必须在自己的 Imports 中直接声明 users.Module，并使用 users.Exports 公开的接口。Go 的包导入不会自动开放依赖。示例的模块路径是 `shop.test/store`，若沿用默认项目名，Go 导入请写 `shop/internal/users`。
 
 ### 从手写构造迁移
 
-1. 旧项目默认关闭发现，可继续使用[手写构造示例](../tests/testdata/legacy/internal/orders/module.go)。示例使用 shop.test/store，复制时调整导入路径。迁移前先检查构造函数的初始化逻辑，私有依赖、配置校验和非零初始值可继续使用手写构造。
+1. 旧项目默认关闭发现，可继续使用[手写构造示例](../../tests/testdata/legacy/internal/orders/module.go)。示例使用 shop.test/store，复制时调整导入路径。迁移前先检查构造函数的初始化逻辑，私有依赖、配置校验和非零初始值可继续使用手写构造。
 2. 对只负责赋值的构造函数，将依赖改为上面的导出字段并更新使用处。先将注册项换成 `Providers: []any{Service{}}` 和 `Controllers: []any{Controller{}}`，用 `ginapp test` 检查。单测直接创建 `&Controller{Service: &Service{}}`，将不再被引用的简单构造函数删除。
 3. 每个包可单独开启 `@Discover`。给自动服务添加 `@Provider` 并移除对应显式注册，否则会报告两处冲突位置。保留手写服务时只显式注册构造函数。控制器始终保留 `@Controller /路径`，显式注册的控制器只读取路由元数据，可移除自动控制器的显式注册。
 4. 保留原有 Imports、Exports 和根模块接入。运行 `ginapp generate` 查看 .ginapp/generated/assembly.go，再运行下方测试与构建。删除声明后重新生成会清理相应装配。生成失败时先修复报错，旧装配仍会保留。

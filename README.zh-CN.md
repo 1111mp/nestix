@@ -1,16 +1,16 @@
 # gin-app
 
-[English](README.md) · [上手指南](docs/getting-started.md) · [架构设计](docs/architecture/A07.md) · [发布检查清单](docs/release.md)
+[English](README.md) · [上手指南](docs/guides/getting-started.md) · [架构设计](docs/architecture/A07.md) · [发布检查清单](docs/release.md)
 
 gin-app 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块、服务和控制器，显式接入根模块。CLI 检查模块可见性，按注解生成 GET 路由和依赖装配。生成物集中在应用的 `.ginapp/` 下，由 Git 忽略。
 
-新模块通过 `@Discover` 发现本包的 `@Provider` 和 `@Controller`，用 `inject:""` 标记依赖。旧模块继续显式注册，详见[迁移指南](docs/getting-started.md#从手写构造迁移)。
+新模块通过 `@Discover` 发现本包的 `@Provider` 和 `@Controller`，用 `inject:""` 标记依赖。旧模块继续显式注册，详见[迁移指南](docs/guides/getting-started.md#从手写构造迁移)。
 
 ## 跑通第一个 API
 
 当前开发版**尚未发布**。macOS 或 Linux 需 Go 1.26.4+、Make、Python 3 和 POSIX shell。进入框架仓库根目录，选择一条路径。
 
-- **自己写接口**。首次执行下列命令，再按[上手指南接入 users](docs/getting-started.md#显式接入-users)，运行 `ginapp dev`。
+- **自己写接口**。首次执行下列命令，再按[上手指南接入 users](docs/guides/getting-started.md#显式接入-users)，运行 `ginapp dev`。
 
 ~~~sh
 make try
@@ -21,9 +21,9 @@ ginapp g module users
 
 - **直接运行[双模块商城](tests/shop/README.md)**，看 orders 如何注入 users 导出的接口。若只需自动回归，在仓库根目录依次运行 `GOWORK=off go mod download` 和 `make shop`，另需 Git、zip 和本机回环网络。退出后脚本会清理临时项目。
 
-`make try` 在新目录中安装带版本号的 CLI 并创建项目，请保留同级工具和缓存。正式版本发布后再使用[固定版本安装流程](docs/getting-started.md#从已发布版本安装和创建)。
+`make try` 在新目录中安装带版本号的 CLI 并创建项目，请保留同级工具和缓存。正式版本发布后再使用[固定版本安装流程](docs/guides/getting-started.md#从已发布版本安装和创建)。
 
-[平台验证进度](docs/architecture/T11.md) · Windows amd64 仅交叉编译通过，[PowerShell 步骤](docs/getting-started.md#windows-powershell-本地体验实验性)仍属实验性。Intel Mac 和 Linux amd64 的原生 Delve 调试待验证。
+[平台验证进度](docs/reports/T11.md) · Windows amd64 仅交叉编译通过，[PowerShell 步骤](docs/guides/getting-started.md#windows-powershell-本地体验实验性)仍属实验性。Intel Mac 和 Linux amd64 的原生 Delve 调试待验证。
 
 ## 代码导航
 
@@ -38,4 +38,4 @@ ginapp g module users
 
 运行 `make check` 检查静态问题、竞态、完整回归与依赖清单。运行 `make build` 将本地 CLI 编译到 `bin/ginapp`。创建项目需要安装带版本号的 CLI。
 
-[旧应用模板](https://github.com/1111mp/gin-app/tree/template)保留在独立分支。测试迁移与回退步骤见 [T09](docs/architecture/T09.md)。
+[旧应用模板](https://github.com/1111mp/gin-app/tree/template)保留在独立分支。测试迁移与回退步骤见 [T09](docs/reports/T09.md)。

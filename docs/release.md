@@ -27,7 +27,7 @@ sh scripts/cross_check.sh
 ## 发布前必须通过
 
 - [ ] 候选 SHA 的上述检查全部通过，审查依赖、许可证、变更说明、升级步骤及已知限制。核对版本没有被占用，冻结候选 SHA。任何变更都应重新验证。
-- [ ] [五平台原生 CI](../.github/workflows/ci.yml) 在同一 SHA 上通过，留存日志。按 [T11](architecture/T11.md)，Windows amd64 目前仅交叉编译通过，仍需原生验证 CLI、双监听、失败恢复、进程清理和 Delve。macOS Intel 与 Linux amd64 仍需原生调试通过。转译或模拟结果不能替代原生验证。
+- [ ] [五平台原生 CI](../.github/workflows/ci.yml) 在同一 SHA 上通过，留存日志。按 [T11](reports/T11.md)，Windows amd64 目前仅交叉编译通过，仍需原生验证 CLI、双监听、失败恢复、进程清理和 Delve。macOS Intel 与 Linux amd64 仍需原生调试通过。转译或模拟结果不能替代原生验证。
 - [ ] 负责人确认以上证据并授权正式发布。只给已验证的提交打版本标签。本地演练不会创建标签、推送或发布。
 
 ## 正式发布后的公开验证
@@ -50,5 +50,5 @@ go list -m github.com/1111mp/gin-app
 go mod verify
 ~~~
 
-- [ ] 比对公开的 Sum、GoModSum 与相同 SHA 的演练记录，核对 CLI、项目和实际依赖版本。按[上手指南](getting-started.md#显式接入-users)接入 users，再执行 ginapp test、ginapp build，单独启动 bin/shop 并验证上述 HTTP 响应。
+- [ ] 比对公开的 Sum、GoModSum 与相同 SHA 的演练记录，核对 CLI、项目和实际依赖版本。按[上手指南](guides/getting-started.md#显式接入-users)接入 users，再执行 ginapp test、ginapp build，单独启动 bin/shop 并验证上述 HTTP 响应。
 - [ ] 保存公开安装日志及发布链接。若公开代理尚未同步，先核对标签和提交并等待同步。若内容或校验值异常，停止推广并调查，不覆盖已有标签，不关闭校验。需要修复时使用新的补丁版本并重新验收。

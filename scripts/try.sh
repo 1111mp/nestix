@@ -48,7 +48,7 @@ cd {quote(str(Path.cwd() / 'shop'))}
 . ../activate
 ginapp g module users
 # Import shop/internal/users and add users.Module to AppModule.Imports
-# in app.module.go (see docs/getting-started.md), then run:
+# in app.module.go (see docs/guides/getting-started.md), then run:
 ginapp dev
 # In a second terminal: curl -i http://localhost:8080/api/users/u1
 # After Ctrl+C:

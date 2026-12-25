@@ -149,7 +149,7 @@ def check_reaped(pid):
 
 def prepare_shop(cli):
     run(cli, "g", "module", "users")
-    guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
+    guide = (ROOT / "docs/guides/getting-started.md").read_text(encoding="utf-8")
     Path("app.module.go").write_text(guide.split("~~~go\n")[1].split("~~~")[0])
     with socket.socket() as sock:
         sock.bind((HOST, 0))

@@ -4,7 +4,7 @@
 
 ## 在仓库外运行
 
-从框架仓库根目录打开新终端，按[上手指南](../../docs/getting-started.md)准备 macOS 或 Linux 环境。下面在全新目录中创建带版本的项目，再复制示例源码。若创建失败请停止，换一个不存在的目标目录。不要在已有业务项目中覆盖文件。
+从框架仓库根目录打开新终端，按[上手指南](../../docs/guides/getting-started.md)准备 macOS 或 Linux 环境。下面在全新目录中创建带版本的项目，再复制示例源码。若创建失败请停止，换一个不存在的目标目录。不要在已有业务项目中覆盖文件。
 
 ~~~sh
 repo="$PWD"
@@ -46,4 +46,4 @@ ginapp dev
 
 可在副本中把 orders 的 `Users users.Lookup` 改为 `Users *users.Service`。Go 可以引用这个类型，但模块只导出了接口。`ginapp generate` 应提示缺少可见实现。恢复接口类型再执行 `ginapp test`。
 
-需要自动验收时，在框架根目录执行 `GOWORK=off go mod download` 和 `make shop`。脚本会比对脚手架、运行三种注册方式和独立产物的 HTTP 测试。更多内容见[调试与诊断](../../docs/getting-started.md#常见诊断)和[平台验证范围](../../docs/architecture/T11.md)。
+需要自动验收时，在框架根目录执行 `GOWORK=off go mod download` 和 `make shop`。脚本会比对脚手架、运行三种注册方式和独立产物的 HTTP 测试。更多内容见[调试与诊断](../../docs/guides/getting-started.md#常见诊断)和[平台验证范围](../../docs/reports/T11.md)。

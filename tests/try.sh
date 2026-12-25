@@ -16,7 +16,7 @@ make try TRY_DIR="$TRY_DIR"
     cp app.module.go "$scratch/before"
     ginapp g module users
     cmp app.module.go "$scratch/before"
-    awk '/^~~~go$/ {show=1; next} /^~~~$/ {show=0} show' "$repo/docs/getting-started.md" >app.module.go
+    awk '/^~~~go$/ {show=1; next} /^~~~$/ {show=0} show' "$repo/docs/guides/getting-started.md" >app.module.go
     gofmt -w app.module.go
     cp app.module.go "$scratch/edited"
 )
@@ -31,7 +31,7 @@ cmp app.module.go "$scratch/edited"
 # Each new process binds its own ephemeral port. Probe the reported address.
 sed 's/":8080"/"127.0.0.1:0"/' main.go >"$scratch/main.go"
 mv "$scratch/main.go" main.go
-python3 - "$repo/docs/getting-started.md" <<'PYTHON'
+python3 - "$repo/docs/guides/getting-started.md" <<'PYTHON'
 from http.client import HTTPConnection
 from pathlib import Path
 import signal

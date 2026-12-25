@@ -1,16 +1,16 @@
 # gin-app
 
-[中文](README.zh-CN.md) · [Getting started (中文)](docs/getting-started.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
+[中文](README.zh-CN.md) · [Getting started (中文)](docs/guides/getting-started.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
 
 gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET handlers. Generated files stay under the application's ignored `.ginapp/` directory.
 
-New modules use `@Discover` to register `@Provider` and `@Controller` types in the module package. Mark dependencies with `inject:""`. Existing modules keep explicit registration until they opt in. See the [migration guide](docs/getting-started.md#从手写构造迁移).
+New modules use `@Discover` to register `@Provider` and `@Controller` types in the module package. Mark dependencies with `inject:""`. Existing modules keep explicit registration until they opt in. See the [migration guide](docs/guides/getting-started.md#从手写构造迁移).
 
 ## Run your first API
 
 The development snapshot is **unpublished**. On macOS or Linux, use Go 1.26.4+, Make, Python 3 and a POSIX shell. From this repository's root, choose one path.
 
-- **Build your own API** with the [step-by-step guide](docs/getting-started.md). Run the following once, then [import users in app.module.go](docs/getting-started.md#显式接入-users) before starting `ginapp dev`.
+- **Build your own API** with the [step-by-step guide](docs/guides/getting-started.md). Run the following once, then [import users in app.module.go](docs/guides/getting-started.md#显式接入-users) before starting `ginapp dev`.
 
 ~~~sh
 make try
@@ -21,9 +21,9 @@ ginapp g module users
 
 - **Run the [two-module shop](tests/shop/README.md)** to see how orders injects the interface exported by users. To run the disposable regression suite instead, execute `GOWORK=off go mod download` and then `make shop` in the repository. This also needs Git, zip and loopback networking.
 
-`make try` installs a versioned CLI and creates a project in a fresh directory. Keep the adjacent cache and tools. For a published release, follow the [pinned installation steps](docs/getting-started.md#从已发布版本安装和创建) once the version is available.
+`make try` installs a versioned CLI and creates a project in a fresh directory. Keep the adjacent cache and tools. For a published release, follow the [pinned installation steps](docs/guides/getting-started.md#从已发布版本安装和创建) once the version is available.
 
-[Platform status](docs/architecture/T11.md) · Windows amd64 has only been cross-compiled. Native Delve checks on Intel macOS and Linux amd64 are pending. See the [experimental PowerShell instructions](docs/getting-started.md#windows-powershell-本地体验实验性).
+[Platform status](docs/reports/T11.md) · Windows amd64 has only been cross-compiled. Native Delve checks on Intel macOS and Linux amd64 are pending. See the [experimental PowerShell instructions](docs/guides/getting-started.md#windows-powershell-本地体验实验性).
 
 ## Repository map
 
@@ -38,4 +38,4 @@ ginapp g module users
 
 Run `make check` for vet, race detection, the full test suite and module consistency. `make build` compiles a local CLI to `bin/ginapp`. Scaffolding requires a versioned installation.
 
-The [former application template](https://github.com/1111mp/gin-app/tree/template) lives on its own branch. See [T09](docs/architecture/T09.md) for the test migration and recovery procedure.
+The [former application template](https://github.com/1111mp/gin-app/tree/template) lives on its own branch. See [T09](docs/reports/T09.md) for the test migration and recovery procedure.

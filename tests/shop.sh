@@ -48,7 +48,7 @@ mkdir "$tmp/guide"
 cp -R "$tmp/shop" "$tmp/guide/shop"
 (
     cd "$tmp/guide/shop"
-    awk '/^~~~go$/ {show=1; next} /^~~~$/ {show=0} show' "$repo/docs/getting-started.md" >app.module.go
+    awk '/^~~~go$/ {show=1; next} /^~~~$/ {show=0} show' "$repo/docs/guides/getting-started.md" >app.module.go
     gofmt -w app.module.go
     ginapp test
     assembly=.ginapp/generated/assembly.go
