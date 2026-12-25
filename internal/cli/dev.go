@@ -2,13 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -30,7 +31,8 @@ func compile(ctx context.Context, version, file string) error {
 	}
 	cmd := exec.CommandContext(ctx, exe, "generate")
 	cmd.Env = append(os.Environ(), devGenerator+"="+version, devOutput+"="+file)
-	cmd.Stderr = os.Stderr
+	var diagnostics strings.Builder
+	cmd.Stderr = &diagnostics
 	// EOF lets the worker cancel nested Go commands and clean its staging
 	// directory on both Unix and Windows. Bound shutdown if it gets stuck.
 	pipe, err := cmd.StdinPipe()
@@ -41,6 +43,9 @@ func compile(ctx context.Context, version, file string) error {
 	cmd.Cancel = pipe.Close
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Run(); err != nil {
+		if detail := strings.TrimSpace(diagnostics.String()); detail != "" {
+			return errors.New(strings.TrimPrefix(detail, "ginapp: "))
+		}
 		return fmt.Errorf("generate: %w", err)
 	}
 	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
@@ -85,7 +90,11 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	m := watcher.New(poll)
+	mode := "fsnotify"
+	if poll {
+		mode = "poll"
+	}
+	m := watcher.New(poll, warn)
 	defer m.Close()
 	var live *child
 	var recovering bool
@@ -95,7 +104,11 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		if runtime.GOOS == "windows" {
 			file += ".exe"
 		}
-		log.Printf("dev: preparing v%d", n)
+		if n == 1 {
+			info("Starting compilation in watch mode (%s)...", mode)
+		} else {
+			info("File change detected. Recompiling...")
+		}
 		done := make(chan error, 1)
 		buildCtx, stopBuild := context.WithCancel(ctx)
 		go func() { done <- compile(buildCtx, version, file) }()
@@ -109,13 +122,14 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		}
 		if stale {
 			os.Remove(file)
-			log.Printf("dev: discarded v%d, source changed during build", n)
+			warn("Source changed during compilation. Discarding result.")
 			continue
 		}
 		var next *child
-		if err != nil {
-			err = fmt.Errorf("build failed: %w", err)
-		} else {
+		stage := "Compilation"
+		if err == nil {
+			success("Compilation successful.")
+			stage = "Application startup"
 			if live != nil {
 				live.stop()
 				os.Remove(live.file)
@@ -125,9 +139,6 @@ func dev(version string, poll bool, timeout time.Duration) error {
 			if err == nil && next.exited() {
 				next.stop()
 				err = fmt.Errorf("process exited during startup")
-			}
-			if err != nil {
-				err = fmt.Errorf("start failed: %w", err)
 			}
 		}
 		if ctx.Err() != nil {
@@ -142,20 +153,23 @@ func dev(version string, poll bool, timeout time.Duration) error {
 				os.Remove(live.file)
 				live = nil
 			}
+			fmt.Fprintln(os.Stderr, err)
+			failure("%s failed.", stage)
 			if live == nil {
-				log.Printf("dev: v%d %v; not listening; waiting for file changes", n, err)
+				warn("Application is not listening.")
 			} else {
-				log.Printf("dev: v%d %v; still serving %s pid=%d; waiting for file changes", n, err, live.name(), live.cmd.Process.Pid)
+				warn("Previous application is still running.")
 			}
+			info("Watching for file changes.")
 			continue
 		}
 		live = next
-		suffix := ""
 		if recovering {
-			suffix = "; service recovered"
+			success("Application recovered at http://%s", live.addr)
 			recovering = false
+		} else {
+			success("Application running at http://%s", live.addr)
 		}
-		log.Printf("dev: serving %s pid=%d addr=%s%s", live.name(), live.cmd.Process.Pid, live.addr, suffix)
 	}
 	if err := m.Err(); err != nil {
 		return fmt.Errorf("dev: fsnotify: %w (use --watch=poll for explicit polling)", err)

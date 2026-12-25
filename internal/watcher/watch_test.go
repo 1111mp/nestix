@@ -29,7 +29,7 @@ func watchProject(t *testing.T) *Monitor {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	put(t, "main.go", "initial")
-	m := New(false)
+	m := New(false, t.Logf)
 	t.Cleanup(m.Close)
 	if m.watcher == nil {
 		t.Fatal("expected fsnotify")
@@ -73,9 +73,7 @@ func TestWatchTree(t *testing.T) {
 func TestWatchRecovery(t *testing.T) {
 	m := watchProject(t)
 	var messages bytes.Buffer
-	prev := log.Writer()
-	log.SetOutput(&messages)
-	t.Cleanup(func() { log.SetOutput(prev) })
+	m.warn = log.New(&messages, "", 0).Printf
 	old := m.watcher
 	put(t, "missed.go", "missed")
 	m.failure(fsnotify.ErrEventOverflow, true)
@@ -204,7 +202,7 @@ func TestReplaceTreeAndIgnoreOutput(t *testing.T) {
 func TestExplicitPoll(t *testing.T) {
 	t.Chdir(t.TempDir())
 	put(t, "main.go", "a")
-	m := New(true)
+	m := New(true, t.Logf)
 	defer m.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()

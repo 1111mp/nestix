@@ -6,10 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/1111mp/gin-app/internal/launch"
@@ -21,9 +20,8 @@ type child struct {
 	done     chan struct{}
 	shutdown io.WriteCloser
 	addr     string
+	running  atomic.Bool
 }
-
-func (c *child) name() string { return filepath.Base(c.file) }
 
 func (c *child) exited() bool {
 	select {
@@ -38,11 +36,12 @@ func (c *child) stop() {
 	if c == nil {
 		return
 	}
+	c.running.Store(false)
 	c.shutdown.Close()
 	select {
 	case <-c.done:
 	case <-time.After(17 * time.Second):
-		log.Printf("dev: forcing %s to stop", c.name())
+		warn("Forcing application to stop.")
 		c.cmd.Process.Kill()
 		<-c.done
 	}
@@ -78,8 +77,12 @@ func start(ctx context.Context, file string, timeout time.Duration) (*child, err
 	go func() {
 		err := cmd.Wait()
 		close(c.done)
-		if err != nil {
-			log.Printf("dev: %s pid=%d exited: %v", c.name(), cmd.Process.Pid, err)
+		if c.running.Load() {
+			if err != nil {
+				failure("Application exited: %v", err)
+			} else {
+				warn("Application exited.")
+			}
 		}
 	}()
 	wait, cancel := context.WithTimeout(ctx, timeout)
@@ -112,10 +115,14 @@ func start(ctx context.Context, file string, timeout time.Duration) (*child, err
 			return nil, fmt.Errorf("listener startup timed out after %s", timeout)
 		}
 		if errors.Is(err, io.EOF) {
-			return nil, fmt.Errorf("exited before listening (%v)", cmd.ProcessState)
+			if code := cmd.ProcessState.ExitCode(); code >= 0 {
+				return nil, fmt.Errorf("Application exited before listening (code %d).", code)
+			}
+			return nil, fmt.Errorf("Application exited before listening (%v).", cmd.ProcessState)
 		}
 		return nil, err
 	}
 	c.addr = status.Addr
+	c.running.Store(true)
 	return c, nil
 }

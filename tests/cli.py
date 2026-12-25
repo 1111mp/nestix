@@ -332,19 +332,22 @@ def cancel_generation():
     stub = tools / "go"
     stub.write_text("""#!/bin/sh
 if [ -n "$GINAPP_DEV_GENERATOR" ]; then
-    echo "$PPID $$" >&2
+    echo "$PPID $$" > "$TRACE_PIPE"
     exec sleep 60
 fi
 exec "$REAL_GO" "$@"
 """)
     stub.chmod(0o755)
+    # Synchronize directly with the nested process, independent of CLI buffering.
+    pipe = tools / "trace"
+    os.mkfifo(pipe)
     env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
-               REAL_GO=shutil.which("go"), TMPDIR=str(root.parent))
-    with sp.Popen(["ginapp", "dev"], cwd=root, env=env, start_new_session=True,
-                  stderr=sp.PIPE, bufsize=0) as proc:
+               REAL_GO=shutil.which("go"), TMPDIR=str(root.parent), TRACE_PIPE=str(pipe))
+    with os.fdopen(os.open(pipe, os.O_RDWR), "rb", buffering=0) as trace, sp.Popen(
+            ["ginapp", "dev"], cwd=root, env=env, start_new_session=True) as proc:
         try:
-            while select.select([proc.stderr], [], [], 15)[0]:
-                line = proc.stderr.readline()
+            while select.select([trace], [], [], 15)[0]:
+                line = trace.readline()
                 assert line, "dev exited before generation"
                 if re.fullmatch(rb"\d+ \d+\n", line):
                     worker, child = map(int, line.split())
@@ -362,6 +365,61 @@ exec "$REAL_GO" "$@"
 
 
 cancel_generation()
+
+
+def terminal_output():
+    root = copy("terminal")
+    main = root / "main.go"
+    original = main.read_text().replace(":8080", "127.0.0.1:0")
+    tools = root.parent / "tools"
+    tools.mkdir()
+    stub = tools / "go"
+    stub.write_text("""#!/bin/sh
+if [ "$1" = build ] && [ -f .silent-failure ]; then exit 37; fi
+exec "$REAL_GO" "$@"
+""")
+    stub.chmod(0o755)
+    for disabled in (False, True):
+        main.write_text(original + "\nfunc missingBody()\n")
+        env = dict(os.environ, TERM="xterm-256color", REAL_GO=shutil.which("go"),
+                   PATH=str(tools) + os.pathsep + os.environ["PATH"])
+        env.pop("NO_COLOR", None)
+        if disabled:
+            env["NO_COLOR"] = "1"
+        master, slave = os.openpty()
+        with os.fdopen(master, "rb", buffering=0) as reader, os.fdopen(slave, "wb") as tty, sp.Popen(
+                ["ginapp", "dev"], cwd=root, env=env, start_new_session=True,
+                stdout=sp.DEVNULL, stderr=tty) as proc:
+            data = bytearray()
+
+            def expect(token):
+                while token not in data:
+                    assert select.select([reader], [], [], 40)[0], data
+                    data.extend(reader.read(4096))
+
+            try:
+                expect(b"Watching for file changes.")
+                main.write_text(original)
+                expect(b"Application recovered at http://")
+                assert re.search(rb"\./main.go:\d+:\d+: missing function body\r?\n", data), data
+                assert b"exit status" not in data
+                if disabled:
+                    assert b"\x1b" not in data, data
+                    (root / ".silent-failure").touch()
+                    main.write_text(original + "\n// retry\n")
+                    expect(b"Previous application is still running.")
+                    assert data.count(b"exit status") == 1 and b"exit status 37" in data, data
+                else:
+                    for code in (90, 36, 31, 33, 32):
+                        assert f"\x1b[{code}m".encode() in data, data
+            finally:
+                proc.send_signal(signal.SIGINT)
+                assert proc.wait(timeout=20) == 0
+                no_children(proc.pid)
+    print("PTY colors, NO_COLOR, raw Go diagnostics and recovery passed", flush=True)
+
+
+terminal_output()
 
 
 def dev(mode):
@@ -438,21 +496,25 @@ exec "$REAL_GO" "$@"
         pids = []
 
         def serving(n, body=b'{"id":"u1"}'):
-            data = until(f"dev: serving v{n} pid=")
-            pid = int(re.search(r"serving v\d+ pid=(\d+)", data)[1])
+            state = "recovered" if n in (4, 6, 8, 13, 16) else "running"
+            data = until(f"Application {state} at http://{addr}")
+            assert "Compilation successful." in data
+            pid = int(re.search(r"TRACE (\d+) main", data)[1])
             assert os.getpgid(pid) == proc.pid
             pids.append(pid)
             http("users", body=body)
 
         def failed(n, diagnostic):
-            data = until(f"still serving v{n} pid={pids[-1]}")
+            data = until("Watching for file changes.")
+            assert "Compilation failed." in data and "Previous application is still running." in data
+            assert "exit status" not in data and os.getpgid(pids[-1]) == proc.pid
             assert diagnostic in data, data
             http("sales")
             assert snapshot(root / ".ginapp/generated") == valid
 
         try:
             serving(1)
-            assert "watch=" + mode in logfile.read_text()
+            assert f"Starting compilation in watch mode ({mode})" in logfile.read_text()
             http("orders")
             controller.write_text(moved)
             serving(2)
@@ -481,9 +543,9 @@ exec "$REAL_GO" "$@"
 
             def rejected_start(n, text, diagnostic):
                 main.write_text(text)
-                data = until("not listening")
-                assert f"v{n} start failed:" in data and diagnostic in data, data
-                assert "still serving" not in data
+                data = until("Watching for file changes.")
+                assert "Application startup failed." in data and diagnostic in data, data
+                assert "Application is not listening." in data and "still running" not in data
                 with socket.socket() as probe:
                     assert probe.connect_ex(("127.0.0.1", int(addr.split(":")[1]))) != 0
                 failed_pid = int(re.search(r"TRACE (\d+) main", data)[1])
@@ -519,7 +581,8 @@ func (c *Controller) Extra(ctx context.Context, in getInput) (User, error) {
             http("users/extra")
             valid = snapshot(root / ".ginapp/generated")
             users.write_text(extra.replace("/extra/", "/other/"))
-            data = until(f"still serving v14 pid={pids[-1]}")
+            data = until("Previous application is still running.")
+            assert os.getpgid(pids[-1]) == proc.pid
             assert "assembly.go" in data and "rename" in data, data
             assert snapshot(root / ".ginapp/generated") == valid
             assert not list(root.parent.glob("ginapp-dev-*/v15"))
@@ -541,7 +604,8 @@ func (c *Controller) Extra(ctx context.Context, in getInput) (User, error) {
             proc.send_signal(signal.SIGINT)
             assert proc.wait(timeout=20) == 0
             data = logfile.read_text()
-            assert data.count("dev: preparing") == 18 and "falling back" not in data
+            assert data.count("File change detected. Recompiling...") == 17 and "falling back" not in data
+            assert not re.search(r"pid=|dev: v\d+|\x1b|generate: exit status", data)
             assert not list(root.parent.glob("ginapp-dev-*"))
             assert not list((root / ".ginapp").glob("stage-*"))
             calls = builds.read_text().splitlines()

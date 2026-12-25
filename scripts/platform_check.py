@@ -59,7 +59,7 @@ def server(port, *args, env=None):
             line = lines.get(timeout=max(0, end - monotonic()))
             if line is None:
                 raise RuntimeError(f"early exit waiting for {token}")
-            if token in line:
+            if (isinstance(token, tuple) and any(t in line for t in token)) or (isinstance(token, str) and token in line):
                 return line
 
     thread = Thread(target=read, daemon=True)
@@ -110,6 +110,31 @@ def create(tmp):
     return cli
 
 
+def trace_application():
+    # Only instrument disposable projects. The CLI never has to expose a PID.
+    Path("trace_process.go").write_text("""package main
+import ("os"; "strconv")
+func init() {
+    exe, err := os.Executable()
+    if err != nil { panic(err) }
+    if err := os.WriteFile(".process", []byte(strconv.Itoa(os.Getpid())+" "+exe), 0600); err != nil {
+        panic(err)
+    }
+}
+""")
+
+
+def application_pid(output=None):
+    pid, exe = Path(".process").read_text(encoding="utf-8").split(" ", 1)
+    if not pid.isdecimal() or int(pid) <= 1 or (output and not output.samefile(exe)):
+        raise RuntimeError((pid, exe, output))
+    if WIN:
+        run("powershell.exe", "-NoProfile", "-Command", f"Get-Process -Id {pid} -ErrorAction Stop")
+    else:
+        os.kill(int(pid), 0)
+    return pid
+
+
 def check_reaped(pid):
     if WIN:
         run("powershell.exe", "-NoProfile", "-Command",
@@ -157,10 +182,12 @@ def check(tmp, skip_debug):
     shim = tmp / "trace" / ("go" + EXE)
     shim.parent.mkdir()
     run("go", "build", "-o", str(shim), str(ROOT / "scripts/testdata/go.go"))
+    trace_application()
     for mode in ("fsnotify", "poll"):
         check_dev(cli, port, main, original, controller, src, shim, mode)
         main.write_text(original)
         controller.write_text(src)
+    Path("trace_process.go").unlink()
     run(cli, "test")
     run(cli, "build")
     # Exercise both the deployed binary and the CLI handoff.
@@ -205,31 +232,37 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
 
     def serving(recovered=False):
         nonlocal pid
-        line = expect("dev: serving ")
-        if ("service recovered" in line) != recovered or "addr=" not in line:
+        expect("Compilation successful.")
+        line = expect(("Application running at", "Application recovered at"))
+        state = "recovered" if recovered else "running"
+        if not re.fullmatch(r"\[\d{2}:\d{2}:\d{2}\] " + re.escape(
+                f"Application {state} at http://{HOST}:{port}"), line.rstrip()):
             raise RuntimeError(line)
         output = built()
-        if f"serving {output.name} pid=" not in line or not output.is_file():
-            raise RuntimeError(f"unexpected executable: {line}")
         if pid:
             check_reaped(pid)
-        pid = re.search(r"pid=(\d+)", line)[1]
+        pid = application_pid(output)
         return output
 
-    def failure(stage, diagnostic, previous=None):
-        line = expect("waiting for file changes")
-        state = f"still serving {previous.name} pid={pid}" if previous else "not listening"
-        if stage not in line or diagnostic not in line or state not in line or "service recovered" in line:
+    def failure(diagnostic, previous=None, stage="Compilation"):
+        line = expect(diagnostic)
+        if "exit status" in line:
             raise RuntimeError(line)
-        if not previous:
+        expect(stage + " failed.")
+        state = expect(("still running.", "not listening."))
+        if previous:
+            if "Previous application is still running." not in state or application_pid(previous) != pid:
+                raise RuntimeError(state)
+        else:
             with socket.socket() as probe:
-                if "still serving" in line or probe.connect_ex((HOST, port)) == 0:
-                    raise RuntimeError(line)
+                if "Application is not listening." not in state or probe.connect_ex((HOST, port)) == 0:
+                    raise RuntimeError(state)
+        expect("Watching for file changes.")
 
     broken = original + "\nfunc missingBody()\n"
     start = monotonic()
     with server(port, cli, "dev", "--ready-timeout=5s", *flags, env=env) as (expect, supervisor):
-        expect("dev: watch=" + mode)
+        expect(f"Starting compilation in watch mode ({mode})")
         live = serving()
         dev_dir = live.parent
         http(port)
@@ -245,8 +278,7 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
         config = Path("ginapp.yaml")
         pin = config.read_bytes()
         config.write_text("cliVersion: v0.0.0-incompatible\n")
-        expect("version mismatch:")
-        failure("build failed:", "generate:", live)
+        failure("version mismatch:", live)
         http(port)
         if assembly.read_bytes() != valid:
             raise RuntimeError("version mismatch replaced assembly")
@@ -255,8 +287,7 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
         http(port)
         # The declaration passes type analysis but the Go compiler requires a body.
         main.write_text(broken)
-        expect("validate assembly:")
-        failure("build failed:", "generate:", live)
+        failure("missing function body", live)
         built()
         http(port)
         if assembly.read_bytes() != valid:
@@ -274,7 +305,7 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
         def reject(source, diagnostic):
             nonlocal pid
             main.write_text(source)
-            failure("start failed:", diagnostic)
+            failure(diagnostic, stage="Application startup")
             if pid:
                 check_reaped(pid)
                 pid = None
@@ -301,9 +332,8 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
     controller.write_text(src)
     main.write_text(broken)
     with server(port, cli, "dev", "--ready-timeout=5s", *flags, env=env) as (expect, _):
-        expect("dev: watch=" + mode)
-        expect("validate assembly:")
-        failure("build failed:", "generate:")
+        expect(f"Starting compilation in watch mode ({mode})")
+        failure("missing function body")
         dev_dir = built().parent
         main.write_text(original)
         serving(recovered=True)
@@ -313,12 +343,11 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
             run("taskkill", "/F", "/PID", pid)
         else:
             os.kill(int(pid), signal.SIGKILL)
-        expect(f"pid={pid} exited:")
+        expect("Application exited:")
         check_reaped(pid)
         pid = None
         main.write_text(broken)
-        expect("validate assembly:")
-        failure("build failed:", "generate:")
+        failure("missing function body")
         built()
         main.write_text(original)
         serving(recovered=True)

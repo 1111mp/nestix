@@ -48,7 +48,7 @@ func TestChildHandshake(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GINAPP_TEST_CHILD", "exit")
-	if c, err := start(t.Context(), file, 5*time.Second); c != nil || err == nil || !strings.Contains(err.Error(), "exit status 7") {
+	if c, err := start(t.Context(), file, 5*time.Second); c != nil || err == nil || !strings.Contains(err.Error(), "before listening (code 7)") {
 		t.Fatal(c, err)
 	}
 	t.Setenv("GINAPP_TEST_CHILD", "timeout")

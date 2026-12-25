@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -33,6 +32,7 @@ func source(path string) bool {
 
 // Only the dev loop owns the index and watcher, including during compilation.
 type Monitor struct {
+	warn      func(string, ...any)
 	last      sources
 	watcher   *fsnotify.Watcher
 	events    <-chan fsnotify.Event
@@ -57,7 +57,7 @@ func (m *Monitor) Close() {
 
 func (m *Monitor) reset() {
 	m.Close()
-	*m = Monitor{last: m.last, dirs: make(map[string]bool), dirty: make(map[string]bool)}
+	*m = Monitor{warn: m.warn, last: m.last, dirs: make(map[string]bool), dirty: make(map[string]bool)}
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		m.err = err
@@ -68,7 +68,6 @@ func (m *Monitor) reset() {
 		m.err = err
 		return
 	}
-	log.Print("dev: watch=fsnotify (150ms debounce)")
 }
 
 func (m *Monitor) failure(err error, ok bool) {
@@ -76,7 +75,7 @@ func (m *Monitor) failure(err error, ok bool) {
 		err = errors.New("error stream closed")
 	}
 	if errors.Is(err, fsnotify.ErrEventOverflow) {
-		log.Printf("dev: %v; rebuilding watches and rescanning", err)
+		m.warn("Rebuilding watches and rescanning: %v", err)
 		m.reset()
 	} else {
 		m.err = err
@@ -87,7 +86,7 @@ func (m *Monitor) rescan() {
 	if err := m.scan(); err != nil {
 		m.files = nil
 		if err.Error() != m.scanError {
-			log.Printf("dev: scan: %v", err)
+			m.warn("Scan failed: %v", err)
 			m.scanError = err.Error()
 		}
 	} else {
@@ -203,12 +202,11 @@ func (m *Monitor) hasDirtyParent(path string) bool {
 }
 
 // New starts monitoring the current directory. Call Close after the last build.
-func New(poll bool) *Monitor {
-	m := new(Monitor)
+func New(poll bool, warn func(string, ...any)) *Monitor {
+	m := &Monitor{warn: warn}
 	if poll {
 		m.poll = time.NewTicker(time.Second)
 		m.ticks = m.poll.C
-		log.Print("dev: watch=poll (1s)")
 		m.rescan()
 	} else {
 		m.reset()

@@ -102,7 +102,7 @@ go build ./...
 ginapp dev
 ~~~
 
-等到终端显示 `dev: serving` 后，另开终端测试。main.go 中的全局前缀 /api、控制器的 @Controller /users 和方法的 @GET /:id 共同决定请求路径。
+等到终端显示 `Application running at` 后，另开终端测试。main.go 中的全局前缀 /api、控制器的 @Controller /users 和方法的 @GET /:id 共同决定请求路径。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/users/u1       # 200 {"id":"u1"}
@@ -110,7 +110,7 @@ curl -i http://127.0.0.1:8080/api/users/missing  # 404 {"code":"USER_NOT_FOUND"}
 curl -i http://127.0.0.1:8080/users/u1           # 404
 ~~~
 
-将 `internal/users/controller.go` 的 `@Controller /users` 改为 `@Controller /members`，保存并等终端显示下一次 `dev: serving`。此时 `curl -i http://127.0.0.1:8080/api/members/u1` 应返回 200，原路径返回 404。改回 /users 再保存，确认原路径恢复。
+将 `internal/users/controller.go` 的 `@Controller /users` 改为 `@Controller /members`，保存并等终端显示下一次 `Application running at`。此时 `curl -i http://127.0.0.1:8080/api/members/u1` 应返回 200，原路径返回 404。改回 /users 再保存，确认原路径恢复。
 
 ## 新增一个 GET 接口
 
@@ -127,7 +127,7 @@ func (c *Controller) Self(ctx context.Context, _ struct{}) (User, error) {
 }
 ```
 
-保存后等下一条 `dev: serving`，请求静态路径。若仍由 `/:id` 处理，self 会被当成用户 ID 并返回 404。
+保存后等下一条 `Application running at`，请求静态路径。若仍由 `/:id` 处理，self 会被当成用户 ID 并返回 404。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/users/self  # 200 {"id":"u1"}
@@ -139,10 +139,26 @@ curl -i http://127.0.0.1:8080/api/users/self  # 200 {"id":"u1"}
 
 默认用 fsnotify 监听文件变更，连续保存合并 150 ms。若共享目录收不到事件，可显式运行 `ginapp dev --watch=poll`，每秒扫描一次。fsnotify 遇到无法恢复的错误会报告原因并清理退出，不会自动改用轮询。
 
+状态行使用本地时间。终端中，灰色表示时间，青色表示编译进度，绿色表示成功，黄色表示提醒，红色表示失败。设置 `NO_COLOR=1` 或重定向标准错误即可获得纯文本状态行。应用自身的日志格式不受影响。
+
+例如，声明一个没有函数体的函数再修复，终端可能显示以下内容。
+
+```text
+[11:45:01] File change detected. Recompiling...
+# shop
+./main.go:17:6: missing function body
+[11:45:02] Compilation failed.
+[11:45:02] Previous application is still running.
+[11:45:02] Watching for file changes.
+[11:46:01] File change detected. Recompiling...
+[11:46:03] Compilation successful.
+[11:46:03] Application recovered at http://127.0.0.1:8080
+```
+
 试着把 self.go 的 `c.Get` 改成 `c.NoSuchMethod` 并保存。等报错后再请求 /api/users/self，然后改回并保存。
 
-- 若旧进程仍在，构建失败时显示 `still serving` 和旧 PID，请求仍返回旧结果。首编失败或旧进程已退出时显示 `not listening`。两者都会提示 `waiting for file changes`。
-- 修复后，等新进程确认端口监听并显示 `service recovered`，再用 curl 验证实际响应。该提示只确认监听成功，不检查业务健康。
+- 若旧进程仍在，构建失败时显示 `Previous application is still running.`，请求仍返回旧结果。首编失败或旧进程已退出时显示 `not listening`。两者都会提示 `Watching for file changes.`。
+- 修复后，等新进程确认端口监听并显示 `Application recovered at`，再用 curl 验证实际响应。该提示只确认监听成功，不检查业务健康。
 - `dev` 首启和每轮更新只执行一次应用 `go build`。生成文件发布成功且源码未再次变化后，先停止旧服务，再启动本轮校验构建的二进制。重启期间请求可能失败，使用 `:0` 时端口可能变化。
 - 端口冲突、启动异常或超时后，终端显示 `not listening`，CLI 继续监听。修复并保存即可重试。默认等待绑定端口 32 秒，可用 `ginapp dev --ready-timeout=10s` 调整。
 
@@ -208,7 +224,7 @@ type Controller struct {
 | dependency cycle / initialization cycle | 沿报错链移除反向依赖。模块相互引用时可把共享服务提取到第三个模块。 |
 | duplicate registration | 检查同一类型的注解和显式注册，去掉重复项。 |
 | GET … conflicts with GET … | 比较两个位置的完整路径。修改前缀或方法路径，同一层共享的路径参数要同名，完整路径仍需不同。 |
-| 请求 404 | 核对 /api 前缀、根模块 Imports 和最新 serving 版本。若返回 USER_NOT_FOUND，说明已命中 users 方法，请用 u1 测试。 |
+| 请求 404 | 核对 /api 前缀、根模块 Imports 和最近一次监听成功的地址。若返回 USER_NOT_FOUND，说明已命中 users 方法，请用 u1 测试。 |
 
 ## 用 Delve 调试单测
 

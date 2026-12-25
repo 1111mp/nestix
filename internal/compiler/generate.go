@@ -167,7 +167,14 @@ func publish(ctx context.Context, dir string, src []byte, output string) (string
 	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-mod=readonly", "-overlay="+filepath.Join(rel, "overlay.json"), "-o", output, ".")
 	cmd.Dir = dir
 	if log, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("validate assembly: %w: %s", err, strings.TrimSpace(string(log)))
+		detail := strings.TrimSpace(string(log))
+		if detail == "" {
+			return "", fmt.Errorf("validate assembly: %w", err)
+		}
+		if output != os.DevNull {
+			return "", errors.New(detail)
+		}
+		return "", fmt.Errorf("validate assembly: %w: %s", err, detail)
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err

@@ -58,8 +58,8 @@ with subprocess.Popen(["ginapp", "dev"], stdout=subprocess.PIPE,
             signal.alarm(60)
             for line in proc.stdout:
                 print(line, end="")
-                if "dev: serving " in line:
-                    addr = line.split("addr=")[1].strip()
+                if "Application running at " in line:
+                    addr = line.split("http://")[1].strip()
                     host, port = addr.rsplit(":", 1)
                     if host != "127.0.0.1" or not 0 < int(port) <= 65535:
                         raise AssertionError(addr)

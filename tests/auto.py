@@ -1,12 +1,11 @@
 """Exercise explicit order types alongside the legacy hand-written users module."""
 from pathlib import Path
 import os
-import re
 import socket
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from platform_check import HOST, http, run, server
+from platform_check import HOST, http, run, server, trace_application, application_pid, check_reaped
 
 if not __debug__ or not Path.cwd().samefile(Path(sys.argv[1]) / "auto"):
     raise RuntimeError("run from shop.sh with assertions enabled")
@@ -69,19 +68,24 @@ assembly = Path(".ginapp/generated/assembly.go")
 snapshot = assembly.read_bytes()
 run("ginapp", "build")
 assert assembly.read_bytes() == snapshot
+trace_application()
 for flags in ([], ["--watch=poll"]):
     with server(port, "ginapp", "dev", *flags) as (expect, proc):
-        first = expect("dev: serving ")
-        pid = re.search(r"pid=(\d+)", first)[1]
+        expect("Application running at")
+        pid = application_pid()
         http(port, "orders")
         controller.write_text(valid.replace("count int", 'count int; Missing string `inject:""`'))
         line = expect("missing provider")
         assert "Service.Missing" in line and "controller.go:" in line, line
-        expect(f"still serving v1 pid={pid}")
+        expect("Previous application is still running.")
+        assert application_pid() == pid
         assert assembly.read_bytes() == snapshot
         http(port, "orders")
         controller.write_text(valid)
-        expect("dev: serving v3 ")
+        expect("Application recovered at")
+        check_reaped(pid)
+        pid = application_pid()
         http(port, "orders")
         assert assembly.read_bytes() == snapshot
         print("auto HTTP 200, shared instances, zero values, failed reload retained PID and assembly, recovered", flush=True)
+    check_reaped(pid)
