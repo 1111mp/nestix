@@ -59,7 +59,8 @@ func missingCommand(cmd *cobra.Command, _ []string) error {
 
 func newRoot(version string) *cobra.Command {
 	root := &cobra.Command{
-		Use: "ginapp", Short: "Create, develop and build gin-app projects",
+		Version: version,
+		Use:     "ginapp", Short: "Create, develop and build gin-app projects",
 		Args: withUsage(cobra.NoArgs), RunE: missingCommand,
 		SilenceUsage: true, SilenceErrors: true,
 	}

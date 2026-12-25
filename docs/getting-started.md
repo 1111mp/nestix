@@ -66,6 +66,7 @@ export GOBIN="$(pwd)/tools"
 mkdir -p "$GOBIN"
 export PATH="$GOBIN:$PATH"
 go install "github.com/1111mp/gin-app/cmd/ginapp@${VERSION:?请先设置固定版本}"
+ginapp --version
 ginapp new shop
 cd shop
 ginapp g module users
@@ -201,7 +202,7 @@ type Controller struct {
 
 | 现象 | 检查与修复 |
 | --- | --- |
-| 版本不一致 | 用 `go version -m "$(command -v ginapp)"` 查看 CLI，用 `go list -m github.com/1111mp/gin-app` 查看框架，核对 ginapp.yaml。体验项目先回到 shop 执行 `. ../activate`，若首启预检失败，修正后重新启动 dev。 |
+| 版本不一致 | 先用 `ginapp --version` 确认当前命令，再用 `go version -m "$(command -v ginapp)"` 查看 CLI，用 `go list -m github.com/1111mp/gin-app` 查看框架，核对 ginapp.yaml。体验项目先回到 shop 执行 `. ../activate`，若首启预检失败，修正后重新启动 dev。 |
 | missing provider | 核对字段类型、本包注册及直接 Imports。跨模块改用对方 Exports 中的接口。 |
 | ambiguous providers | 查看候选位置，只保留一个匹配实现，或让接口更具体。 |
 | dependency cycle / initialization cycle | 沿报错链移除反向依赖。模块相互引用时可把共享服务提取到第三个模块。 |

@@ -24,6 +24,20 @@ func TestInvalidCommands(t *testing.T) {
 	}
 }
 
+func TestVersionWithoutProject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", "")
+	for _, version := range []string{"(devel)", "v0.1.0"} {
+		root := newRoot(version)
+		var out strings.Builder
+		root.SetOut(&out)
+		root.SetArgs([]string{"--version"})
+		if err := root.Execute(); err != nil || out.String() != "ginapp version "+version+"\n" {
+			t.Fatalf("version %q: %v, output %q", version, err, out.String())
+		}
+	}
+}
+
 func TestHelpWithoutProject(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", "")
