@@ -1,5 +1,5 @@
 name: Framework
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -18,11 +18,17 @@ jobs:
       - run: go mod download
       - run: go mod tidy -diff
       - run: make check
+      - run: sh scripts/cross_check.sh
   native:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+        include:
+          - {os: ubuntu-24.04, target: linux/amd64}
+          - {os: ubuntu-24.04-arm, target: linux/arm64}
+          - {os: macos-15, target: darwin/arm64}
+          - {os: macos-15-intel, target: darwin/amd64}
+          - {os: windows-2025, target: windows/amd64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
@@ -37,6 +43,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Verify runner and Go target
+        shell: python
+        run: |
+          import json, subprocess
+          env = json.loads(subprocess.check_output(["go", "env", "-json", "GOHOSTOS", "GOHOSTARCH", "GOOS", "GOARCH"]))
+          print(env)
+          for prefix in ("GOHOST", "GO"):
+              target = env[prefix + "OS"] + "/" + env[prefix + "ARCH"]
+              if target != "${{ matrix.target }}":
+                  raise SystemExit(f"Unexpected {prefix} platform: {target}")
       - run: go install github.com/go-delve/delve/cmd/dlv@v1.28.0
-      - run: go test -count=1 ./internal/cli ./internal/runtime ./internal/watcher
-      - run: python -B scripts/platform_check.py
+      - run: go test -v -count=1 ./internal/cli ./internal/runtime ./internal/watcher
+      - name: CLI, reload, recovery, cleanup and Delve
+        run: python -B scripts/platform_check.py
