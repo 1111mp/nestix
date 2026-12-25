@@ -193,9 +193,11 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
         print(f"{mode} build #{builds}: {cmd}", flush=True)
         return output
 
-    def serving():
+    def serving(recovered=False):
         nonlocal pid
         line = expect("dev: serving ")
+        if ("service recovered" in line) != recovered or "addr=" not in line:
+            raise RuntimeError(line)
         output = built()
         if f"serving {output.name} pid=" not in line or not output.is_file():
             raise RuntimeError(f"unexpected executable: {line}")
@@ -204,10 +206,22 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
         pid = re.search(r"pid=(\d+)", line)[1]
         return output
 
+    def failure(stage, diagnostic, previous=None):
+        line = expect("waiting for file changes")
+        state = f"still serving {previous.name} pid={pid}" if previous else "not listening"
+        if stage not in line or diagnostic not in line or state not in line or "service recovered" in line:
+            raise RuntimeError(line)
+        if not previous:
+            with socket.socket() as probe:
+                if "still serving" in line or probe.connect_ex((HOST, port)) == 0:
+                    raise RuntimeError(line)
+
+    broken = original + "\nfunc missingBody()\n"
     start = monotonic()
     with server(port, cli, "dev", "--ready-timeout=5s", *flags, env=env) as (expect, supervisor):
         expect("dev: watch=" + mode)
-        dev_dir = serving().parent
+        live = serving()
+        dev_dir = live.parent
         http(port)
         print(f"dev first HTTP {(monotonic()-start):.3f}s", flush=True)
         if WIN:
@@ -222,23 +236,23 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
         pin = config.read_bytes()
         config.write_text("cliVersion: v0.0.0-incompatible\n")
         expect("version mismatch:")
-        expect(f"still serving v1{EXE} pid={pid}")
+        failure("build failed:", "generate:", live)
         http(port)
         if assembly.read_bytes() != valid:
             raise RuntimeError("version mismatch replaced assembly")
         config.write_bytes(pin)
-        live = serving()
+        live = serving(recovered=True)
         http(port)
         # The declaration passes type analysis but the Go compiler requires a body.
-        main.write_text(original + "\nfunc missingBody()\n")
+        main.write_text(broken)
         expect("validate assembly:")
-        expect(f"still serving {live.name} pid={pid}")
+        failure("build failed:", "generate:", live)
         built()
         http(port)
         if assembly.read_bytes() != valid:
             raise RuntimeError("failed build replaced assembly")
         main.write_text(original)
-        serving()
+        serving(recovered=True)
         http(port)
         for route in ("members", "users", "clients"):
             start = monotonic()
@@ -250,16 +264,11 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
         def reject(source, diagnostic):
             nonlocal pid
             main.write_text(source)
-            failed = expect("start failed:")
-            built()
+            failure("start failed:", diagnostic)
             if pid:
                 check_reaped(pid)
                 pid = None
-            if "not listening" not in failed or diagnostic not in failed:
-                raise RuntimeError(failed)
-            with socket.socket() as probe:
-                if probe.connect_ex((HOST, port)) == 0:
-                    raise RuntimeError("old service survived restart")
+            built()
 
         with socket.socket() as occupied:
             occupied.bind((HOST, 0))
@@ -270,9 +279,40 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
             "func main() {", "func main() { time.Sleep(time.Minute)"), "timed out")
         start = monotonic()
         main.write_text(original.replace('"/api"', '"/repaired"'))
-        serving()
+        serving(recovered=True)
         http(port, "clients", "repaired")
         print(f"dev recovery HTTP {(monotonic()-start):.3f}s", flush=True)
+    check_reaped(pid)
+    if dev_dir.exists() or list(Path(".ginapp").glob("stage-*")):
+        raise RuntimeError("dev left temporary files")
+
+    # Exercise a failed first build separately to preserve startup timing.
+    pid = None
+    controller.write_text(src)
+    main.write_text(broken)
+    with server(port, cli, "dev", "--ready-timeout=5s", *flags, env=env) as (expect, _):
+        expect("dev: watch=" + mode)
+        expect("validate assembly:")
+        failure("build failed:", "generate:")
+        dev_dir = built().parent
+        main.write_text(original)
+        serving(recovered=True)
+        http(port)
+        # An exited child must not count as a fallback on the next failure.
+        if WIN:
+            run("taskkill", "/F", "/PID", pid)
+        else:
+            os.kill(int(pid), signal.SIGKILL)
+        expect(f"pid={pid} exited:")
+        check_reaped(pid)
+        pid = None
+        main.write_text(broken)
+        expect("validate assembly:")
+        failure("build failed:", "generate:")
+        built()
+        main.write_text(original)
+        serving(recovered=True)
+        http(port)
     check_reaped(pid)
     if dev_dir.exists() or list(Path(".ginapp").glob("stage-*")):
         raise RuntimeError("dev left temporary files")

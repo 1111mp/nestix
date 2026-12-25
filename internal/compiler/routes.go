@@ -49,7 +49,7 @@ func annotation(p *packages.Package, doc *ast.CommentGroup, want string) (string
 			return "", at, fmt.Errorf("%s: unsupported annotation %q, expected %s /path", at, line, want)
 		}
 		if value != "" {
-			return "", at, fmt.Errorf("%s: duplicate %s, first at %s", at, want, pos)
+			return "", at, fmt.Errorf("%s: duplicate %s, first at %s\n  hint: keep one %s annotation on this declaration", at, want, pos, want)
 		}
 		value, pos = fields[1], at
 	}
@@ -185,7 +185,11 @@ func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
 			for _, r := range routes {
 				for _, prev := range seen {
 					if conflict(prev.path, r.path) {
-						return nil, fmt.Errorf("%s: GET %s conflicts with GET %s at %s", r.pos, r.path, prev.path, prev.pos)
+						hint := "change one @GET path or @Controller prefix so the full paths differ"
+						if r.path != prev.path {
+							hint = "use the same parameter name at the shared path segment and keep full paths distinct"
+						}
+						return nil, fmt.Errorf("%s: GET %s conflicts with GET %s at %s\n  hint: %s", r.pos, r.path, prev.path, prev.pos, hint)
 					}
 				}
 				seen = append(seen, r)

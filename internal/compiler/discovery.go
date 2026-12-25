@@ -20,7 +20,11 @@ func (m *Module) register(c *Constructor, role, chain string, discovered bool) e
 				same = same || t != nil && t == u
 			}
 			if same {
-				return fmt.Errorf("%s: %s -> %s: duplicate registration of %s, already registered by %s", c.Pos, chain, role, c.Result, prev.label())
+				hint := "keep a single registration across Providers and Controllers"
+				if discovered {
+					hint = "remove the explicit registration or disable @Discover and register components explicitly"
+				}
+				return fmt.Errorf("%s: %s -> %s: duplicate registration of %s, already registered by %s\n  hint: %s", c.Pos, chain, role, c.Result, prev.label(), hint)
 			}
 		}
 	}
@@ -43,7 +47,7 @@ func (m *Module) discoverTypes(module *types.Var, doc *ast.CommentGroup) error {
 			return fmt.Errorf("%s: expected standalone @Discover", at)
 		}
 		if enabled.IsValid() {
-			return fmt.Errorf("%s: duplicate @Discover, first at %s", at, enabled)
+			return fmt.Errorf("%s: duplicate @Discover, first at %s\n  hint: keep one @Discover annotation on this module", at, enabled)
 		}
 		enabled = at
 	}
@@ -89,7 +93,7 @@ func (m *Module) discoverTypes(module *types.Var, doc *ast.CommentGroup) error {
 						continue
 					}
 					if role != "" {
-						return fmt.Errorf("%s: %s.%s: duplicate registration via %s, first via %s at %s", at, m.ID, ts.Name.Name, next, role, pos)
+						return fmt.Errorf("%s: %s.%s: duplicate registration via %s, first via %s at %s\n  hint: keep only one @Provider or @Controller annotation on this type", at, m.ID, ts.Name.Name, next, role, pos)
 					}
 					role, pos = next, at
 				}

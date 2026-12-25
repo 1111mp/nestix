@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -160,15 +161,21 @@ func analyze(entry *packages.Package) (*Graph, error) {
 	a := &analyzer{decls: make(map[*types.Var]declaration), modules: make(map[*types.Var]*Module), writes: make(map[*types.Var]token.Position)}
 	a.graph.entry = entry
 	var diagnostics []error
+	var initCycle bool
 	packages.Visit([]*packages.Package{entry}, func(p *packages.Package) bool {
 		for _, e := range p.Errors {
 			diagnostics = append(diagnostics, e)
+			initCycle = initCycle || strings.HasPrefix(e.Msg, "initialization cycle")
 		}
 		return true
 	}, nil)
 	// Preserve the Go checker's original initialization-cycle chain.
 	if len(diagnostics) > 0 {
-		return nil, errors.Join(diagnostics...)
+		err := errors.Join(diagnostics...)
+		if initCycle {
+			err = fmt.Errorf("%w\n  hint: break the initialization chain; for circular module Imports, move shared providers into a third module", err)
+		}
+		return nil, err
 	}
 	visitConsumers(entry, a.index)
 	var root *ast.CallExpr
@@ -345,7 +352,7 @@ func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string) (*Modul
 				}
 				for _, prev := range m.Exports {
 					if types.Identical(prev.Type, t) {
-						return nil, fmt.Errorf("%s: %s: duplicate export %s at %s", at, chain, t, prev.Pos)
+						return nil, fmt.Errorf("%s: %s: duplicate export %s at %s\n  hint: keep one entry for this interface in Exports", at, chain, t, prev.Pos)
 					}
 				}
 				m.Exports = append(m.Exports, Export{Type: t, Pos: at})

@@ -93,15 +93,15 @@ func TestMatrix(t *testing.T) {
  var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, ""},
 		{"unreachable", `var Bad=Factory()
  var Root=app.Module{}`, ""},
-		{"missing", `var Root=app.Module{Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider"},
-		{"hidden", `var Root=app.Module{Imports:[]app.Module{Hidden},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider"},
+		{"missing", `var Root=app.Module{Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider|hint: |register a local implementation"},
+		{"hidden", `var Root=app.Module{Imports:[]app.Module{Hidden},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider|hint: |Exports this exact interface to Imports"},
 		{"indirect", `var Root=app.Module{Imports:[]app.Module{Middle},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider"},
 		{"concrete", `func Use(*service)*int{return nil}
- var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, "Use|service|missing provider"},
+ var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, "Use|service|missing provider|hint: |use an exported interface"},
 		{"structural", `func Use(Other)*int{return nil}
  var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, "Use|Other|missing provider"},
-		{"reexport", `var Root=app.Module{Imports:[]app.Module{Users},Exports:[]any{app.Export[Lookup]()}}`, "Export|Lookup|missing provider"},
-		{"ambiguous", `var Root=app.Module{Providers:[]any{NewService,NewSecond},Exports:[]any{app.Export[Lookup]()}}`, "Export|ambiguous|NewService|NewSecond"},
+		{"reexport", `var Root=app.Module{Imports:[]app.Module{Users},Exports:[]any{app.Export[Lookup]()}}`, "Export|Lookup|missing provider|hint: |register a local implementation"},
+		{"ambiguous", `var Root=app.Module{Providers:[]any{NewService,NewSecond},Exports:[]any{app.Export[Lookup]()}}`, "Export|ambiguous|NewService|NewSecond|hint: |keep one matching provider"},
 		{"twoimports", `var More=app.Module{Providers:[]any{NewSecond},Exports:[]any{app.Export[Lookup]()}}
  var Root=app.Module{Imports:[]app.Module{Users,More},Controllers:[]any{Controller}}`, "Controller|ambiguous|NewService|NewSecond"},
 		{"collision", `var Root=app.Module{Imports:[]app.Module{Users},Providers:[]any{NewSecond},Controllers:[]any{Controller}}`, "Controller|ambiguous|NewService|NewSecond"},
@@ -109,9 +109,9 @@ func TestMatrix(t *testing.T) {
  var Root=app.Module{Providers:[]any{Self}}`, "dependency cycle|Self|Lookup"},
 		{"cycle", `func A(*second)*service{return nil}
  func B(*service)*second{return nil}
- var Root=app.Module{Providers:[]any{A,B}}`, "dependency cycle|Root.A|Root.B"},
+ var Root=app.Module{Providers:[]any{A,B}}`, "dependency cycle|Root.A|Root.B|hint: |remove a dependency"},
 		{"cross", `var Root=app.Module{Imports:[]app.Module{B}}
- var B=app.Module{Imports:[]app.Module{Root}}`, "initialization cycle|Root|B"},
+ var B=app.Module{Imports:[]app.Module{Root}}`, "initialization cycle|Root|B|hint: |break the initialization chain"},
 		{"dynamic", `var Root=Factory()`, "Root|direct reference"},
 		{"copy", `var Copy=Users
  var Root=app.Module{Imports:[]app.Module{Copy}}`, "Root|Copy|direct reference"},
@@ -318,14 +318,14 @@ func Custom()*Service{return &Service{}}
 		{"initialized", "Service{Last:nil}", "empty struct"},
 		{"foreign", "app.Module{}", "local exported"},
 		{"slice", "List{}", "struct marker"},
-		{"duplicate", "Service{},Service{}", "duplicate registration|Root.Service"},
+		{"duplicate", "Service{},Service{}", "duplicate registration|Root.Service|hint: |keep a single registration"},
 		{"mixed", "Custom,Service{}", "duplicate registration|Root.Custom"},
 		{"role", "Service{}},Controllers:[]any{Service{}", "Controllers|duplicate registration|Root.Service"},
-		{"missing", "Service{}", "Service.Dep|Lookup|missing provider"},
-		{"hidden", "Service{}},Imports:[]app.Module{Hidden", "Service.Dep|missing provider"},
+		{"missing", "Service{}", "Service.Dep|Lookup|missing provider|hint: |register a local implementation"},
+		{"hidden", "Service{}},Imports:[]app.Module{Hidden", "Service.Dep|missing provider|hint: |Exports this exact interface to Imports"},
 		{"transitive", "Service{}},Imports:[]app.Module{Middle", "Service.Dep|missing provider"},
-		{"ambiguous", "Service{},NewService,NewSecond", "Service.Dep|ambiguous|NewService|NewSecond"},
-		{"cycle", "type Bad struct{ Self *Bad `inject:\"\"` }", "dependency cycle|Bad.Self|Root.Bad"},
+		{"ambiguous", "Service{},NewService,NewSecond", "Service.Dep|ambiguous|NewService|NewSecond|hint: |keep one matching provider"},
+		{"cycle", "type Bad struct{ Self *Bad `inject:\"\"` }", "dependency cycle|Bad.Self|Root.Bad|hint: |remove a dependency"},
 	}
 	for _, tc := range cases {
 		src := base

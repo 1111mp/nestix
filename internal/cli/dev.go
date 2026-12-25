@@ -88,6 +88,7 @@ func dev(version string, poll bool, timeout time.Duration) error {
 	m := watcher.New(poll)
 	defer m.Close()
 	var live *child
+	var recovering bool
 	defer func() { live.stop() }()
 	for n := 1; m.Next(ctx); n++ {
 		file := filepath.Join(tmp, fmt.Sprintf("v%d", n))
@@ -112,13 +113,19 @@ func dev(version string, poll bool, timeout time.Duration) error {
 			continue
 		}
 		var next *child
-		if err == nil {
+		if err != nil {
+			err = fmt.Errorf("build failed: %w", err)
+		} else {
 			if live != nil {
 				live.stop()
 				os.Remove(live.file)
 				live = nil
 			}
 			next, err = start(ctx, file, timeout)
+			if err == nil && next.exited() {
+				next.stop()
+				err = fmt.Errorf("process exited during startup")
+			}
 			if err != nil {
 				err = fmt.Errorf("start failed: %w", err)
 			}
@@ -129,23 +136,26 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		}
 		if err != nil {
 			os.Remove(file)
-			if live != nil {
-				select {
-				case <-live.done:
-					os.Remove(live.file)
-					live = nil
-				default:
-				}
+			recovering = true
+			if live != nil && live.exited() {
+				live.stop()
+				os.Remove(live.file)
+				live = nil
 			}
 			if live == nil {
-				log.Printf("dev: v%d %v; not listening", n, err)
+				log.Printf("dev: v%d %v; not listening; waiting for file changes", n, err)
 			} else {
-				log.Printf("dev: v%d %v; still serving %s pid=%d", n, err, live.name(), live.cmd.Process.Pid)
+				log.Printf("dev: v%d %v; still serving %s pid=%d; waiting for file changes", n, err, live.name(), live.cmd.Process.Pid)
 			}
 			continue
 		}
 		live = next
-		log.Printf("dev: serving %s pid=%d addr=%s", live.name(), live.cmd.Process.Pid, live.addr)
+		suffix := ""
+		if recovering {
+			suffix = "; service recovered"
+			recovering = false
+		}
+		log.Printf("dev: serving %s pid=%d addr=%s%s", live.name(), live.cmd.Process.Pid, live.addr, suffix)
 	}
 	if err := m.Err(); err != nil {
 		return fmt.Errorf("dev: fsnotify: %w (use --watch=poll for explicit polling)", err)

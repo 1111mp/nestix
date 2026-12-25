@@ -35,10 +35,18 @@ func (m *Module) visible(t types.Type) []*Constructor {
 	return matches
 }
 
-func unique(matches []*Constructor, at token.Position, chain string, t types.Type) (*Constructor, error) {
+func unique(matches []*Constructor, at token.Position, chain string, t types.Type, exporting bool) (*Constructor, error) {
 	switch len(matches) {
 	case 0:
-		return nil, fmt.Errorf("%s: %s -> %s: missing provider", at, chain, t)
+		hint := "register the requested type in this module's Providers"
+		if exporting {
+			hint = "register a local implementation in Providers before exporting this interface"
+		} else if types.IsInterface(t) {
+			hint = "register a local implementation in Providers or add the module that Exports this exact interface to Imports"
+		} else {
+			hint += "; for cross-module injection use an exported interface"
+		}
+		return nil, fmt.Errorf("%s: %s -> %s: missing provider\n  hint: %s", at, chain, t, hint)
 	case 1:
 		return matches[0], nil
 	}
@@ -46,14 +54,14 @@ func unique(matches []*Constructor, at token.Position, chain string, t types.Typ
 	for _, c := range matches {
 		labels = append(labels, c.label())
 	}
-	return nil, fmt.Errorf("%s: %s -> %s: ambiguous providers: %s", at, chain, t, strings.Join(labels, ", "))
+	return nil, fmt.Errorf("%s: %s -> %s: ambiguous providers: %s\n  hint: keep one matching provider or narrow the interface to select one implementation", at, chain, t, strings.Join(labels, ", "))
 }
 
 func (g *Graph) resolve() error {
 	for _, m := range g.Modules {
 		for i := range m.Exports {
 			ex := &m.Exports[i]
-			provider, err := unique(m.local(ex.Type), ex.Pos, m.ID+" -> Export", ex.Type)
+			provider, err := unique(m.local(ex.Type), ex.Pos, m.ID+" -> Export", ex.Type, true)
 			if err != nil {
 				return err
 			}
@@ -70,7 +78,7 @@ func (g *Graph) resolve() error {
 			return nil
 		}
 		if active[c] {
-			return fmt.Errorf("%s: dependency cycle: %s", c.Pos, chain)
+			return fmt.Errorf("%s: dependency cycle: %s\n  hint: remove a dependency in this chain or extract shared logic into a separate provider", c.Pos, chain)
 		}
 		active[c] = true
 		for _, param := range c.Params {
@@ -82,7 +90,7 @@ func (g *Graph) resolve() error {
 			if c.Func == nil {
 				edge += fmt.Sprintf(" -> %s.%s (%s)", c.name(), param.Name(), at)
 			}
-			dep, err := unique(c.Module.visible(param.Type()), at, edge, param.Type())
+			dep, err := unique(c.Module.visible(param.Type()), at, edge, param.Type(), false)
 			if err != nil {
 				return err
 			}

@@ -64,6 +64,15 @@ func main(){app.New(Root)}
 				if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "main.go:") {
 					t.Fatalf("want %s, got %v", tc.want, err)
 				}
+				if tc.want == "duplicate registration" {
+					hint := "remove the explicit registration"
+					if tc.name == "both" || tc.name == "double" {
+						hint = "keep only one @Provider or @Controller"
+					}
+					if !strings.Contains(err.Error(), "hint: "+hint) {
+						t.Fatalf("missing discovery hint: %v", err)
+					}
+				}
 				if (tc.want == "duplicate registration" || tc.name == "multi") && strings.Count(err.Error(), "main.go:") != 2 {
 					t.Fatalf("need both positions: %v", err)
 				}

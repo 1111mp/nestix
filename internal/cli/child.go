@@ -25,6 +25,15 @@ type child struct {
 
 func (c *child) name() string { return filepath.Base(c.file) }
 
+func (c *child) exited() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *child) stop() {
 	if c == nil {
 		return

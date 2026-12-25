@@ -76,6 +76,16 @@ func TestRoutes(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "main.go:") {
 					t.Fatalf("want %s with position, got %v", tc.want, err)
 				}
+				if tc.want == "conflicts with GET" {
+					hint := "change one @GET path"
+					if tc.name == "wildcard" {
+						hint = "use the same parameter name"
+					}
+					if strings.Count(err.Error(), "main.go:") != 2 || !strings.Contains(err.Error(), "hint: "+hint) {
+						t.Fatalf("expected both positions and a fix: %v", err)
+					}
+					t.Log(err)
+				}
 				return
 			}
 			if err != nil || !strings.Contains(string(out), `route.Of("/items/:id", c.Find)`) || strings.Count(string(out), "route.Of(") != 2 {
