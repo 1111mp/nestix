@@ -212,24 +212,32 @@ def check(tmp, skip_debug):
 
 def check_dev(cli, port, main, original, controller, src, shim, mode):
     trace = shim.parent / (mode + ".jsonl")
-    env = dict(os.environ, REAL_GO=shutil.which("go"), BUILD_TRACE=str(trace),
+    env = dict(os.environ, GOFLAGS="", REAL_GO=shutil.which("go"), BUILD_TRACE=str(trace),
                PATH=str(shim.parent) + os.pathsep + os.environ["PATH"])
     flags = ["--watch=poll"] if mode == "poll" else []
     builds = 0
     pid = None
 
-    def built():
+    def built(*, retry=False):
         nonlocal builds
-        calls = trace.read_text(encoding="utf-8").splitlines()
-        if len(calls) != builds + 1:
-            raise RuntimeError(f"{mode}: expected one new build after {builds}, got {calls}")
-        cmd = json.loads(calls[-1])
-        if cmd[-1] != "." or "-o" not in cmd:
-            raise RuntimeError(cmd)
-        builds += 1
-        output = Path(cmd[cmd.index("-o") + 1])
-        print(f"{mode} build #{builds}: {cmd}", flush=True)
-        return output
+        calls = trace.read_text(encoding="utf-8").splitlines()[builds:]
+        # A rejected incremental validation gets one full analysis and
+        # rebuild with a fresh staging overlay for the same candidate.
+        count = 2 if retry else 1
+        if len(calls) != count:
+            raise RuntimeError(f"{mode}: expected {count} builds after {builds}, got {calls}")
+        outputs, overlays = set(), set()
+        for line in calls:
+            cmd = json.loads(line)
+            if cmd[-1] != "." or "-o" not in cmd:
+                raise RuntimeError(cmd)
+            outputs.add(Path(cmd[cmd.index("-o") + 1]))
+            overlays.update(arg for arg in cmd if arg.startswith("-overlay="))
+            builds += 1
+            print(f"{mode} build #{builds}: {cmd}", flush=True)
+        if len(outputs) != 1 or len(overlays) != count:
+            raise RuntimeError(calls)
+        return outputs.pop()
 
     def serving(recovered=False):
         nonlocal pid
@@ -289,7 +297,7 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
         # The declaration passes type analysis but the Go compiler requires a body.
         main.write_text(broken)
         failure("missing function body", live)
-        built()
+        built(retry=True)
         http(port)
         if assembly.read_bytes() != valid:
             raise RuntimeError("failed build replaced assembly")
@@ -349,7 +357,7 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
         pid = None
         main.write_text(broken)
         failure("missing function body")
-        built()
+        built(retry=True)
         main.write_text(original)
         serving(recovered=True)
         http(port)
