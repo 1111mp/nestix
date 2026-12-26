@@ -215,6 +215,11 @@ def check_cli_output(cli, tmp):
         args = [*cmd.split(), "--help"]
         plain = capture(*args)
         assert b"Usage:" in plain[0] and not plain[1]
+        example = {"": "g module users", "help": "help g module", "new": "new nestix-app",
+                   "g": "g module users", "g module": "g module users"}.get(cmd, cmd)
+        assert f"Examples:\n  nestix {example}\n".encode() in plain[0]
+        if not cmd:
+            assert b"Quick Start:\n  nestix new nestix-app\n  cd nestix-app\n  nestix dev\n" in plain[0]
         assert styled(args, "stdout", b"\x1b[1mUsage:") == plain
     for settings in (dict(NO_COLOR="1"), dict(TERM="dumb")):
         assert capture("--help", tty="stdout", **settings) == capture("--help")
@@ -226,7 +231,12 @@ def check_cli_output(cli, tmp):
     try:
         project = Path("nestix-app")
         result = styled(["new", str(project)], "stdout", b"\x1b[32mCreated")
-        assert result[0].startswith(b"Created nestix-app.")
+        assert result[0].startswith(b"Resolving dependencies (go mod tidy)...\nCreated nestix-app\n")
+        assert b"Next steps:\n  cd nestix-app\n  nestix dev\n" in result[0]
+        assert b"404" in result[0] and b"nestix g module users" in result[0]
+        for name, suggestion in (("../bad", "nestix-app"), ("nestix-app", "nestix-app-2")):
+            out, err = capture("new", name, code=1)
+            assert not out and f"Try: nestix new {suggestion}\n".encode() in err
         os.chdir(project)
         assert Path("go.mod").read_text().splitlines()[0] == "module nestix-app"
         main = Path("main.go")
@@ -246,7 +256,12 @@ def check_cli_output(cli, tmp):
                 conn.close()
         args = ["g", "module", "my-api"]
         assert styled(args, "stderr", b"\x1b[31mnestix:", 1) == capture(*args, code=1)
-        assert b"nestix-app/internal/users" in styled(["g", "module", "users"], "stdout", b"\x1b[32mCreated")[0]
+        assert b"Try: nestix g module users\n" in capture(*args, code=1)[1]
+        guide = styled(["g", "module", "users"], "stdout", b"\x1b[32mCreated")[0]
+        assert b'app.module.go' in guide and b'import "nestix-app/internal/users"' in guide
+        assert b"Add users.Module to AppModule.Imports" in guide
+        out, err = capture("g", "module", "users", code=1)
+        assert not out and b"Try: nestix g module users2\n" in err
         for command, stream in (("generate", "stdout"), ("test", "stderr"), ("build", "stderr")):
             pair = styled([command], stream, b"\x1b[32mSuccess:")
             assert pair[stream == "stderr"] == f"Success: nestix {command}\n".encode()
@@ -266,6 +281,12 @@ func (*Lost) Get(context.Context, struct{}) (string,error) { return "",nil }
         assert re.search(rb"app\.module\.go:\d+:\d+: warning: Lost", plain[1]), plain
         assert styled(["generate"], "stdout", b"\x1b[32mSuccess:") == plain
         assert styled(["generate"], "stderr", b"\x1b[33mwarning:") == plain
+
+        # Import hints follow go.mod even if the directory still has its original name.
+        run("go", "mod", "edit", "-module=example.com/team/shop")
+        guide, _ = capture("g", "module", "orders")
+        assert b'import "example.com/team/shop/internal/orders"' in guide
+        assert b"Add orders.Module to AppModule.Imports" in guide
     finally:
         os.chdir(tmp / "shop")
     print("Hyphenated project, direct dev, help and CLI stream checks passed", flush=True)

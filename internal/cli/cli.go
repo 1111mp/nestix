@@ -60,27 +60,38 @@ func missingCommand(cmd *cobra.Command, _ []string) error {
 func newRoot(version string) *cobra.Command {
 	root := &cobra.Command{
 		Version: version,
-		Use:     "nestix", Short: "Create, develop and build Nestix projects",
-		Args: withUsage(cobra.NoArgs), RunE: missingCommand,
+		Use:     "nestix",
+		Short:   "Create, develop and build Nestix projects",
+		Long: `Nestix CLI
+
+Quick Start:
+  nestix new nestix-app
+  cd nestix-app
+  nestix dev`,
+		Example: "  nestix g module users\n  nestix test\n  nestix build",
+		Args:    withUsage(cobra.NoArgs), RunE: missingCommand,
 		SilenceUsage: true, SilenceErrors: true,
 	}
 	installHelp(root)
 	root.SetFlagErrorFunc(usageError)
 	root.CompletionOptions.DisableDefaultCmd = true
 	group := &cobra.Command{
-		Use: "g", Short: "Generate project components",
-		Args: withUsage(cobra.NoArgs), RunE: missingCommand,
+		Use: "g", Short: "Scaffold a new project component",
+		Example: "  nestix g module users",
+		Args:    withUsage(cobra.NoArgs), RunE: missingCommand,
 	}
 	group.AddCommand(&cobra.Command{
-		Use: "module NAME", Short: "Create a module under internal/",
-		Args: withUsage(cobra.ExactArgs(1)),
-		RunE: func(_ *cobra.Command, args []string) error { return newModule(args[0], version) },
+		Use: "module NAME", Short: "Create a module under internal/ using a lowercase Go package name",
+		Example: "  nestix g module users",
+		Args:    withUsage(cobra.ExactArgs(1)),
+		RunE:    func(_ *cobra.Command, args []string) error { return newModule(args[0], version) },
 	})
 	var poll bool
 	var timeout time.Duration
 	develop := &cobra.Command{
 		Use: "dev", Short: "Run the application and rebuild on changes",
-		Args: withUsage(cobra.NoArgs),
+		Example: "  nestix dev\n  nestix dev --watch=poll",
+		Args:    withUsage(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if timeout <= 0 {
 				return usageError(cmd, errors.New("--ready-timeout must be positive"))
@@ -98,12 +109,13 @@ func newRoot(version string) *cobra.Command {
 	})
 	root.AddCommand(group, develop, &cobra.Command{
 		Use: "new NAME", Short: "Create a project in a new directory",
-		Args: withUsage(cobra.ExactArgs(1)),
-		RunE: func(_ *cobra.Command, args []string) error { return newProject(args[0], version) },
+		Example: "  nestix new nestix-app",
+		Args:    withUsage(cobra.ExactArgs(1)),
+		RunE:    func(_ *cobra.Command, args []string) error { return newProject(args[0], version) },
 	})
 	assemblyCommand := func(name, short string, run func(dir, overlay string) error) *cobra.Command {
 		return &cobra.Command{
-			Use: name, Short: short, Args: withUsage(cobra.NoArgs),
+			Use: name, Short: short, Example: "  nestix " + name, Args: withUsage(cobra.NoArgs),
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				if expected := os.Getenv(devGenerator); name == "generate" && expected != "" {
 					return generateForDev(version, expected)
@@ -117,7 +129,7 @@ func newRoot(version string) *cobra.Command {
 		}
 	}
 	root.AddCommand(
-		assemblyCommand("generate", "Generate the application assembly", func(_, _ string) error { return nil }),
+		assemblyCommand("generate", "Regenerate application wiring in .nestix/", func(_, _ string) error { return nil }),
 		assemblyCommand("test", "Generate the assembly and run all project tests", func(_, overlay string) error {
 			return goCommand(context.Background(), "test", overlay, "-count=1", "./...")
 		}),
@@ -126,6 +138,9 @@ func newRoot(version string) *cobra.Command {
 			return err
 		}),
 	)
+	root.InitDefaultHelpCmd()
+	help, _, _ := root.Find([]string{"help"})
+	help.Example = "  nestix help g module"
 	return root
 }
 

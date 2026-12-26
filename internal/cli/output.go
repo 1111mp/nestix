@@ -57,6 +57,8 @@ func styledHelp(text string) string {
 			lines[i] = paint(color.Bold, line)
 		case line == "":
 			section = ""
+		case section == "Quick Start:" || section == "Examples:":
+			lines[i] = paint(color.FgCyan, line)
 		case section == "Available Commands:":
 			command, _, _ := strings.Cut(strings.TrimSpace(line), " ")
 			lines[i] = strings.Replace(line, command, paint(color.FgCyan, command), 1)
@@ -86,8 +88,15 @@ func PrintError(err error) {
 	fmt.Fprintln(color.Error, label(os.Stderr, color.FgRed, "nestix:"), err)
 }
 
-func created(format string, args ...any) {
-	fmt.Fprintln(color.Output, label(os.Stdout, color.FgGreen, "Created"), fmt.Sprintf(format, args...))
+func resolving() {
+	fmt.Fprintln(color.Output, label(os.Stdout, color.FgCyan, "Resolving"), "dependencies (go mod tidy)...")
+}
+
+func created(dir, next string) {
+	fmt.Fprintln(color.Output, label(os.Stdout, color.FgGreen, "Created"), dir)
+	fmt.Fprintln(color.Output)
+	fmt.Fprintln(color.Output, label(os.Stdout, color.Bold, "Next steps:"))
+	fmt.Fprintln(color.Output, next)
 }
 
 func completed(command string) {

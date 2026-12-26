@@ -34,21 +34,21 @@ func reservedName(name string) bool {
 
 func validateProjectName(name string) error {
 	if !projectName.MatchString(name) || reservedName(name) {
-		return fmt.Errorf("invalid name %q: use a lowercase project name (optional single hyphens between segments)", name)
+		return fmt.Errorf("invalid name %q: use a lowercase project name (single hyphens allowed).\n  Try: nestix new nestix-app", name)
 	}
 	return nil
 }
 
 func validatePackageName(name string) error {
 	if !packageName.MatchString(name) || reservedName(name) {
-		return fmt.Errorf("invalid name %q: use a lowercase Go package name", name)
+		return fmt.Errorf("invalid name %q: use a lowercase Go package name without hyphens.\n  Try: nestix g module users", name)
 	}
 	return nil
 }
 
-func available(dir string) error {
+func available(dir, example string) error {
 	if _, err := os.Lstat(dir); err == nil {
-		return fmt.Errorf("conflict: %s already exists, refusing to overwrite", dir)
+		return fmt.Errorf("conflict: %s already exists. Choose a different name.\n  Try: %s", dir, example)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -97,7 +97,7 @@ func newProject(name, version string) error {
 	if err := validateProjectName(name); err != nil {
 		return err
 	}
-	if err := available(name); err != nil {
+	if err := available(name, "nestix new "+name+"-2"); err != nil {
 		return err
 	}
 	if !semver.IsValid(version) || semver.Canonical(version) != version {
@@ -121,6 +121,7 @@ func newProject(name, version string) error {
 	if err := createFiles(stage, files); err != nil {
 		return err
 	}
+	resolving()
 	cmd := exec.Command("go", "mod", "tidy")
 	cmd.Dir = stage
 	cmd.Env = append(os.Environ(), "GOWORK=off")
@@ -138,7 +139,11 @@ func newProject(name, version string) error {
 	if err := createFiles(name, files); err != nil {
 		return err
 	}
-	created("%s. Run: cd %s && nestix g module users", name, name)
+	created(name, fmt.Sprintf(`  cd %s
+  nestix dev
+
+No routes yet (404). Open another terminal in %s and run:
+  nestix g module users`, name, name))
 	return nil
 }
 
@@ -162,7 +167,7 @@ func newModule(name, version string) error {
 		return errors.New("expected directory internal")
 	}
 	dir := filepath.Join("internal", name)
-	if err := available(dir); err != nil {
+	if err := available(dir, "nestix g module "+name+"2"); err != nil {
 		return err
 	}
 	data := moduleData{name, "Record", name, strings.ToUpper(name), name[:1] + "1"}
@@ -176,6 +181,8 @@ func newModule(name, version string) error {
 	if err := createFiles(dir, files); err != nil {
 		return err
 	}
-	created("%s. In app.module.go import %q and add %s.Module to AppModule.Imports.", dir, modfile.ModulePath(mod)+"/internal/"+name, name)
+	created(dir, fmt.Sprintf(`  In app.module.go, add this import:
+    import %q
+  Add %s.Module to AppModule.Imports.`, modfile.ModulePath(mod)+"/internal/"+name, name))
 	return nil
 }

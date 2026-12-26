@@ -58,10 +58,13 @@ func TestHelpWithoutProject(t *testing.T) {
 		}
 		plain := out.String()
 		styled := styledHelp(plain)
-		for _, token := range []string{"\x1b[1mUsage:", "\x1b[36mnestix", "\x1b[33m--help"} {
+		for _, token := range []string{"\x1b[1mUsage:", "\x1b[1mExamples:", "\x1b[36m  nestix ", "\x1b[36mnestix", "\x1b[33m--help"} {
 			if !strings.Contains(styled, token) {
 				t.Errorf("%v: missing %q in %q", args, token, styled)
 			}
+		}
+		if args[0] == "-h" && !strings.Contains(plain, "Quick Start:\n  nestix new nestix-app\n  cd nestix-app\n  nestix dev\n") {
+			t.Errorf("missing quick start: %s", plain)
 		}
 		if strings.Contains(plain, "\x1b") || ansi.ReplaceAllString(styled, "") != plain {
 			t.Errorf("%v: styling changed help text or alignment", args)
