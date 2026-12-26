@@ -1,14 +1,36 @@
 name: Framework
-on: [push, pull_request, workflow_dispatch]
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+  workflow_dispatch:
+
+concurrency:
+  group: framework-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
   changes:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
     steps:
+      - name: Validate integration and release branches
+        env:
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          case "$GITHUB_EVENT_NAME:$GITHUB_BASE_REF" in
+            workflow_dispatch:) test "$GITHUB_REF" = refs/heads/main ;;
+            pull_request:main)
+              test "$SOURCE_REPO" = "$GITHUB_REPOSITORY"
+              test "$GITHUB_HEAD_REF" = dev ;;
+            pull_request:dev) ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -16,14 +38,8 @@ jobs:
       - id: classify
         run: python3 -B scripts/ci_scope.py >> "$GITHUB_OUTPUT"
 
-  # Scope concurrency to jobs. A docs-only update must never cancel code checks.
-  # github.ref separates branches, tags and PR merge refs, including fork PRs.
   docs:
     needs: changes
-    if: needs.changes.outputs.scope == 'docs'
-    concurrency:
-      group: ${{ github.workflow }}-docs-${{ github.ref }}
-      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -32,12 +48,39 @@ jobs:
           persist-credentials: false
       - run: python3 -B scripts/check_docs.py
 
+  linux:
+    needs: changes
+    if: needs.changes.outputs.scope != 'docs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - name: Check tracked Go formatting including examples
+        run: |
+          set -o pipefail
+          files=$(git ls-files -z -- '*.go' | xargs -0 gofmt -l --)
+          if [[ -n "$files" ]]; then printf '%s\n' "$files"; exit 1; fi
+      - run: python3 -B tests/ci_scope.py
+      - run: python3 -B tests/release_gate.py
+      - run: go vet -mod=readonly ./...
+      - run: go test -mod=readonly -count=1 ./...
+      - name: Test nested example modules against the checkout
+        working-directory: examples
+        run: |
+          for mod in ./*/go.mod; do
+            (cd "$(dirname "$mod")" && GOWORK=auto go test -count=1 ./...)
+          done
+
   regression:
     needs: changes
-    if: "!cancelled() && needs.changes.outputs.scope != 'docs'"
-    concurrency:
-      group: ${{ github.workflow }}-regression-${{ github.ref }}
-      cancel-in-progress: true
+    if: needs.changes.outputs.scope == 'full'
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -52,8 +95,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: python3 -B tests/ci_scope.py
-      - run: python3 -B scripts/check_docs.py
       - run: go mod download
       - run: go mod tidy -diff
       - run: make check
@@ -64,12 +105,10 @@ jobs:
       - name: Rehearse pinned installation from the checked-out commit
         run: python3 -B scripts/release_check.py
       - run: sh scripts/cross_check.sh
+
   native:
     needs: changes
-    if: "!cancelled() && needs.changes.outputs.scope != 'docs'"
-    concurrency:
-      group: ${{ github.workflow }}-native-${{ matrix.target }}-${{ github.ref }}
-      cancel-in-progress: true
+    if: needs.changes.outputs.scope == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -107,3 +146,28 @@ jobs:
       - run: go test -v -count=1 ./internal/cli ./internal/runtime ./internal/watcher
       - name: CLI, atomic saves, incremental reload, recovery, cleanup and Delve
         run: python -B scripts/platform_check.py --cycles 2
+
+  required:
+    name: Nestix required
+    needs: [changes, docs, linux, regression, native]
+    if: always() && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCOPE: ${{ needs.changes.outputs.scope }}
+      CLASSIFY: ${{ needs.changes.result }}
+      DOCS: ${{ needs.docs.result }}
+      LINUX: ${{ needs.linux.result }}
+      REGRESSION: ${{ needs.regression.result }}
+      NATIVE: ${{ needs.native.result }}
+    steps:
+      - name: Require every expected job
+        run: |
+          test "$CLASSIFY:$DOCS" = success:success
+          case "$GITHUB_EVENT_NAME:$GITHUB_BASE_REF:$SCOPE" in
+            pull_request:dev:docs) test "$LINUX:$REGRESSION:$NATIVE" = skipped:skipped:skipped ;;
+            pull_request:dev:code) test "$LINUX:$REGRESSION:$NATIVE" = success:skipped:skipped ;;
+            pull_request:main:full|workflow_dispatch::full)
+              test "$LINUX:$REGRESSION:$NATIVE" = success:success:success ;;
+            *) exit 1 ;;
+          esac

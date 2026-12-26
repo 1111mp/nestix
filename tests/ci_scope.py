@@ -25,11 +25,11 @@ def commit(*names):
     return git("rev-parse", "HEAD")
 
 
-def verify(name, expected, data, event="push", ref="refs/heads/dev"):
+def verify(name, expected, data, event="pull_request", base="dev"):
     Path(".git/event.json").write_text(json.dumps(data))
     result = subprocess.run(
         ["python3", "-B", SCRIPT],
-        env=dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_REF=ref, GITHUB_EVENT_PATH=".git/event.json"),
+        env=dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_BASE_REF=base, GITHUB_EVENT_PATH=".git/event.json"),
         capture_output=True, text=True, check=True,
     )
     if result.stdout.strip() != "scope=" + expected:
@@ -46,28 +46,25 @@ def run():
     workflow = commit(".github/workflows/ci.yml")
     Path("app.go").rename("app.md")
     rename = commit()
-    update = dict(before=code, after=docs)
-    verify("Markdown", "docs", update)
-    verify("code", "full", dict(before=root, after=code))
-    verify("mixed", "full", dict(before=docs, after=mixed))
-    verify("multiple commits", "full", dict(before=root, after=docs))
-    verify("workflow", "full", dict(before=mixed, after=workflow))
-    verify("rename code to Markdown", "full", dict(before=workflow, after=rename))
-    verify("tag", "full", update, ref="refs/tags/v1")
-    verify("manual", "full", update, event="workflow_dispatch")
-    verify("new branch", "full", dict(before="0" * 40, after=docs))
-    verify("unknown commit", "full", dict(before="a" * 40, after=docs))
-    verify("empty", "full", dict(before=docs, after=docs))
-    verify("missing fields", "full", {})
-    verify("rewritten history", "full", dict(before=docs, after=code))
-    pr = dict(head=dict(sha=docs), base=dict(sha=root))
-    verify("mixed PR", "full", dict(action="opened", pull_request=pr), "pull_request")
-    verify("PR docs follow-up", "docs", dict(action="synchronize", pull_request=pr, **update), "pull_request")
-    pr["base"]["sha"] = code
-    verify("docs PR", "docs", dict(action="reopened", pull_request=pr), "pull_request")
-    pr["head"]["sha"] = mixed
-    verify("PR code update", "full", dict(action="synchronize", pull_request=pr,
-                                         before=docs, after=mixed), "pull_request")
+    def pr(base, head, action="opened"):
+        return dict(action=action, pull_request=dict(head=dict(sha=head), base=dict(sha=base)))
+
+    verify("Markdown", "docs", pr(code, docs))
+    verify("ready", "docs", pr(code, docs, "ready_for_review"))
+    verify("code", "code", pr(root, code))
+    verify("mixed", "code", pr(docs, mixed))
+    verify("workflow", "code", pr(mixed, workflow))
+    verify("rename code to Markdown", "code", pr(workflow, rename))
+    verify("unknown commit", "code", pr("a" * 40, docs))
+    verify("empty", "code", pr(docs, docs))
+    verify("missing fields", "code", {})
+    verify("docs follow-up on code PR", "code", dict(pr(root, docs, "synchronize"),
+                                                      before=code, after=docs))
+    verify("release docs PR", "full", pr(code, docs), base="main")
+    verify("manual", "full", {}, event="workflow_dispatch", base="")
+    git("checkout", "-q", "--detach", code)
+    advanced = commit("unrelated.go")
+    verify("base advanced", "docs", pr(advanced, docs, "reopened"))
 
 
 if __name__ == "__main__":
