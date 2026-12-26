@@ -6,7 +6,7 @@
 2. [根模块](app.module.go) 用 `Controllers: []any{Controller{}}` 注册本包控制器。空结构体是类型标记，生成器会创建返回 `*Controller` 的构造函数。这里没有子模块，无需 Imports。
 3. [控制器](controller.go) 的 `@Controller /hello` 与 `@GET /world` 定义路由。CLI 生成的 `.nestix/generated/assembly.go` 把 `/hello/world` 绑定到 Hello，启动时再加全局前缀。
 
-[go.mod](go.mod) 直接依赖 Nestix。Gin 和 Fx 带来的间接依赖、产物大小及可选精简方式见[最小应用实测](../../docs/reports/hello-world.md)。
+[go.mod](go.mod) 直接依赖 Nestix。Gin 和 Fx 由框架引入，Go 会在 go.mod 中列出相关间接依赖。
 
 ## 运行
 
