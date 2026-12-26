@@ -520,7 +520,8 @@ exec "$REAL_GO" "$@"
             assert ("[Modules]" in data) == (n == 1), data
             assert ("[Routes]" in data) == (n in (1, 2, 9, 14, 16)), data
             if n == 1:
-                assert "[Modules] AppModule, users.Module, orders.Module" in data, data
+                assert re.findall(r"\[Modules\] (.+)", data) == [
+                    "AppModule", "users.Module", "orders.Module"], data
                 assert "[Routes] GET /api/users/:id → users.Controller.Get" in data, data
                 assert "3 modules · 2 routes" in data, data
             pid = int(re.search(r"TRACE (\d+) main", data)[1])

@@ -111,7 +111,8 @@ func (c *Controller) Duplicate(ctx context.Context, in getInput) (User, error) {
                     expect("[Routes] 0 routes · Create your first module: nestix g module users")
                     expect("1 module · 0 routes")
                     module.write_text(before)
-                    expect("[Modules] AppModule, users.Module, orders.Module")
+                    for name in ("AppModule", "users.Module", "orders.Module"):
+                        expect("[Modules] " + name + "\n")
                     expect("3 modules · 2 routes")
         finally:
             signal.alarm(0)
