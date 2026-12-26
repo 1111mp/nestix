@@ -1,4 +1,4 @@
-"""Only skip regression when Git proves this update is Markdown-only."""
+"""Only a proven Markdown-only PR into dev may skip Go checks."""
 
 import json
 import os
@@ -7,34 +7,16 @@ import subprocess
 import sys
 
 
-def docs_only(event, ref, data):
-    if event == "push" and ref.startswith("refs/heads/"):
-        base, head = data["before"], data["after"]
-    elif event == "pull_request":
-        pr = data["pull_request"]
-        head = pr["head"]["sha"]
-        # A docs follow-up on a code PR must leave its previous regression running.
-        if data["action"] == "synchronize":
-            base = data["before"]
-            if head != data["after"]:
-                return False
-        elif data["action"] in ("opened", "reopened"):
-            base = pr["base"]["sha"]
-        else:
-            return False
-    else:
-        return False
-
+def docs_only(pr):
+    base, head = pr["base"]["sha"], pr["head"]["sha"]
     if not all(re.fullmatch("[0-9a-f]{40}", sha) and int(sha, 16) for sha in (base, head)):
         return False
-    if event == "pull_request" and data["action"] != "synchronize":
-        base = subprocess.check_output(["git", "merge-base", base, head]).decode().strip()
-    else:
-        subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
-
-    # Keep both sides of renames and handle arbitrary filenames without line splitting.
+    # A synchronize event replaces the previous run. Check the entire PR every time.
+    bases = subprocess.check_output(["git", "merge-base", "--all", base, head]).splitlines()
+    if len(bases) != 1:
+        return False
     paths = subprocess.check_output(
-        ["git", "diff", "--name-only", "--no-renames", "-z", base, head, "--"]
+        ["git", "diff", "--name-only", "--no-renames", "-z", bases[0].decode(), head, "--"]
     ).split(b"\0")
     return len(paths) > 1 and paths[-1] == b"" and all(
         path.lower().endswith(b".md") and not path.startswith(b".github/workflows/")
@@ -43,10 +25,13 @@ def docs_only(event, ref, data):
 
 
 if __name__ == "__main__":
-    try:
-        with open(os.environ["GITHUB_EVENT_PATH"]) as stream:
-            docs = docs_only(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], json.load(stream))
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
-        print(f"Cannot classify update, running full regression: {exc}", file=sys.stderr)
-        docs = False
-    print("scope=docs" if docs else "scope=full")
+    scope = "full"
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request" and os.environ["GITHUB_BASE_REF"] == "dev":
+        scope = "code"
+        try:
+            with open(os.environ["GITHUB_EVENT_PATH"]) as stream:
+                if docs_only(json.load(stream)["pull_request"]):
+                    scope = "docs"
+        except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+            print(f"Cannot classify PR, running Go checks: {exc}", file=sys.stderr)
+    print("scope=" + scope)
