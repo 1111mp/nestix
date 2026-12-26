@@ -1,5 +1,7 @@
 # 用 Nestix 创建第一个 API
 
+接入 users 后，直接运行 `nestix dev`。它会自动生成代码、编译、启动服务并监听文件变化。只有需要独立可执行文件时才用 `nestix build`。
+
 首次使用请按顺序完成[本地安装](#本地体验未发布版本) → [接入 users](#显式接入-users) → [新增接口](#新增一个-get-接口) → [测试与交付](#测试与交付)。想直接运行两个模块，可从[商城示例](../../examples/08-shop/README.md)开始。两条路径各用一个新目录，默认都监听 8080，请一次只运行一个服务。
 
 ## 你将构建什么
@@ -52,17 +54,19 @@ Set-Location (Join-Path $root 'shop')
 nestix g module users  # 只在第一次执行
 ~~~
 
-按下文接入 users，保存为 UTF-8，然后逐条执行。每次启动后用第二个终端运行 `Invoke-RestMethod http://127.0.0.1:8080/api/users/u1`，应返回 id 为 u1。按 Ctrl+C 退出后再启动下一项。
+按[显式接入 users](#显式接入-users)修改 app.module.go，保存为 UTF-8，然后在 PowerShell 中直接启动。
 
 ~~~powershell
 nestix dev
-nestix test
-nestix build
-.\bin\shop.exe
-go run .
 ~~~
 
-Windows 和 Unix 下均由应用直接监听端口。替换正在运行的 exe 前请先停止它。
+看到 `Application running at` 后，在第二个 PowerShell 窗口验证接口。
+
+~~~powershell
+Invoke-RestMethod http://127.0.0.1:8080/api/users/u1
+~~~
+
+应返回 id 为 u1 的用户。在第一个窗口按 Ctrl+C 停止服务。
 
 ## 从已发布版本安装和创建
 
@@ -103,10 +107,9 @@ var AppModule = nestix.Module{
 }
 ~~~
 
+保存后，在 shop 根目录直接启动。无需先运行测试、生成或构建命令。
+
 ~~~sh
-gofmt -w app.module.go
-go test ./...
-go build ./...
 nestix dev
 ~~~
 
@@ -276,8 +279,15 @@ exit
 
 ## 测试与交付
 
+开发时可随时单独运行测试。
+
 ~~~sh
 nestix test
+~~~
+
+需要交付时，运行以下命令构建并启动独立程序。先按 Ctrl+C 停止开发服务，避免端口冲突。Windows 下用 `.\bin\shop.exe` 启动，替换 exe 前先停止它。
+
+~~~sh
 nestix build
 ./bin/shop
 ~~~
