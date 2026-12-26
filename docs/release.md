@@ -4,40 +4,59 @@
 
 ## 分支与合并检查
 
-从最新 dev 分出 feat/*、fix/* 或 ci/*，经 PR 合回 dev。发布时将同仓库 dev 通过 PR 合入 main，正式版本只从已验证的 main HEAD 发布。保留 dev 的提交历史，发布合并后通过 PR 将 main 的合并提交同步回 dev，避免下轮分叉。
+日常从最新 dev 分出 feat/*、fix/* 或 ci/*，通过 PR 使用 Squash and merge 合回 dev。准备发布时另开指向 dev 的 PR，包含本轮变更说明及版本准备。Squash 合并时将提交标题设为 `chore(release): vX.Y.Z`，允许 GitHub 追加 PR 编号，如 `chore(release): v0.1.1 (#12)`。从此时到发布结束暂停合入 dev，确保 main 和 dev 最终指向同一提交。dev 到 main 只做普通快进推送，不开发布 PR，无需回合 dev。
 
 | 工作流 | 触发条件 | 分支保护必过检查 |
 | --- | --- | --- |
-| [PR checks](../.github/workflows/pr-checks.yml) | 目标为 dev 的 PR | dev 选择 `Nestix required` |
-| [Release checks](../.github/workflows/release-checks.yml) | 同仓库 dev → main 的发布 PR，或手动选择 main | main 选择 `Nestix release required` |
+| [PR checks](../.github/workflows/pr-checks.yml) | 目标为 dev 的非草稿 PR | dev 选择 GitHub Actions 的 `Nestix required` |
+| [Release checks](../.github/workflows/release-checks.yml) | 手动选择 dev，快进后再次手动选择 main | main 选择 GitHub Actions 的 `Nestix release required` |
 
-两个工作流都不响应分支或标签 push。草稿暂缓，转为可审查时启动。同步、重新打开、编辑或更换目标分支时重新评估，同一 PR 的新运行取消旧运行，转回草稿也取消。
-
+- 两个工作流都只读，不响应分支或标签 push。同一 PR 或同一发布分支的新运行取消旧运行。PR 转回草稿时取消，转为可审查时启动。
 - 日常 PR 按整个 PR 与公共祖先的差异分类。仅 Markdown 变更检查文档编码、冲突标记、围栏及本地链接。其他变更或无法确认范围时，额外在 Linux 执行 gofmt、go vet、框架和示例单测及 CI 策略测试。
-- 发布 PR 不做文档分流。其他来源（包括 fork 的 dev）直接失败。同仓库 dev 执行全部日常检查、race、示例与安装演练、交叉编译和五平台原生回归。
-- 手动运行执行完整发布检查，仅接受 main 分支，并在开始和结束时核对远端 main HEAD。工作流只验证，不发布。
+- 两次发布检查均执行全部日常检查、race、示例与安装演练、交叉编译和五平台原生回归。开始和结束时检查仓库、分支、发布标题和最新 dev SHA。dev 必须包含 main 的全部历史，main 复验要求两者 SHA 相同。失败、取消、异常跳过都不能放行。
 
-在 GitHub 为 dev、main 分别启用分支保护，要求 PR、分支与目标同步、禁止强推及直接绕过。首次运行后按上表选择来自 GitHub Actions 的必过检查。失败、取消、异常跳过或范围缺失都不能放行。为工作流和发布脚本指定审查人，限制 v* 标签的创建权限，禁止更新或删除已发布标签。
+dev 保持 PR 和同步要求。main 允许发布负责人在必过检查成功后直接快进，限制可推送身份。两条分支均禁止强推、删除和绕过检查。必过检查本身不限制推送来源，仍需审查工作流与发布脚本、保护发布凭据、限制 v* 标签创建权限并禁止修改或删除已发布标签。
 
-## 最终提交复验
+## 快进与最终提交复验
 
-手动入口要求仓库默认分支已包含并启用 `release-checks.yml`，且目标 main 上也有该工作流。首次接入先合入当前默认分支 dev，再经发布 PR 合入 main。若默认分支已变更，先检查新默认分支上的工作流。
-
-发布 PR 的合并测试提交可能与最终 SHA 不同。合入后冻结 main，使用已登录的 GitHub CLI 对 1111mp/nestix 执行以下命令。先切到干净的 main，再同步最新提交并启动完整验证。
+使用干净的独立克隆，确认 origin 指向 1111mp/nestix，Git 和 GitHub CLI 已登录，默认分支已注册并启用 release-checks.yml。以下命令分阶段执行，每阶段失败立即停止。先同步 dev，核对发布标题、版本和 SHA，手动运行完整验证。
 
 ~~~sh
+set -e
+git switch dev
+git pull --ff-only origin dev
+git log -1 --format='%H %s'
+gh workflow run release-checks.yml --ref dev --repo 1111mp/nestix
+~~~
+
+记录运行链接和编号。成功后将 DEV_RUN_ID 替换为该次数字编号。仅在获准同步后执行。脚本核对干净 dev、工作流路径和 ID、手动运行的来源、SHA、结论和必过作业，检查远端 dev 及 main 祖先关系，只将验证过的完整 SHA 普通推送到指定仓库的 main，随即复查两分支。若检查或推送失败，核对远端状态，禁止强推或关闭保护。两分支之间没有原子锁，若 dev 在推送期间变化，main 可能已前进，必须暂停发布并重新验证新候选。
+
+~~~sh
+set -e
+python3 -B scripts/release_check.py --promote-dev DEV_RUN_ID
 git switch main
 git pull --ff-only origin main
+test "$(git rev-parse HEAD)" = "$(git rev-parse dev)"
 gh workflow run release-checks.yml --ref main --repo 1111mp/nestix
 ~~~
 
-确认该次运行结束，记录运行链接和编号。发布前执行只读预检，将 RUN_ID 替换成这次手动运行的数字编号。
+main 复验成功后，在干净 main 上将两个编号分别替换为本轮 dev 和 main 的运行编号。只读预检要求两个成功的运行和远端两个分支都对应当前 SHA。任何分支移动都要停止并重新核验。
 
 ~~~sh
-python3 -B scripts/release_check.py --verify-main RUN_ID
+python3 -B scripts/release_check.py --verify-main DEV_RUN_ID MAIN_RUN_ID
 ~~~
 
-预检核对本地干净 main、远端 main HEAD、已启用的 Release checks 路径与工作流 ID、手动运行 SHA、成功结论及 `Nestix release required` 的成功状态。任何失败都停止发布。取得授权后仅给输出的完整 SHA 打标签。若 main 移动，重新执行完整验证。脚本不负责打标签、推送或发布，手工操作还需仓库权限规则约束。
+完成下文所有发布前检查并取得正式发布授权后，按实际版本替换示例 v0.1.1。核对版本未占用，重新执行预检，锁定输出的 SHA 和版本，再打标签并创建 GitHub Release。
+
+~~~sh
+set -e
+VERSION=v0.1.1
+SHA=$(git rev-parse HEAD)
+test "$(python3 -B scripts/release_check.py --verify-main DEV_RUN_ID MAIN_RUN_ID)" = "Verified main $SHA $VERSION"
+git tag -a "$VERSION" "$SHA" -m "$VERSION"
+git push --no-follow-tags origin "refs/tags/$VERSION"
+gh release create "$VERSION" --repo 1111mp/nestix --verify-tag --title "$VERSION" --generate-notes
+~~~
 
 ## 本地演练
 
