@@ -59,6 +59,9 @@ func unique(matches []*Constructor, at token.Position, chain string, t types.Typ
 
 func (g *Graph) resolve() error {
 	for _, m := range g.Modules {
+		if g.reused[m] {
+			continue
+		}
 		for i := range m.Exports {
 			ex := &m.Exports[i]
 			provider, err := unique(m.local(ex.Type), ex.Pos, m.ID+" -> Export", ex.Type, true)
@@ -81,7 +84,14 @@ func (g *Graph) resolve() error {
 			return fmt.Errorf("%s: dependency cycle: %s\n  hint: remove a dependency in this chain or extract shared logic into a separate provider", c.Pos, chain)
 		}
 		active[c] = true
-		for _, param := range c.Params {
+		for i, param := range c.Params {
+			if g.reused[c.Module] {
+				dep := c.Inputs[i]
+				if err := visit(dep, chain+" -> "+dep.label()); err != nil {
+					return err
+				}
+				continue
+			}
 			at := c.Module.Package.Fset.Position(param.Pos())
 			if !at.IsValid() {
 				at = c.Pos

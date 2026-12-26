@@ -23,6 +23,7 @@ import (
 // Snapshot is transferred between disposable workers. It contains no syntax,
 // token.Pos or go/types objects. Cache paths refer to Go's immutable build IDs.
 type Snapshot struct {
+	Modules        map[string]bindings
 	Digest         string
 	Entry, Version string
 	Sources        map[string]sourcePackage
@@ -93,6 +94,7 @@ func (s *Snapshot) capture(dir string, g *Graph) {
 	}
 	s.Entry = g.entry.PkgPath
 	s.Routes = map[string][]routeSummary{}
+	g.saveBindings(s)
 	g.snapshot = s
 }
 
@@ -211,10 +213,11 @@ func (s *Snapshot) reload(ctx context.Context, dirty map[string]bool) (*Graph, e
 	if entry == nil {
 		return nil, nil
 	}
-	g, err := analyze(entry)
+	g, err := analyzeRevision(entry, s, dirty)
 	if err != nil {
 		return nil, err
 	}
+	g.saveBindings(s)
 	g.snapshot = s
 	g.dirty = dirty
 	g.priorRoutes = s.Routes

@@ -20,6 +20,7 @@ const direct = "use a direct reference such as ginapp.New(AppModule) or Imports:
 // Graph retains source and type information for generation. Both lists are in
 // dependency-first order, with ties broken by source declaration order.
 type Graph struct {
+	reused      map[*Module]bool
 	snapshot    *Snapshot
 	priorRoutes map[string][]routeSummary
 	dirty       map[string]bool
@@ -174,6 +175,9 @@ func visitConsumers(entry *packages.Package, visit func(*packages.Package)) {
 }
 
 func analyze(entry *packages.Package) (*Graph, error) {
+	return analyzeRevision(entry, nil, nil)
+}
+func analyzeRevision(entry *packages.Package, s *Snapshot, dirty map[string]bool) (*Graph, error) {
 	a := &analyzer{decls: make(map[*types.Var]declaration), modules: make(map[*types.Var]*Module), writes: make(map[*types.Var]token.Position)}
 	a.graph.entry = entry
 	var diagnostics []error
@@ -220,6 +224,9 @@ func analyze(entry *packages.Package) (*Graph, error) {
 	a.graph.Root, err = a.module(entry, root.Args[0], "main -> ginapp.New")
 	if err != nil {
 		return nil, err
+	}
+	if s != nil {
+		a.graph.restoreBindings(s, dirty)
 	}
 	if err = a.graph.resolve(); err != nil {
 		return nil, err
