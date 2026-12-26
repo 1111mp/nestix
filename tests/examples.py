@@ -65,15 +65,15 @@ def check(tmp):
             if Path(f).read_bytes() != (tmp / "shop" / f).read_bytes():
                 raise RuntimeError(f"{src.name}/{f} differs from the local preview")
         run("go", "mod", "tidy", "-diff")
-        run(cli, "test")
-        if src.name == "01-hello-world":
-            check_registration(cli)
-        run(cli, "build")
         with server(port, cli, "dev") as (expect, _):
             ready = f"Application running at http://{HOST}:{port}"
             if ready not in expect((ready, "Compilation failed.", "Startup failed.")):
                 raise RuntimeError(f"{src.name} failed to start")
             exercise(src.name, port)
+        run(cli, "test")
+        if src.name == "01-hello-world":
+            check_registration(cli)
+        run(cli, "build")
         binary = work / "bin" / (src.name + EXE)
         if src.name == "01-hello-world":
             check_runtime(binary)

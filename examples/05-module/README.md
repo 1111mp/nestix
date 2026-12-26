@@ -12,8 +12,6 @@
 
 ~~~sh
 cd examples/05-module
-nestix test
-nestix build
 nestix dev
 ~~~
 

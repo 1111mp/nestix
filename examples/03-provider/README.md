@@ -12,8 +12,6 @@
 
 ~~~sh
 cd examples/03-provider
-nestix test
-nestix build
 nestix dev
 ~~~
 

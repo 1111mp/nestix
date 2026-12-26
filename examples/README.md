@@ -59,8 +59,8 @@ curl -i http://127.0.0.1:8080/api/hello/world
 # 200 "Hello, World!"
 ~~~
 
-在已激活的终端按 Ctrl+C 后执行 `nestix test` 和 `nestix build`。可执行文件为 `bin/<目录名>`。切换时执行 `cd ../02-controller`，再按该目录的 README 操作。生成目录 .nestix 和 bin 不入库。
+`nestix dev` 会自动生成代码、编译、启动服务并监听变更。按 Ctrl+C 停止。需要运行测试时用 `nestix test`，需要独立可执行文件时用 `nestix build`。可执行文件为 `bin/<目录名>`。切换时执行 `cd ../02-controller`，再按该目录的 README 操作。生成目录 .nestix 和 bin 不入库。
 
 ## 回归验证
 
-在仓库根目录用新的终端运行 `make examples`。脚本先用工作区跑各模块单测，再关闭工作区，在临时目录安装一次 CLI，逐例测试、构建并验证 dev 和独立程序的 HTTP 响应及退出清理。本地源码包的校验值只保存在临时副本中。详见[上手指南](../docs/guides/getting-started.md)和[发布清单](../docs/release.md)。
+在仓库根目录用新的终端运行 `make examples`。脚本先用工作区跑各模块单测，再关闭工作区，在临时目录安装一次 CLI，逐例直接启动 dev 并验证 HTTP，再测试、构建并验证独立程序及退出清理。本地源码包的校验值只保存在临时副本中。详见[上手指南](../docs/guides/getting-started.md)和[发布清单](../docs/release.md)。

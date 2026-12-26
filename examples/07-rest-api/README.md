@@ -10,8 +10,6 @@
 
 ~~~sh
 cd examples/07-rest-api
-nestix test
-nestix build
 nestix dev
 ~~~
 

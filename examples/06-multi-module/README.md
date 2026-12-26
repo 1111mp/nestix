@@ -10,8 +10,6 @@
 
 ~~~sh
 cd examples/06-multi-module
-nestix test
-nestix build
 nestix dev
 ~~~
 

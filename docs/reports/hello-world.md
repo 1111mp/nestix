@@ -1,10 +1,12 @@
 # Hello World 依赖与启动基线
 
+> 历史测试记录。文中的框架名称与路径已统一为 Nestix，测试数据保留原值。
+
 2026-12-25，macOS arm64，Go 1.27.5。对象为[示例 01](../../examples/01-hello-world/README.md) 显式注册版本，框架源码基于 afeee1d。结果仅代表本机与当前依赖版本。
 
 ## 为什么有 34 行 indirect
 
-业务源码直接引用 gin-app。生成代码还会引用同一模块的 route 包。独立示例执行 `go mod tidy -diff` 无差异。Go 整理模块时还考虑其他构建标签和测试依赖，因此未选用的 JSON 实现也会出现在 go.mod 中。保留 Gin、Fx 及其默认功能时，没有可直接删除的间接项。切换标签不会缩短 tidy 后的清单。
+业务源码直接引用 Nestix。生成代码还会引用同一模块的 route 包。独立示例执行 `go mod tidy -diff` 无差异。Go 整理模块时还考虑其他构建标签和测试依赖，因此未选用的 JSON 实现也会出现在 go.mod 中。保留 Gin、Fx 及其默认功能时，没有可直接删除的间接项。切换标签不会缩短 tidy 后的清单。
 
 下表按 `go mod why -m` 的一条路径归因，省略共同的示例和框架前缀。Gin 经 HTTP 适配层引入，Fx 经运行时引入。路径不唯一，如 x/sys 也被 go-isatty 使用。BSON 编解码引入 MongoDB 模块，示例没有连接数据库。
 
@@ -60,20 +62,20 @@
 
 只需要 JSON 的应用可按需去掉 MessagePack，实测节省 8.85 MiB（29.5%）。该标签会移除 Gin 的 MessagePack 绑定和渲染 API，也影响业务依赖的构建条件，因此保留默认行为。
 
-在[激活预览环境](../../examples/README.md)后进入 01 目录，在 POSIX shell 中复查。最后一行会覆盖默认产物，恢复时重新执行 ginapp build。
+在[激活预览环境](../../examples/README.md)后进入 01 目录，在 POSIX shell 中复查。最后一行会覆盖默认产物，恢复时重新执行 nestix build。
 
 ~~~sh
 go mod tidy -diff
 go mod why -m $(awk '/indirect/{print $1}' go.mod)
-ginapp build
-go list -mod=readonly -overlay=.ginapp/generated/overlay.json -deps .
+nestix build
+go list -mod=readonly -overlay=.nestix/generated/overlay.json -deps .
 go version -m bin/01-hello-world
 go tool nm bin/01-hello-world
-GOFLAGS=-tags=nomsgpack ginapp build
+GOFLAGS=-tags=nomsgpack nestix build
 ~~~
 
 ## 公共 API 评审
 
-- 保留 `ginapp.New(AppModule)` 和现有 Module 字段。01–04 显式列出组件，空结构体标记和构造函数的差异可在 03、04 直接对照。`[]any` 支持两种声明，但 Go 编译器无法检查所有元素，需运行 ginapp generate 或 ginapp test。
+- 保留 `nestix.New(AppModule)` 和现有 Module 字段。01–04 显式列出组件，空结构体标记和构造函数的差异可在 03、04 直接对照。`[]any` 支持两种声明，但 Go 编译器无法检查所有元素，需运行 nestix generate 或 nestix test。
 - 路由注解只描述路径。显式注册删除后，即使方法单测通过，生成的接口也会消失。CI 在副本中删除该行并重新生成，随后恢复声明并验证 HTTP。
 - 05 起才使用可选的包内发现。Imports 控制模块可达性，Exports 限定依赖可见性。06 和 08 都让消费方直接导入提供方。生成代码使用的 InstallV1 和 NodeV1 不需要业务调用。

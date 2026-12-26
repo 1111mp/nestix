@@ -10,8 +10,6 @@
 
 ~~~sh
 cd examples/02-controller
-nestix test
-nestix build
 nestix dev
 ~~~
 

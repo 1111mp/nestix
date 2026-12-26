@@ -15,8 +15,6 @@
 
 ~~~sh
 cd examples/04-dependency-injection
-nestix test
-nestix build
 nestix dev
 ~~~
 
