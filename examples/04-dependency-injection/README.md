@@ -7,8 +7,6 @@
 - `Providers: []any{NewService}` 传入函数本身。框架调用它取得 `*Service`，不再对手写构造的返回值做字段注入。不要同时注册 `Service{}`。
 - `Controllers: []any{Controller{}}` 仍由生成器构造。[控制器](controller.go) 保留 `inject:""`，得到上面创建的服务。
 
-修改私有前缀，再观察返回值及[测试](controller_test.go)的变化。
-
 ## 运行
 
 先按[示例索引](../README.md)准备本地预览 CLI。在已激活的终端从 `~/nestix-examples` 运行以下命令。按 Ctrl+C 停止。
@@ -24,3 +22,10 @@ nestix dev
 curl -i http://127.0.0.1:8080/api/hello/Ada
 # "Welcome, Ada!"
 ~~~
+
+## 动手验证
+
+在示例副本中，把 `service.go` 中的 `Welcome, ` 改为 `Hi, `。任选一种方式验证，完成后恢复原代码并保存。
+
+- **热更新**　保持 `nestix dev` 运行，保存修改。等服务重启成功后，再次请求应得到 `"Hi, Ada!"`。对照[测试](controller_test.go) 中的预期值。
+- **只检查装配**　未运行 dev 时，在副本根目录执行 `nestix generate`，查看生成文件如何调用 NewService。前缀由构造函数决定，单独生成看不到响应变化。生成文件位于 `.nestix/generated/assembly.go`。

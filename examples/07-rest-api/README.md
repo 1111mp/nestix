@@ -32,3 +32,10 @@ curl -i "$url/1"
 curl -i -H 'Content-Type: application/json' -d '{}' "$url"
 # 400 {"code":"INVALID_ARGUMENT"}
 ~~~
+
+## 动手验证
+
+在示例副本中，将 `controller.go` 中的 `@GET /tasks` 改为 `@GET /todos`，保留其他注解。任选一种方式验证，完成后恢复原代码并保存。
+
+- **热更新**　保持 `nestix dev` 运行，保存修改。等服务重启成功后，请求 `GET /api/todos` 应返回空列表。重启会清空内存数据。
+- **只检查装配**　未运行 dev 时，在副本根目录执行 `nestix generate`，查看生成文件中的列表路由，确认其他方法的路径保持不变。生成文件位于 `.nestix/generated/assembly.go`。

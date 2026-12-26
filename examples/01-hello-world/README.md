@@ -6,8 +6,6 @@
 2. [根模块](app.module.go) 用 `Controllers: []any{Controller{}}` 注册本包控制器。空结构体是类型标记，生成器会创建返回 `*Controller` 的构造函数。这里没有子模块，无需 Imports。
 3. [控制器](controller.go) 的 `@Controller /hello` 与 `@GET /world` 定义路由。CLI 生成的 `.nestix/generated/assembly.go` 把 `/hello/world` 绑定到 Hello，启动时再加全局前缀。
 
-试着在副本里只删除 Controllers 这一行，保留注解并重新执行 `nestix generate`。生成文件中的路由会消失，直接调用方法的单测仍能通过。
-
 [go.mod](go.mod) 直接依赖 Nestix。Gin 和 Fx 带来的间接依赖、产物大小及可选精简方式见[最小应用实测](../../docs/reports/hello-world.md)。
 
 ## 运行
@@ -25,3 +23,10 @@ nestix dev
 curl -i http://127.0.0.1:8080/api/hello/world
 # "Hello, World!"
 ~~~
+
+## 动手验证
+
+在示例副本中，在 `app.module.go` 中只删除 `Controllers` 这一行，保留控制器注解。任选一种方式验证，完成后恢复原代码并保存。
+
+- **热更新**　保持 `nestix dev` 运行，保存修改。等服务重启成功后，再次请求 `/api/hello/world` 会返回 404。直接调用 Hello 的[单测](controller_test.go) 仍能通过，因为它没有经过 HTTP 路由。
+- **只检查装配**　未运行 dev 时，在副本根目录执行 `nestix generate`，检查生成文件中是否已移除 `/hello/world`。生成文件位于 `.nestix/generated/assembly.go`。

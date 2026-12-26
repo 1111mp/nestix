@@ -228,7 +228,7 @@ type Controller struct {
 
 只需给字段赋值时，使用 `inject:""`。如果服务需要校验配置、初始化私有字段或设置非零默认值，可以在 `Providers` 中显式注册构造函数。此时不要再为同一个服务添加 `@Provider`，否则会重复注册。
 
-参见[字段注入与构造函数](../../examples/04-dependency-injection/README.md)。运行 `nestix generate`，在 `.nestix/generated/assembly.go` 中查看装配结果。
+参见[字段注入与构造函数](../../examples/04-dependency-injection/README.md)。运行 `nestix dev` 时，保存后等热更新成功即可。未启动 dev 时，可单独运行 `nestix generate`。两种方式都能在 `.nestix/generated/assembly.go` 中查看装配结果。
 
 ## 常见诊断
 

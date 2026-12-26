@@ -53,6 +53,11 @@ nestix dev
 3. [orders 模块](internal/orders/module.go) 直接导入 users.Module。[users 模块](internal/users/module.go) 通过 `nestix.Export[Lookup]()` 导出接口。[users.Service](internal/users/service.go) 由 `@Provider` 发现，指针实现该接口。
 4. [users 控制器](internal/users/controller.go) 将 ErrNotFound 转成 404。orders 直接返回查询结果，没有这层映射。单测分别见 [users](internal/users/controller_test.go) 和 [orders](internal/orders/controller_test.go)。
 
-可在副本中把 orders 的 `Users users.Lookup` 改为 `Users *users.Service`。Go 可以引用这个类型，但模块只导出了接口。`nestix generate` 应提示缺少可见实现。恢复接口类型再执行 `nestix test`。
-
 需要自动验收时，在框架根目录执行 `GOWORK=off go mod download` 和 `make shop`。脚本会比对脚手架、运行三种注册方式和独立产物的 HTTP 测试。更多内容见[调试与诊断](../../docs/guides/getting-started.md#常见诊断)和[平台验证范围](../../docs/reports/T11.md)。
+
+## 动手验证
+
+在示例副本中，将 orders 控制器的 `Users users.Lookup` 改为 `Users *users.Service`。任选一种方式验证，完成后恢复原代码并保存。
+
+- **热更新**　保持 `nestix dev` 运行，保存修改。终端会提示找不到可见实现，因为 users 只导出了 Lookup 接口。若旧服务仍在运行，请求仍会返回旧结果。
+- **只检查装配**　未运行 dev 时，在副本根目录执行 `nestix generate`，复查模块可见性诊断。修复后可运行 `nestix test` 验证。

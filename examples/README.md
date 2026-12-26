@@ -59,7 +59,11 @@ curl -i http://127.0.0.1:8080/api/hello/world
 # 200 "Hello, World!"
 ~~~
 
-`nestix dev` 会自动生成代码、编译、启动服务并监听变更。按 Ctrl+C 停止。需要运行测试时用 `nestix test`，需要独立可执行文件时用 `nestix build`。可执行文件为 `bin/<目录名>`。切换时执行 `cd ../02-controller`，再按该目录的 README 操作。生成目录 .nestix 和 bin 不入库。
+`nestix dev` 会自动生成代码、编译、启动服务并监听变更。保存源码后，dev 会按需更新装配、重新编译，成功后重启服务。等启动成功再重试请求，无需另跑生成命令。若构建失败，仍在运行的旧服务会继续返回旧结果。修正后保存即可重试。
+
+只想检查装配或诊断时，无需启动服务。在示例副本根目录运行 `nestix generate`，成功后查看 `.nestix/generated/assembly.go`。如果 dev 正在运行，先按 Ctrl+C 停止。
+
+需要运行测试时用 `nestix test`，需要独立可执行文件时用 `nestix build`。可执行文件为 `bin/<目录名>`。切换时执行 `cd ../02-controller`，再按该目录的 README 操作。生成目录 .nestix 和 bin 不入库。
 
 ## 回归验证
 
