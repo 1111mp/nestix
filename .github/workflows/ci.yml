@@ -3,7 +3,41 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.classify.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: classify
+        run: python3 -B scripts/ci_scope.py >> "$GITHUB_OUTPUT"
+
+  # Scope concurrency to jobs. A docs-only update must never cancel code checks.
+  # github.ref separates branches, tags and PR merge refs, including fork PRs.
+  docs:
+    needs: changes
+    if: needs.changes.outputs.scope == 'docs'
+    concurrency:
+      group: ${{ github.workflow }}-docs-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -B scripts/check_docs.py
+
   regression:
+    needs: changes
+    if: "!cancelled() && needs.changes.outputs.scope != 'docs'"
+    concurrency:
+      group: ${{ github.workflow }}-regression-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -18,6 +52,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - run: python3 -B tests/ci_scope.py
+      - run: python3 -B scripts/check_docs.py
       - run: go mod download
       - run: go mod tidy -diff
       - run: make check
@@ -29,6 +65,11 @@ jobs:
         run: python3 -B scripts/release_check.py
       - run: sh scripts/cross_check.sh
   native:
+    needs: changes
+    if: "!cancelled() && needs.changes.outputs.scope != 'docs'"
+    concurrency:
+      group: ${{ github.workflow }}-native-${{ matrix.target }}-${{ github.ref }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
