@@ -6,6 +6,65 @@
 
 Nestix 借鉴 NestJS 的模块、控制器和服务提供者模型。团队可以按业务领域拆分模块，用 Go 接口共享能力，用普通方法处理请求。Nestix 在应用启动前检查模块依赖并生成装配代码，运行时由 Gin 处理 HTTP 请求，Uber Fx 管理依赖的生命周期。
 
+## 最小应用
+
+下面三个文件放在同一个包里，就能提供一个返回 `"Hello, World!"` 的接口。
+
+**`main.go`** · 用根模块创建应用，设置全局前缀并监听 8080 端口。
+
+~~~go
+package main
+
+import (
+	"log"
+
+	"github.com/1111mp/nestix"
+)
+
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+~~~
+
+**`app.module.go`** · 在根模块中注册控制器。
+
+~~~go
+package main
+
+import "github.com/1111mp/nestix"
+
+var AppModule = nestix.Module{
+	Controllers: []any{Controller{}},
+}
+~~~
+
+**`controller.go`** · 用注解声明路径，方法的返回值会被编码为 JSON。
+
+~~~go
+package main
+
+import "context"
+
+// @Controller /hello
+type Controller struct{}
+
+// @GET /world
+func (*Controller) Hello(context.Context, struct{}) (string, error) {
+	return "Hello, World!", nil
+}
+~~~
+
+全局前缀 `/api`、控制器路径 `/hello` 和方法路径 `/world` 拼成了完整地址。按 [Hello World 运行指南](examples/01-hello-world/README.md#运行) 启动 `nestix dev` 后，在另一个终端请求接口。
+
+~~~sh
+curl http://127.0.0.1:8080/api/hello/world
+# "Hello, World!"
+~~~
+
 ## 一次请求如何进入业务代码
 
 以 `GET /api/users/u1` 为例。[应用入口](examples/08-shop/main.go) 设置全局前缀 `/api`，[用户控制器](examples/08-shop/internal/users/controller.go) 声明剩余路径、读取用户 ID，并将用户不存在的业务错误转换为 HTTP 404。

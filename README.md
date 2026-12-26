@@ -6,6 +6,65 @@
 
 Nestix brings the module, controller and provider model familiar to NestJS developers to Go. Organize code by business domain, expose dependencies through Go interfaces and keep request handling in ordinary methods. Nestix checks the module graph and generates the wiring before the application starts. Gin handles HTTP and Uber Fx manages dependency lifecycles.
 
+## A minimal application
+
+These three files share one package and serve an endpoint that returns `"Hello, World!"`.
+
+**`main.go`** · Create the application from the root module, set the global prefix and listen on port 8080.
+
+~~~go
+package main
+
+import (
+	"log"
+
+	"github.com/1111mp/nestix"
+)
+
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+~~~
+
+**`app.module.go`** · Register the controller in the root module.
+
+~~~go
+package main
+
+import "github.com/1111mp/nestix"
+
+var AppModule = nestix.Module{
+	Controllers: []any{Controller{}},
+}
+~~~
+
+**`controller.go`** · Declare the route with annotations. Nestix encodes the return value as JSON.
+
+~~~go
+package main
+
+import "context"
+
+// @Controller /hello
+type Controller struct{}
+
+// @GET /world
+func (*Controller) Hello(context.Context, struct{}) (string, error) {
+	return "Hello, World!", nil
+}
+~~~
+
+The global prefix `/api`, controller path `/hello` and method path `/world` form the full URL. Follow the [Hello World guide](examples/01-hello-world/README.md#运行) to start `nestix dev`, then run this in another terminal.
+
+~~~sh
+curl http://127.0.0.1:8080/api/hello/world
+# "Hello, World!"
+~~~
+
 ## A request in Nestix
 
 Consider `GET /api/users/u1`. The [application](examples/08-shop/main.go) sets the global prefix `/api`. The [users controller](examples/08-shop/internal/users/controller.go) declares the rest of the path, binds the ID and translates a missing user into an HTTP 404.
