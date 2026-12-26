@@ -70,10 +70,6 @@ func start(ctx context.Context, file string, timeout time.Duration) (*child, err
 		return nil, err
 	}
 	cmd.Env = append(os.Environ(), launch.Marker+"=dev", fmt.Sprintf("%s=%d", launch.ReadyMarker, fd))
-	// Set Gin's native mode before package initialization in this child only.
-	if os.Getenv("GIN_MODE") == "" {
-		cmd.Env = append(cmd.Env, "GIN_MODE=release")
-	}
 	shutdown, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

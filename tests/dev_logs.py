@@ -17,7 +17,11 @@ with socket.socket() as sock:
     port = sock.getsockname()[1]
 main = Path("main.go")
 main.write_text(main.read_text().replace(":8080", f"127.0.0.1:{port}").replace(
-    "func main() {", 'func main() { println("[GIN-debug] application output")'))
+    "func main() {", '''import "github.com/gin-gonic/gin"
+func main() {
+    println("[GIN-debug] application output")
+    println("gin-mode", gin.Mode(), gin.IsDebugging())'''))
+sp.run(["go", "mod", "tidy"], check=True, timeout=60)
 controller = Path("internal/users/controller.go")
 controller.write_text(controller.read_text().replace("u, err := c.Service", '''
     if in.ID == "private-error" { panic("private-panic") }
@@ -43,14 +47,14 @@ def timeout(*_):
 
 
 signal.signal(signal.SIGALRM, timeout)
-for mode in ("default", "debug", "standalone"):
+for mode in ("default", "debug", "release", "test", "standalone"):
     cmd = ["nestix", "dev"]
     if mode == "standalone":
         sp.run(["nestix", "build"], check=True, timeout=60)
         binary, = Path("bin").iterdir()
         cmd = [binary]
     with sp.Popen(cmd, stdout=sp.PIPE, stderr=sp.STDOUT, text=True,
-                  env=dict(env, GIN_MODE="debug") if mode == "debug" else env) as proc:
+                  env=env if mode in ("default", "standalone") else dict(env, GIN_MODE=mode)) as proc:
         lines = []
 
         def expect(token):
@@ -81,6 +85,11 @@ for mode in ("default", "debug", "standalone"):
                 if mode == "default":
                     request("/api/users/private-id/", 301)
                     expect("[HTTP] GET <unmatched> 301 ")
+                    # Ordinary hot reload must preserve debug semantics and privacy.
+                    controller.write_text(controller.read_text() + "\n// reload\n")
+                    expect("[Ready] Restarted")
+                    request("/api/users/private-id/", 301)
+                    expect("[HTTP] GET <unmatched> 301 ")
                     # A failed route must not replace the last successful inventory.
                     source = controller.read_text()
                     controller.write_text(source + """
@@ -93,7 +102,7 @@ func (c *Controller) Duplicate(ctx context.Context, in getInput) (User, error) {
                     expect("Previous application is still running.")
                     controller.write_text(source)
                     expect("[Ready] Recovered")
-                    assert sum("[Ready]" in line for line in lines) == 2
+                    assert sum("[Ready]" in line for line in lines) == 3
                     assert sum("[Routes]" in line for line in lines) == 2
                     # Removing both imports clears the complete route list.
                     module = Path("app.module.go")
@@ -112,8 +121,13 @@ func (c *Controller) Duplicate(ctx context.Context, in getInput) (User, error) {
         text = "".join(lines)
         assert proc.returncode == 0 and "\x1b" not in text and "private-" not in text, text
         assert "[GIN-debug] application output\n" in text
-        assert ('Running in "debug" mode' in text) == (mode != "default"), text
-        assert text.count("[HTTP]") == {"default": 5, "debug": 4, "standalone": 0}[mode], text
+        actual = mode if mode in ("release", "test") else "debug"
+        marker = f"gin-mode {actual} {str(actual == 'debug').lower()}"
+        assert text.count(marker) == text.count("[GIN-debug] application output"), text
+        native = mode in ("debug", "standalone")
+        assert ('Running in "debug" mode' in text) == native, text
+        assert ("internal/adapter/gin.register" in text) == native, text
+        assert text.count("[HTTP]") == {"default": 6, "standalone": 0}.get(mode, 4), text
         if mode == "standalone":
             assert "[Ready]" not in text
         print(mode, "access and application logs passed", flush=True)
