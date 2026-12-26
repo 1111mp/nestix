@@ -14,6 +14,7 @@ import shutil
 import signal
 import socket
 import subprocess as sp
+import sys
 import tempfile
 
 from local_proxy import MODULE, VERSION, ROOT, snapshot
@@ -42,21 +43,30 @@ def http(port, route="users", prefix="api", value="u1"):
 
 @contextmanager
 def server(port, *args, env=None):
+    # Redirected Windows stdout can default to cp1252, which cannot echo
+    # the CLI's route arrow. Keep the relay and the child pipe in UTF-8.
+    sys.stdout.reconfigure(encoding="utf-8")
     options = dict(creationflags=sp.CREATE_NEW_PROCESS_GROUP) if WIN else dict(start_new_session=True)
     lines = Queue()
     proc = sp.Popen(args, env=env, stdout=sp.PIPE, stderr=sp.STDOUT, text=True,
                     encoding="utf-8", errors="replace", **options)
 
     def read():
-        for line in proc.stdout:
-            print(line.rstrip(), flush=True)
-            lines.put(line)
-        lines.put(None)
+        try:
+            for line in proc.stdout:
+                print(line.rstrip(), flush=True)
+                lines.put(line)
+        except Exception as exc:
+            lines.put(exc)
+        finally:
+            lines.put(None)
 
     def expect(token):
         end = monotonic() + 120
         while True:
             line = lines.get(timeout=max(0, end - monotonic()))
+            if isinstance(line, Exception):
+                raise line
             if line is None:
                 raise RuntimeError(f"early exit waiting for {token}")
             if (isinstance(token, tuple) and any(t in line for t in token)) or (isinstance(token, str) and token in line):
