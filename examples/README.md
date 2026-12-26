@@ -36,12 +36,13 @@ preview="$HOME/nestix-examples"
 make try TRY_DIR="$preview" &&
 cd "$preview/shop" &&
 . ../activate &&
-mkdir "$preview/examples" &&
+mkdir "$preview/examples" && (
+set -e
 for dir in "$repo"/examples/0*-*; do
-  cp -R "$dir" "$preview/examples/" || break
-  cp go.sum "$preview/examples/${dir##*/}/go.sum" || break
+  cp -R "$dir" "$preview/examples/"
+  cp go.sum "$preview/examples/${dir##*/}/go.sum"
 done
-cd "$preview"
+) && cd "$preview"
 ~~~
 
 `activate` 在当前终端设置 `GOWORK=off`，CLI 用配套的版本缓存执行预检和生成。以上命令只需执行一次，跳过 make try 输出的创建业务模块步骤。若预览目录已存在，换一个新目录。后续新终端可执行 `cd ~/nestix-examples/shop && . ../activate && cd ..`。更新框架源码后使用新的预览目录。
@@ -62,4 +63,4 @@ curl -i http://127.0.0.1:8080/api/hello/world
 
 ## 回归验证
 
-在仓库根目录用新的终端运行 `make examples`。脚本先用工作区跑各模块单测，再关闭工作区，在临时目录安装一次 CLI，逐例测试、构建并验证 dev 和独立程序的 HTTP 响应及退出清理。修改框架生产源码后，用 `./tests/shop.sh --refresh` 刷新预览校验和，审查差异后复跑。详见[上手指南](../docs/guides/getting-started.md)和[发布清单](../docs/release.md)。
+在仓库根目录用新的终端运行 `make examples`。脚本先用工作区跑各模块单测，再关闭工作区，在临时目录安装一次 CLI，逐例测试、构建并验证 dev 和独立程序的 HTTP 响应及退出清理。本地源码包的校验值只保存在临时副本中。详见[上手指南](../docs/guides/getting-started.md)和[发布清单](../docs/release.md)。

@@ -18,7 +18,7 @@ export GOMODCACHE="$tmp/modcache" GONOSUMDB="$module" GONOPROXY=none
 GOBIN="$tmp/tools" go install "$module/cmd/nestix@$version"
 mkdir "$tmp/shop"
 cp -R examples/08-shop/*.go examples/08-shop/go.mod examples/08-shop/go.sum examples/08-shop/nestix.yaml examples/08-shop/internal "$tmp/shop/"
-(cd "$tmp/shop" && "$tmp/tools/nestix" generate)
+(cd "$tmp/shop" && go mod download "$module" && "$tmp/tools/nestix" generate)
 for target in darwin/amd64 linux/arm64 linux/amd64 windows/amd64; do
     export GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0
     out="$tmp/$target"

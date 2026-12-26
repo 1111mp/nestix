@@ -6,7 +6,7 @@
 
 ## 运行
 
-先按[示例索引](../README.md)准备本地预览 CLI。在仓库根目录、已激活的终端运行以下命令。按 Ctrl+C 停止。
+先按[示例索引](../README.md)准备本地预览 CLI。在已激活的终端从 `~/nestix-examples` 运行以下命令。按 Ctrl+C 停止。
 
 ~~~sh
 cd examples/02-controller

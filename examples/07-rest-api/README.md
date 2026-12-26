@@ -6,7 +6,7 @@
 
 ## 运行
 
-按[示例索引](../README.md)准备本地预览 CLI。在仓库根目录、已激活的终端执行，按 Ctrl+C 停止。
+按[示例索引](../README.md)准备本地预览 CLI。在已激活的终端从 `~/nestix-examples` 执行，按 Ctrl+C 停止。
 
 ~~~sh
 cd examples/07-rest-api

@@ -107,9 +107,10 @@ if grep -q '"Replace": \[' "$tmp/module.json"; then
     echo "shop must not use replace" >&2
     exit 1
 fi
+grep -v "^$module " go.sum > "$tmp/dependencies.sum"
 if [ "${1:-}" != --refresh ]; then
     cmp go.mod "$repo/examples/08-shop/go.mod"
-    cmp go.sum "$repo/examples/08-shop/go.sum"
+    cmp "$tmp/dependencies.sum" "$repo/examples/08-shop/go.sum"
     cmp nestix.yaml "$repo/examples/08-shop/nestix.yaml"
 fi
 test ! -e .nestix
@@ -143,6 +144,6 @@ fi
 if [ "${1:-}" = --refresh ]; then
     cp go.mod nestix.yaml "$repo/examples/08-shop/"
     for example in "$repo"/examples/[0-9][0-9]-*; do
-        cp go.sum "$example/"
+        cp "$tmp/dependencies.sum" "$example/go.sum"
     done
 fi

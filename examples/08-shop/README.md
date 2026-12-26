@@ -6,7 +6,7 @@
 
 ## 在仓库内运行
 
-按[示例索引](../README.md)准备预览 CLI，从仓库根目录进入已激活的终端。另开终端执行下方请求，按 Ctrl+C 停止。
+按[示例索引](../README.md)准备预览 CLI，在已激活的终端进入 `~/nestix-examples`。另开终端执行下方请求，按 Ctrl+C 停止。
 
 ~~~sh
 cd examples/08-shop
