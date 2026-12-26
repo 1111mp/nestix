@@ -64,6 +64,7 @@ func newRoot(version string) *cobra.Command {
 		Args: withUsage(cobra.NoArgs), RunE: missingCommand,
 		SilenceUsage: true, SilenceErrors: true,
 	}
+	installHelp(root)
 	root.SetFlagErrorFunc(usageError)
 	root.CompletionOptions.DisableDefaultCmd = true
 	group := &cobra.Command{
@@ -107,7 +108,11 @@ func newRoot(version string) *cobra.Command {
 				if expected := os.Getenv(devGenerator); name == "generate" && expected != "" {
 					return generateForDev(version, expected)
 				}
-				return withAssembly(cmd.Context(), version, run)
+				if err := withAssembly(cmd.Context(), version, run); err != nil {
+					return err
+				}
+				completed(name)
+				return nil
 			},
 		}
 	}
@@ -132,7 +137,7 @@ func withAssembly(ctx context.Context, version string, run func(dir, overlay str
 	if err != nil {
 		return err
 	}
-	overlay, err := compiler.GenerateContext(ctx, dir)
+	overlay, err := compiler.GenerateContext(ctx, dir, func(msg string) { printDiagnostics(msg + "\n") })
 	if err != nil {
 		return err
 	}

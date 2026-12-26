@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -41,8 +42,9 @@ func TestVersionWithoutProject(t *testing.T) {
 func TestHelpWithoutProject(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", "")
+	ansi := regexp.MustCompile(`\x1b\[[0-9;]*m`)
 	for _, args := range [][]string{
-		{"--help"}, {"-h"}, {"help"}, {"new", "shop", "--help"}, {"g", "--help"},
+		{"--help"}, {"-h"}, {"help"}, {"help", "--help"}, {"new", "shop", "--help"}, {"g", "--help"},
 		{"g", "module", "users", "-h"}, {"help", "g", "module"}, {"dev", "--watch=poll", "--help"},
 		{"generate", "-h"}, {"test", "--help"}, {"build", "--help"},
 	} {
@@ -53,6 +55,16 @@ func TestHelpWithoutProject(t *testing.T) {
 		if err := root.Execute(); err != nil || !strings.Contains(out.String(), "Usage:") ||
 			strings.Contains(out.String(), launch.Command) {
 			t.Errorf("%v: %v, output %q", args, err, out.String())
+		}
+		plain := out.String()
+		styled := styledHelp(plain)
+		for _, token := range []string{"\x1b[1mUsage:", "\x1b[36mnestix", "\x1b[33m--help"} {
+			if !strings.Contains(styled, token) {
+				t.Errorf("%v: missing %q in %q", args, token, styled)
+			}
+		}
+		if strings.Contains(plain, "\x1b") || ansi.ReplaceAllString(styled, "") != plain {
+			t.Errorf("%v: styling changed help text or alignment", args)
 		}
 	}
 	if entries, err := os.ReadDir("."); err != nil || len(entries) != 0 {
@@ -89,7 +101,7 @@ func TestVersionPin(t *testing.T) {
 
 func TestScaffoldRejectsUnsafeInput(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, name := range []string{"", "..", "a/b", "../users", "/tmp/shop", "x\\y", "_blank", "0abc", "a-b", "main", "vendor", "testdata", "type", "nestix", "a\nb"} {
+	for _, name := range []string{"", "..", "a/b", "../users", "/tmp/shop", "x\\y", "_blank", "0abc", "a--b", "a-", "a-b/..", "a-b\\x", "main", "vendor", "testdata", "type", "nestix", "a\nb"} {
 		for _, args := range [][]string{{"new", name}, {"g", "module", name}} {
 			if err := Run(args, "v1.2.3"); err == nil || !strings.Contains(err.Error(), "invalid name") {
 				t.Errorf("%q: %v", args, err)
@@ -101,6 +113,29 @@ func TestScaffoldRejectsUnsafeInput(t *testing.T) {
 	}
 	if entries, err := os.ReadDir("."); err != nil || len(entries) != 0 {
 		t.Fatalf("unexpected files: %v %v", entries, err)
+	}
+}
+
+func TestProjectNames(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, name := range []string{"shop", "shop_2", "nestix-app", "my-api-service", "a-2"} {
+		if err := validateProjectName(name); err != nil {
+			t.Error(err)
+		}
+		if strings.Contains(name, "-") {
+			if err := Run([]string{"g", "module", name}, "v1.2.3"); err == nil || !strings.Contains(err.Error(), "Go package") {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+	if err := os.WriteFile("nestix-app", []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := newProject("nestix-app", "v1.2.3"); err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile("nestix-app"); err != nil || string(data) != "keep" {
+		t.Fatalf("%q: %v", data, err)
 	}
 }
 

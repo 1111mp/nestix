@@ -175,8 +175,105 @@ def check_http(port, probe=http):
             sleep(.05)
 
 
+def check_cli_output(cli, tmp):
+    """Run against the installed snapshot, before any build in the new project."""
+    env = dict(os.environ, TERM="xterm-256color", NO_COLOR="")
+    ansi = re.compile(rb"\x1b\[[0-9;]*m")
+
+    def capture(*args, tty=None, code=0, **settings):
+        # Only one stream goes to a terminal. The other must stay plain.
+        streams = dict(stdout=sp.PIPE, stderr=sp.PIPE)
+        if tty and not WIN:
+            master, slave = os.openpty()
+            streams[tty] = slave
+        try:
+            p = sp.run([cli, *args], env={**env, **settings}, timeout=120, **streams)
+            out = [p.stdout, p.stderr]
+            if tty and not WIN:
+                import select
+                data = bytearray()
+                while select.select([master], [], [], 0)[0]:
+                    data.extend(os.read(master, 4096))
+                out[tty == "stderr"] = bytes(data).replace(b"\r\n", b"\n")
+        finally:
+            if tty and not WIN:
+                os.close(slave)
+                os.close(master)
+        for stream, data in zip(streams, out):
+            if stream != tty or WIN or settings:
+                assert b"\x1b" not in data, (args, data)
+        assert p.returncode == code, (args, out)
+        return out
+
+    def styled(args, stream, token, code=0):
+        pair = capture(*args, tty=stream, code=code)
+        if not WIN:
+            assert token in pair[stream == "stderr"], (args, pair)
+        return [ansi.sub(b"", data) for data in pair]
+
+    for cmd in ("", "help", "new", "g", "g module", "generate", "dev", "test", "build"):
+        args = [*cmd.split(), "--help"]
+        plain = capture(*args)
+        assert b"Usage:" in plain[0] and not plain[1]
+        assert styled(args, "stdout", b"\x1b[1mUsage:") == plain
+    for settings in (dict(NO_COLOR="1"), dict(TERM="dumb")):
+        assert capture("--help", tty="stdout", **settings) == capture("--help")
+        assert capture("new", "../bad", tty="stderr", code=1, **settings) == capture("new", "../bad", code=1)
+    assert capture("--version", tty="stdout") == capture("--version")
+    assert capture("new", "../bad", tty="stdout", code=1) == capture("new", "../bad", code=1)
+
+    os.chdir(tmp)
+    try:
+        project = Path("nestix-app")
+        result = styled(["new", str(project)], "stdout", b"\x1b[32mCreated")
+        assert result[0].startswith(b"Created nestix-app.")
+        os.chdir(project)
+        assert Path("go.mod").read_text().splitlines()[0] == "module nestix-app"
+        main = Path("main.go")
+        assert main.read_text().startswith("package main")
+        assert not Path("bin").exists() and not Path(".nestix").exists()
+        with socket.socket() as sock:
+            sock.bind((HOST, 0))
+            port = sock.getsockname()[1]
+        main.write_text(main.read_text().replace(":8080", f"{HOST}:{port}"))
+        with server(port, cli, "dev") as (expect, _):
+            expect(f"Application running at http://{HOST}:{port}")
+            conn = HTTPConnection(HOST, port, timeout=5)
+            try:
+                conn.request("GET", "/")
+                assert conn.getresponse().status == 404  # Empty application.
+            finally:
+                conn.close()
+        args = ["g", "module", "my-api"]
+        assert styled(args, "stderr", b"\x1b[31mnestix:", 1) == capture(*args, code=1)
+        assert b"nestix-app/internal/users" in styled(["g", "module", "users"], "stdout", b"\x1b[32mCreated")[0]
+        for command, stream in (("generate", "stdout"), ("test", "stderr"), ("build", "stderr")):
+            pair = styled([command], stream, b"\x1b[32mSuccess:")
+            assert pair[stream == "stderr"] == f"Success: nestix {command}\n".encode()
+        assert Path("bin", "nestix-app" + EXE).is_file()
+
+        # A single command emits success and a source warning on different streams.
+        module = Path("app.module.go")
+        module.write_text(module.read_text().replace("nestix.Module{}", "nestix.Module{Providers: []any{Lost{}}}"))
+        Path("lost.go").write_text("""package main
+import "context"
+// @Controller /lost
+type Lost struct{}
+// @GET /route
+func (*Lost) Get(context.Context, struct{}) (string,error) { return "",nil }
+""")
+        plain = capture("generate")
+        assert re.search(rb"app\.module\.go:\d+:\d+: warning: Lost", plain[1]), plain
+        assert styled(["generate"], "stdout", b"\x1b[32mSuccess:") == plain
+        assert styled(["generate"], "stderr", b"\x1b[33mwarning:") == plain
+    finally:
+        os.chdir(tmp / "shop")
+    print("Hyphenated project, direct dev, help and CLI stream checks passed", flush=True)
+
+
 def check(tmp, skip_debug, cycles=0):
     cli = create(tmp)
+    check_cli_output(cli, tmp)
     port, main, original = prepare_shop(cli)
     controller = Path("internal/users/controller.go")
     src = controller.read_text()

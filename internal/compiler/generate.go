@@ -84,12 +84,12 @@ func (g *Graph) render() ([]byte, error) {
 // Generate validates the staged entry without executing it and returns the
 // overlay for subsequent Go commands run in dir. Version checks belong to CLI.
 func Generate(dir string) (string, error) {
-	return GenerateContext(context.Background(), dir)
+	return GenerateContext(context.Background(), dir, defaultWarning)
 }
 
 // GenerateContext allows dev shutdown to interrupt Go commands.
-func GenerateContext(ctx context.Context, dir string) (string, error) {
-	src, err := generate(ctx, dir)
+func GenerateContext(ctx context.Context, dir string, warn func(string)) (string, error) {
+	src, err := generate(ctx, dir, warn)
 	if err != nil {
 		return "", err
 	}
@@ -162,7 +162,7 @@ func (r Revision) Build(ctx context.Context, dir, output string) (Snapshot, erro
 			uncertain = true
 			return
 		}
-		fmt.Fprintln(os.Stderr, msg)
+		defaultWarning(msg)
 	}
 	src, err := g.render()
 	// Source positions in export data and parsed declarations can differ.
@@ -197,12 +197,14 @@ func discard(ctx context.Context, output string) error {
 	return nil
 }
 
-func generate(ctx context.Context, dir string) ([]byte, error) {
+func defaultWarning(message string) { fmt.Fprintln(os.Stderr, message) }
+
+func generate(ctx context.Context, dir string, warn func(string)) ([]byte, error) {
 	g, err := loadGraph(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	g.warn = func(message string) { fmt.Fprintln(os.Stderr, message) }
+	g.warn = warn
 	return g.render()
 }
 

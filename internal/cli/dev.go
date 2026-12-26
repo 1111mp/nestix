@@ -61,7 +61,7 @@ func compile(ctx context.Context, version, file string, state *compiler.Revision
 	}
 	// The worker also emits non-fatal source diagnostics on successful builds.
 	if diagnostics.Len() != 0 {
-		fmt.Fprint(os.Stderr, diagnostics.String())
+		printDiagnostics(diagnostics.String())
 	} else {
 		// Never reuse a revision with warnings. Their positions may move.
 		if err := json.Unmarshal([]byte(result.String()), &state.Snapshot); err != nil {

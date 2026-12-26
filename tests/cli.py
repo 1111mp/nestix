@@ -374,11 +374,22 @@ def terminal_output():
     tools = root.parent / "tools"
     tools.mkdir()
     stub = tools / "go"
-    stub.write_text("""#!/bin/sh
+    # A child may emit ANSI or warning-like text of its own. Preserve both streams.
+    stub.write_text(r"""#!/bin/sh
 if [ "$1" = build ] && [ -f .silent-failure ]; then exit 37; fi
+if [ "$1" = test ]; then
+    printf '\033[35mchild\033[0m\n'
+    printf 'child: warning: keep unchanged\n' >&2
+    exit 0
+fi
 exec "$REAL_GO" "$@"
 """)
     stub.chmod(0o755)
+    env = dict(os.environ, NO_COLOR="1", REAL_GO=shutil.which("go"),
+               PATH=str(tools) + os.pathsep + os.environ["PATH"])
+    child = sp.run(["nestix", "test"], cwd=root, env=env, capture_output=True, check=True, timeout=60)
+    assert child.stdout == b"\x1b[35mchild\x1b[0m\n", child
+    assert child.stderr == b"child: warning: keep unchanged\nSuccess: nestix test\n", child
     for disabled in (False, True):
         main.write_text(original + "\nfunc missingBody()\n")
         env = dict(os.environ, TERM="xterm-256color", REAL_GO=shutil.which("go"),
@@ -393,7 +404,7 @@ exec "$REAL_GO" "$@"
             data = bytearray()
 
             def expect(token):
-                while token not in data:
+                while token not in re.sub(rb"\x1b\[[0-9;]*m", b"", data):
                     assert select.select([reader], [], [], 40)[0], data
                     data.extend(reader.read(4096))
 

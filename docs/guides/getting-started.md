@@ -23,6 +23,8 @@ cd shop
 nestix g module users
 ~~~
 
+从 v0.1.1 起，项目名可用单个连字符分隔各段，例如 `nestix new nestix-app`。目录和 Go 模块路径都会保留 `nestix-app`，入口包仍为 `main`。进入项目后可直接执行 `nestix dev`，空项目尚未注册路由，请求返回 404 属于正常现象。下文仍以 shop 为例。
+
 在项目外也能用 `nestix --help` 查看命令，或用 `nestix help g module`、`nestix dev --help` 查看具体用法。查看帮助不会生成文件或启动应用。
 
 `new` 以目录名作为 Go 模块路径，写入 main.go、app.module.go、nestix.yaml、.gitignore、go.mod 和 go.sum。若使用自有模块路径，先运行 `go mod edit -module=example.com/shop`，同步调整下文的导入路径。CLI、nestix.yaml 的 cliVersion 和 go.mod 最终选中的框架版本须一致。
@@ -97,7 +99,9 @@ POST 和 PUT 要求 Content-Type 为 application/json，正文为不超过 1 MiB
 
 增删文件、改变构建配置、上次有错误或警告、产物失效等情况会触发全量分析。启用 Go 工作区、本地 replace 或自定义 GOFLAGS 时不复用。变更监听范围外的资源或工具链后请重启 dev。详见 [T20a-1](../reports/T20a-1.md) 和 [T20a-2/3](../reports/T20a-2-3.md)。
 
-状态行使用本地时间。终端中，灰色表示时间，青色表示编译进度，绿色表示成功，黄色表示提醒，红色表示失败。设置 `NO_COLOR=1` 或重定向标准错误即可获得纯文本状态行。应用自身的日志格式不受影响。
+状态行使用本地时间。从 v0.1.1 起，帮助页标题加粗，命令用青色，参数用黄色。CLI 日志用青色表示进度、绿色表示成功、黄色表示提醒、红色表示失败。颜色只用于提示，纯文本保留相同信息。
+
+标准输出和标准错误分别检测终端。管道或重定向只关闭对应流的颜色。设置非空的 `NO_COLOR`（如 `NO_COLOR=1`）或 `TERM=dumb` 可关闭两者的颜色。`new`、`g module` 和 `generate` 的成功提示写入标准输出，`test`、`build` 的成功提示和开发状态、诊断写入标准错误。应用和 Go 子进程的输出原样透传。
 
 例如，声明一个没有函数体的函数再修复，终端可能显示以下内容。
 

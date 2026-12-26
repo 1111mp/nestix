@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"runtime/debug"
 
@@ -11,11 +11,11 @@ import (
 func main() {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
-		fmt.Fprintln(os.Stderr, "nestix: missing CLI build information")
+		cli.PrintError(errors.New("missing CLI build information"))
 		os.Exit(1)
 	}
 	if err := cli.Run(os.Args[1:], info.Main.Version); err != nil {
-		fmt.Fprintln(os.Stderr, "nestix:", err)
+		cli.PrintError(err)
 		os.Exit(1)
 	}
 }

@@ -22,11 +22,25 @@ import (
 //go:embed templates/*/*.tmpl
 var templates embed.FS
 
-var packageName = regexp.MustCompile("^[a-z][a-z0-9_]*$")
+var (
+	packageName = regexp.MustCompile("^[a-z][a-z0-9_]*$")
+	projectName = regexp.MustCompile("^[a-z][a-z0-9_]*(-[a-z0-9_]+)*$")
+)
 
-func validateName(name string) error {
-	if !packageName.MatchString(name) || !filepath.IsLocal(name) || token.Lookup(name).IsKeyword() ||
-		name == "main" || name == "testdata" || name == "vendor" || name == "nestix" {
+func reservedName(name string) bool {
+	return !filepath.IsLocal(name) || token.Lookup(name).IsKeyword() ||
+		name == "main" || name == "testdata" || name == "vendor" || name == "nestix"
+}
+
+func validateProjectName(name string) error {
+	if !projectName.MatchString(name) || reservedName(name) {
+		return fmt.Errorf("invalid name %q: use a lowercase project name (optional single hyphens between segments)", name)
+	}
+	return nil
+}
+
+func validatePackageName(name string) error {
+	if !packageName.MatchString(name) || reservedName(name) {
 		return fmt.Errorf("invalid name %q: use a lowercase Go package name", name)
 	}
 	return nil
@@ -80,7 +94,7 @@ func createFiles(dir string, files map[string]string) error {
 }
 
 func newProject(name, version string) error {
-	if err := validateName(name); err != nil {
+	if err := validateProjectName(name); err != nil {
 		return err
 	}
 	if err := available(name); err != nil {
@@ -124,14 +138,14 @@ func newProject(name, version string) error {
 	if err := createFiles(name, files); err != nil {
 		return err
 	}
-	fmt.Printf("Created %s. Run: cd %s && nestix g module users\n", name, name)
+	created("%s. Run: cd %s && nestix g module users", name, name)
 	return nil
 }
 
 type moduleData struct{ Name, Model, Label, Code, ID string }
 
 func newModule(name, version string) error {
-	if err := validateName(name); err != nil {
+	if err := validatePackageName(name); err != nil {
 		return err
 	}
 	mod, err := os.ReadFile("go.mod")
@@ -162,6 +176,6 @@ func newModule(name, version string) error {
 	if err := createFiles(dir, files); err != nil {
 		return err
 	}
-	fmt.Printf("Created %s. In app.module.go import %q and add %s.Module to AppModule.Imports.\n", dir, modfile.ModulePath(mod)+"/internal/"+name, name)
+	created("%s. In app.module.go import %q and add %s.Module to AppModule.Imports.", dir, modfile.ModulePath(mod)+"/internal/"+name, name)
 	return nil
 }

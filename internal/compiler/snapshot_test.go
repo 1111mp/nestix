@@ -37,7 +37,7 @@ func main(){app.New(Root)}
 	}
 	for _, method := range []string{"", "func(*Second) Read(){}", ""} {
 		write(t, dir, "other/other.go", base+method)
-		full, err := generate(t.Context(), dir)
+		full, err := generate(t.Context(), dir, defaultWarning)
 		dirty := s.affected([]string{filepath.Join(dir, "other/other.go")})
 		if len(dirty) != 2 {
 			t.Fatalf("dirty: %v", dirty)
@@ -105,7 +105,7 @@ func TestModuleReorderAndFallback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := generate(t.Context(), dir)
+		want, err := generate(t.Context(), dir, defaultWarning)
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("after %s: %s vs %s: %v", imports, got, want, err)
 		}
