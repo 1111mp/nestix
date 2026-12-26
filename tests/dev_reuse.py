@@ -104,6 +104,17 @@ def exercise(mode, flags):
             print("MATCH", mode, commands, error or warnings or "clean", flush=True)
 
         check("u1")
+        orders = Path("internal/orders/controller.go")
+        original = orders.read_text()
+        for kind, source in [
+            ("route", original.replace("/orders", "/purchases")),
+            ("dto", original.replace('uri:"id"', 'uri:"id" json:"id"')),
+            ("inject", original.replace("Users users.Lookup", "Lookup users.Lookup").replace("c.Users", "c.Lookup")),
+            ("restore", original),
+        ]:
+            print("EDIT", mode, kind, flush=True)
+            orders.write_text(source)
+            check("u1", reuse=True)
         changed = service.replace("ID: id", 'ID: "one"')
         svc.write_text(service.replace("ID: id", 'ID: "intermediate"'))
         svc.write_text(changed)

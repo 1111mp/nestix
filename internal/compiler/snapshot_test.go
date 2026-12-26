@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,5 +56,69 @@ func main(){app.New(Root)}
 		} else if got, e := delta.render(); e != nil || !bytes.Equal(got, full) || err != nil || !bytes.Contains(full, []byte("Inputs:")) {
 			t.Fatalf("missing injection: %v", err)
 		}
+	}
+}
+
+func TestModuleReorderAndFallback(t *testing.T) {
+	dir := fixture(t)
+	const root = `package main
+ import (
+ app "github.com/1111mp/gin-app"
+ "shop.test/store/a"
+ "shop.test/store/b"
+ )
+ var Root=app.Module{Imports:[]app.Module{a.M,b.M}}
+ func main(){app.New(Root)}
+ `
+	for _, name := range []string{"a", "b"} {
+		write(t, dir, name+"/module.go", "package "+name+`
+ import app "github.com/1111mp/gin-app"
+ type Service struct{}
+ type Consumer struct{ S *Service `+"\x60inject:\"\"\x60"+` }
+ var M=app.Module{Providers:[]any{Consumer{},Service{}}}
+ `)
+	}
+	write(t, dir, "main.go", root)
+	var s Snapshot
+	g, err := loadSnapshot(t.Context(), dir, &s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = g.render(); err != nil {
+		t.Fatal(err)
+	}
+	if s.affected([]string{"unknown.go"}) != nil {
+		t.Fatal("unknown edit accepted")
+	}
+	file := filepath.Join(dir, "main.go")
+	dirty := s.affected([]string{file})
+	if len(dirty) != 1 {
+		t.Fatalf("dirty: %v", dirty)
+	}
+	for _, imports := range []string{"b.M,a.M", "a.M,b.M"} {
+		write(t, dir, "main.go", strings.Replace(root, "a.M,b.M", imports, 1))
+		next, err := s.reload(t.Context(), dirty)
+		if err != nil || next == nil || len(next.reused) != 2 {
+			t.Fatalf("expected two reused modules, got %v: %v", next, err)
+		}
+		got, err := next.render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := generate(t.Context(), dir)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("after %s: %s vs %s: %v", imports, got, want, err)
+		}
+	}
+	for _, src := range []string{"//go:build ignore\n\n" + root, strings.Replace(root, "import (", "import (\n_ \"fmt\"", 1)} {
+		write(t, dir, "main.go", src)
+		if next, _ := s.reload(t.Context(), dirty); next != nil {
+			t.Fatal("metadata change accepted")
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if next, _ := s.reload(ctx, dirty); next != nil {
+		t.Fatal("cancelled update accepted")
 	}
 }

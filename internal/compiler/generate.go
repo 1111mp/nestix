@@ -173,7 +173,7 @@ func (r Revision) Build(ctx context.Context, dir, output string) (Snapshot, erro
 		return Snapshot{}, err
 	}
 	if _, err = publish(ctx, dir, src, output); err != nil {
-		if g.dirty == nil {
+		if _, validation := err.(buildFailure); g.dirty == nil || !validation {
 			return Snapshot{}, err
 		}
 		if err = discard(ctx, output); err != nil {
@@ -210,6 +210,10 @@ func overlay(file string) []byte {
 	data, _ := json.Marshal(map[string]map[string]string{"Replace": {virtual: file}})
 	return data
 }
+
+// Only compiler failures warrant a second analysis. A staging or atomic
+// publication error must never retry an already completed validation build.
+type buildFailure struct{ error }
 
 func publish(ctx context.Context, dir string, src []byte, output string) (string, error) {
 	if _, err := os.Lstat(filepath.Join(dir, virtual)); !errors.Is(err, os.ErrNotExist) {
@@ -265,7 +269,7 @@ func publish(ctx context.Context, dir string, src []byte, output string) (string
 			return "", fmt.Errorf("validate assembly: %w", err)
 		}
 		if output != os.DevNull {
-			return "", errors.New(detail)
+			return "", buildFailure{errors.New(detail)}
 		}
 		return "", fmt.Errorf("validate assembly: %w: %s", err, detail)
 	}
