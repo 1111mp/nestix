@@ -37,7 +37,7 @@ type Input struct {
 // @GET /:id
 func (*Check) Get(context.Context, Input) (string,error) { return "",nil }
 ''')
-with server(port, "ginapp", "dev") as (expect, _):
+with server(port, "nestix", "dev") as (expect, _):
     warnings = []
     while True:
         line = expect(("warning:", "Compilation successful.", "Compilation failed.", "Application running"))

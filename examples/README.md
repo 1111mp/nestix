@@ -1,4 +1,4 @@
-# gin-app 示例 · Examples
+# Nestix 示例 · Examples
 
 每个目录都是独立的 Go 模块。按顺序学习，或直接进入感兴趣的目录。示例只用内存，无需数据库、Redis 或其他服务。
 
@@ -32,7 +32,7 @@ From the repository root, install the unpublished CLI in a **new** directory out
 
 ~~~sh
 repo="$PWD"
-preview="$HOME/ginapp-examples"
+preview="$HOME/nestix-examples"
 make try TRY_DIR="$preview" &&
 cd "$preview/shop" &&
 . ../activate &&
@@ -43,7 +43,7 @@ cd "$repo"
 
 ~~~sh
 cd examples/01-hello-world
-ginapp dev
+nestix dev
 ~~~
 
 另开终端请求接口。Stop with Ctrl+C before switching examples. All examples use port 8080.
@@ -53,7 +53,7 @@ curl -i http://127.0.0.1:8080/api/hello/world
 # 200 "Hello, World!"
 ~~~
 
-在已激活的终端按 Ctrl+C 后执行 `ginapp test` 和 `ginapp build`。可执行文件为 `bin/<目录名>`。切换时执行 `cd ../02-controller`，再按该目录的 README 操作。生成目录 .ginapp 和 bin 不入库。
+在已激活的终端按 Ctrl+C 后执行 `nestix test` 和 `nestix build`。可执行文件为 `bin/<目录名>`。切换时执行 `cd ../02-controller`，再按该目录的 README 操作。生成目录 .nestix 和 bin 不入库。
 
 ## 回归验证
 

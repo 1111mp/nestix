@@ -4,7 +4,7 @@
 
 [根模块](app.module.go) 的 `Providers` 列出 `Service{}`，`Controllers` 列出 `Controller{}`。生成器为前者创建 `*Service`，再按类型填入[控制器](controller.go) 中标了 `inject:""` 的 Service 字段。只有控制器提供 HTTP 路由。
 
-在副本中移除 Providers 这一行，再执行 `ginapp generate`，观察缺少依赖的诊断。[单测](controller_test.go) 则直接为控制器传入服务。
+在副本中移除 Providers 这一行，再执行 `nestix generate`，观察缺少依赖的诊断。[单测](controller_test.go) 则直接为控制器传入服务。
 
 ## 运行
 
@@ -12,9 +12,9 @@
 
 ~~~sh
 cd examples/03-provider
-ginapp test
-ginapp build
-ginapp dev
+nestix test
+nestix build
+nestix dev
 ~~~
 
 另开终端请求，预期 HTTP 200。

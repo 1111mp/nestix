@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 export GOWORK=off
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/ginapp-cross.XXXXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/nestix-cross.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 . ./scripts/local-proxy.sh
 cache=$(go env GOMODCACHE)
@@ -15,19 +15,19 @@ PYTHON
 )
 export GOPROXY="$urls,$(go env GOPROXY)"
 export GOMODCACHE="$tmp/modcache" GONOSUMDB="$module" GONOPROXY=none
-GOBIN="$tmp/tools" go install "$module/cmd/ginapp@$version"
+GOBIN="$tmp/tools" go install "$module/cmd/nestix@$version"
 mkdir "$tmp/shop"
-cp -R examples/08-shop/*.go examples/08-shop/go.mod examples/08-shop/go.sum examples/08-shop/ginapp.yaml examples/08-shop/internal "$tmp/shop/"
-(cd "$tmp/shop" && "$tmp/tools/ginapp" generate)
+cp -R examples/08-shop/*.go examples/08-shop/go.mod examples/08-shop/go.sum examples/08-shop/nestix.yaml examples/08-shop/internal "$tmp/shop/"
+(cd "$tmp/shop" && "$tmp/tools/nestix" generate)
 for target in darwin/amd64 linux/arm64 linux/amd64 windows/amd64; do
     export GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0
     out="$tmp/$target"
     mkdir -p "$out"
     echo "Building $target"
     go build -mod=readonly ./...
-    go build -mod=readonly -o "$out/" ./cmd/ginapp
+    go build -mod=readonly -o "$out/" ./cmd/nestix
     go build -o "$out/" scripts/testdata/go.go
     go test -mod=readonly -c -o "$out/" ./internal/cli ./internal/runtime ./internal/watcher
-    (cd "$tmp/shop" && go build -mod=readonly -overlay=.ginapp/generated/overlay.json -o "$out/" .)
+    (cd "$tmp/shop" && go build -mod=readonly -overlay=.nestix/generated/overlay.json -o "$out/" .)
     file "$out"/*
 done

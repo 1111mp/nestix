@@ -14,7 +14,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/1111mp/gin-app/internal/launch"
+	"github.com/1111mp/nestix/internal/launch"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 )
@@ -26,7 +26,7 @@ var packageName = regexp.MustCompile("^[a-z][a-z0-9_]*$")
 
 func validateName(name string) error {
 	if !packageName.MatchString(name) || !filepath.IsLocal(name) || token.Lookup(name).IsKeyword() ||
-		name == "main" || name == "testdata" || name == "vendor" || name == "ginapp" {
+		name == "main" || name == "testdata" || name == "vendor" || name == "nestix" {
 		return fmt.Errorf("invalid name %q: use a lowercase Go package name", name)
 	}
 	return nil
@@ -87,18 +87,18 @@ func newProject(name, version string) error {
 		return err
 	}
 	if !semver.IsValid(version) || semver.Canonical(version) != version {
-		return fmt.Errorf("install a versioned CLI: go install %s/cmd/ginapp@<version>", launch.Framework)
+		return fmt.Errorf("install a versioned CLI: go install %s/cmd/nestix@<version>", launch.Framework)
 	}
 	files := map[string]string{
 		"go.mod":      fmt.Sprintf("module %s\n\ngo 1.26.4\n\nrequire %s %s\n", name, launch.Framework, version),
-		"ginapp.yaml": "cliVersion: " + version + "\n",
-		".gitignore":  "/.ginapp/\n/bin/\n",
+		"nestix.yaml": "cliVersion: " + version + "\n",
+		".gitignore":  "/.nestix/\n/bin/\n",
 	}
 	if err := renderFiles("project", nil, files); err != nil {
 		return err
 	}
 	// Resolve dependencies before publishing anything in the user's directory.
-	tmp, err := os.MkdirTemp("", "ginapp-new-*")
+	tmp, err := os.MkdirTemp("", "nestix-new-*")
 	if err != nil {
 		return err
 	}
@@ -124,7 +124,7 @@ func newProject(name, version string) error {
 	if err := createFiles(name, files); err != nil {
 		return err
 	}
-	fmt.Printf("Created %s. Run: cd %s && ginapp g module users\n", name, name)
+	fmt.Printf("Created %s. Run: cd %s && nestix g module users\n", name, name)
 	return nil
 }
 

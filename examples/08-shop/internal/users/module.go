@@ -1,8 +1,8 @@
 package users
 
-import "github.com/1111mp/gin-app"
+import "github.com/1111mp/nestix"
 
 // @Discover
-var Module = ginapp.Module{
-	Exports: []any{ginapp.Export[Lookup]()},
+var Module = nestix.Module{
+	Exports: []any{nestix.Export[Lookup]()},
 }

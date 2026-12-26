@@ -55,7 +55,7 @@ func TestBusinessEdit(t *testing.T) {
 
 func TestDevArtifacts(t *testing.T) {
 	dir := t.TempDir()
-	gen := filepath.Join(dir, ".ginapp", "generated")
+	gen := filepath.Join(dir, ".nestix", "generated")
 	if err := os.MkdirAll(gen, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestDevArtifacts(t *testing.T) {
 	if cachedAssembly(dir, key) != nil {
 		t.Fatal("missing overlay")
 	}
-	put("overlay.json", overlay(".ginapp/generated/assembly.go"))
+	put("overlay.json", overlay(".nestix/generated/assembly.go"))
 	if cachedAssembly(dir, key) == nil || cachedAssembly(dir, "bad") != nil {
 		t.Fatal("digest mismatch")
 	}

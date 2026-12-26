@@ -14,8 +14,8 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const framework = "github.com/1111mp/gin-app"
-const direct = "use a direct reference such as ginapp.New(AppModule) or Imports: []ginapp.Module{users.Module} to a package-level ginapp.Module literal"
+const framework = "github.com/1111mp/nestix"
+const direct = "use a direct reference such as nestix.New(AppModule) or Imports: []nestix.Module{users.Module} to a package-level nestix.Module literal"
 
 // Graph retains source and type information for generation. Both lists are in
 // dependency-first order, with ties broken by source declaration order.
@@ -160,7 +160,7 @@ type analyzer struct {
 }
 
 func visitConsumers(entry *packages.Package, visit func(*packages.Package)) {
-	// A package may write an imported declaration without importing ginapp
+	// A package may write an imported declaration without importing nestix
 	// directly. Index the reverse dependency closure, skipping the framework itself.
 	consumers := map[string]bool{framework: true}
 	packages.Visit([]*packages.Package{entry}, func(p *packages.Package) bool {
@@ -214,17 +214,17 @@ func analyzeRevision(entry *packages.Package, s *Snapshot, dirty map[string]bool
 					continue
 				}
 				if root != nil {
-					return nil, fmt.Errorf("%s: multiple ginapp.New calls, first at %s", entry.Fset.Position(c.Pos()), entry.Fset.Position(root.Pos()))
+					return nil, fmt.Errorf("%s: multiple nestix.New calls, first at %s", entry.Fset.Position(c.Pos()), entry.Fset.Position(root.Pos()))
 				}
 				root = c
 			}
 		}
 	}
 	if root == nil {
-		return nil, fmt.Errorf("%s: missing ginapp.New in main, %s", entry.PkgPath, direct)
+		return nil, fmt.Errorf("%s: missing nestix.New in main, %s", entry.PkgPath, direct)
 	}
 	var err error
-	a.graph.Root, err = a.module(entry, root.Args[0], "main -> ginapp.New")
+	a.graph.Root, err = a.module(entry, root.Args[0], "main -> nestix.New")
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +375,7 @@ func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string) (*Modul
 			case "Exports":
 				t := exportType(p, item)
 				if t == nil || !types.IsInterface(t) {
-					return nil, fmt.Errorf("%s: %s: expected ginapp.Export[Interface]()", at, chain)
+					return nil, fmt.Errorf("%s: %s: expected nestix.Export[Interface]()", at, chain)
 				}
 				for _, prev := range m.Exports {
 					if types.Identical(prev.Type, t) {

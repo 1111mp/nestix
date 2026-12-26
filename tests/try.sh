@@ -3,18 +3,18 @@
 set -eu
 cd "$(dirname "$0")/.."
 repo=$PWD
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/ginapp-try.XXXXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/nestix-try.XXXXXXXX")
 trap 'chmod -R u+w "$scratch"; rm -rf "$scratch"' EXIT
 export TRY_DIR="$scratch/local preview"
 make try TRY_DIR="$TRY_DIR"
 (
     cd "$TRY_DIR/shop"
     . ../activate
-    test "$(command -v ginapp)" = "$(cd .. && pwd -P)/tools/ginapp"
+    test "$(command -v nestix)" = "$(cd .. && pwd -P)/tools/nestix"
     test "$(go env GOWORK)" = off
-    test "$(go list -m -f '{{if .Replace}}replace{{end}}' github.com/1111mp/gin-app)" = ""
+    test "$(go list -m -f '{{if .Replace}}replace{{end}}' github.com/1111mp/nestix)" = ""
     cp app.module.go "$scratch/before"
-    ginapp g module users
+    nestix g module users
     cmp app.module.go "$scratch/before"
     awk '/^~~~go$/ {show=1; next} /^~~~$/ {show=0} show' "$repo/docs/guides/getting-started.md" >app.module.go
     gofmt -w app.module.go
@@ -45,11 +45,11 @@ example, = (block.split("\n```", 1)[0] for block in guide.split("```go\n")[1:]
 
 controller = Path("internal/users/controller.go")
 original = controller.read_text()
-with subprocess.Popen(["ginapp", "dev"], stdout=subprocess.PIPE,
+with subprocess.Popen(["nestix", "dev"], stdout=subprocess.PIPE,
                       stderr=subprocess.STDOUT, text=True) as proc:
 
     def timeout(*_):
-        raise TimeoutError("ginapp dev did not become ready")
+        raise TimeoutError("nestix dev did not become ready")
 
     signal.signal(signal.SIGALRM, timeout)
     try:
@@ -65,7 +65,7 @@ with subprocess.Popen(["ginapp", "dev"], stdout=subprocess.PIPE,
                         raise AssertionError(addr)
                     break
             else:
-                raise RuntimeError("ginapp dev exited early")
+                raise RuntimeError("nestix dev exited early")
             signal.alarm(0)
             for path in ("users", "members"):
                 conn = HTTPConnection(addr, timeout=3)
@@ -90,6 +90,6 @@ with subprocess.Popen(["ginapp", "dev"], stdout=subprocess.PIPE,
     if proc.returncode:
         raise RuntimeError(proc.returncode)
 PYTHON
-ginapp test
-ginapp build
+nestix test
+nestix build
 test -x bin/shop

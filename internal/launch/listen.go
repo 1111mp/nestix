@@ -33,7 +33,7 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 		return nil, err
 	}
 	os.Unsetenv(ReadyMarker)
-	ready := os.NewFile(uintptr(fd), "ginapp-ready")
+	ready := os.NewFile(uintptr(fd), "nestix-ready")
 	defer ready.Close()
 	enc := json.NewEncoder(ready)
 	ln, err := cfg.Listen(ctx, "tcp", addr)

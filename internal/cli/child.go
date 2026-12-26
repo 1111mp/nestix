@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/1111mp/gin-app/internal/launch"
+	"github.com/1111mp/nestix/internal/launch"
 )
 
 type child struct {

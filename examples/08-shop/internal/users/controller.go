@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/1111mp/gin-app/route"
+	"github.com/1111mp/nestix/route"
 )
 
 // @Controller /users

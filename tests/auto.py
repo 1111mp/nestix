@@ -63,14 +63,14 @@ with socket.socket() as sock:
     port = sock.getsockname()[1]
 main.write_text(main.read_text().replace(":8080", f"{HOST}:{port}"))
 os.environ["GIN_MODE"] = "release"
-run("ginapp", "test")
-assembly = Path(".ginapp/generated/assembly.go")
+run("nestix", "test")
+assembly = Path(".nestix/generated/assembly.go")
 snapshot = assembly.read_bytes()
-run("ginapp", "build")
+run("nestix", "build")
 assert assembly.read_bytes() == snapshot
 trace_application()
 for flags in ([], ["--watch=poll"]):
-    with server(port, "ginapp", "dev", *flags) as (expect, proc):
+    with server(port, "nestix", "dev", *flags) as (expect, proc):
         expect("Application running at")
         pid = application_pid()
         http(port, "orders")

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/1111mp/gin-app/internal/launch"
+	"github.com/1111mp/nestix/internal/launch"
 )
 
 func TestInvalidCommands(t *testing.T) {
@@ -32,7 +32,7 @@ func TestVersionWithoutProject(t *testing.T) {
 		var out strings.Builder
 		root.SetOut(&out)
 		root.SetArgs([]string{"--version"})
-		if err := root.Execute(); err != nil || out.String() != "ginapp version "+version+"\n" {
+		if err := root.Execute(); err != nil || out.String() != "nestix version "+version+"\n" {
 			t.Fatalf("version %q: %v, output %q", version, err, out.String())
 		}
 	}
@@ -71,12 +71,12 @@ func TestVersionPin(t *testing.T) {
 		}
 	}
 	for _, cfg := range []string{"", "cliVersion: latest", "cliVersion: v1", "cliVersion: v1.2.3\ncliVersion: v1.2.4", "cliVersion: v1.2.3\n---\n{}", "version: v1.2.3"} {
-		write("ginapp.yaml", cfg)
-		if err := preflight("v1.2.3"); err == nil || !strings.Contains(err.Error(), "ginapp.yaml") {
+		write("nestix.yaml", cfg)
+		if err := preflight("v1.2.3"); err == nil || !strings.Contains(err.Error(), "nestix.yaml") {
 			t.Errorf("%q: %v", cfg, err)
 		}
 	}
-	write("ginapp.yaml", "cliVersion: v1.2.3")
+	write("nestix.yaml", "cliVersion: v1.2.3")
 	write("go.mod", "module shop.test/app\n\ngo 1.26.4\nrequire "+launch.Framework+" v1.2.3\nreplace "+launch.Framework+" => ./local\n")
 	if err := os.Mkdir("local", 0755); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestVersionPin(t *testing.T) {
 
 func TestScaffoldRejectsUnsafeInput(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, name := range []string{"", "..", "a/b", "../users", "/tmp/shop", "x\\y", "_blank", "0abc", "a-b", "main", "vendor", "testdata", "type", "ginapp", "a\nb"} {
+	for _, name := range []string{"", "..", "a/b", "../users", "/tmp/shop", "x\\y", "_blank", "0abc", "a-b", "main", "vendor", "testdata", "type", "nestix", "a\nb"} {
 		for _, args := range [][]string{{"new", name}, {"g", "module", name}} {
 			if err := Run(args, "v1.2.3"); err == nil || !strings.Contains(err.Error(), "invalid name") {
 				t.Errorf("%q: %v", args, err)

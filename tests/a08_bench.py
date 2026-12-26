@@ -31,7 +31,7 @@ def prepare(tmp, ref):
     shop = tmp / "examples/08-shop"
     if not shop.is_dir():  # The pinned pre-A08 baseline predates the migration.
         shop = tmp / "tests" / "shop"
-    sp.run(["go", "install", MODULE + "/cmd/ginapp@" + VERSION], cwd=tmp, env=env, check=True)
+    sp.run(["go", "install", MODULE + "/cmd/nestix@" + VERSION], cwd=tmp, env=env, check=True)
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
@@ -54,7 +54,7 @@ def verify(port, route, value):
 
 def start(stack, shop, port, env):
     os.chdir(shop)
-    expect, _ = stack.enter_context(server(port, str(shop.parents[1] / "tools/ginapp"), "dev", env=env))
+    expect, _ = stack.enter_context(server(port, str(shop.parents[1] / "tools/nestix"), "dev", env=env))
     expect(("dev: serving ", "Application running at "))
     verify(port, "users", "u1")
     controller = shop / "internal/users/controller.go"
@@ -101,5 +101,5 @@ def benchmark(tmp):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="ginapp-a08-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="nestix-a08-") as tmp:
         benchmark(Path(tmp).resolve())

@@ -38,8 +38,8 @@ def prepare(style, port):
             if folder != orders:
                 registration += "Providers: []any{Service{}},"
                 edit(folder / "service.go", "// @Provider\n", "")
-            edit(folder / "module.go", "// @Discover\nvar Module = ginapp.Module{",
-                 "var Module = ginapp.Module{\n" + registration)
+            edit(folder / "module.go", "// @Discover\nvar Module = nestix.Module{",
+                 "var Module = nestix.Module{\n" + registration)
     controller = orders / "controller.go"
     edit(controller, '"context"', '''"context"
     "shop.test/store/internal/products"''')
@@ -55,14 +55,14 @@ def prepare(style, port):
         dep = "Users"
         edit(controller, "type Controller struct {", "type Controller struct {\n Last products.Lookup")
         # Compare generated constructors across a one-field-only change.
-        run("ginapp", "generate")
-        assembly = Path(".ginapp/generated/assembly.go")
+        run("nestix", "generate")
+        assembly = Path(".nestix/generated/assembly.go")
         assert "Products:" not in assembly.read_text()
         edit(controller, " Last products.Lookup", ' Products products.Lookup `inject:""`\n Last products.Lookup')
-        run("ginapp", "generate")
+        run("nestix", "generate")
         assert "Products:" in assembly.read_text() and "Last:" not in assembly.read_text()
     # Exercise the new field in the live binary. Keep the original direct Go unit test.
-    edit(controller, '"context"', '"context"; "errors"; "github.com/1111mp/gin-app/route"')
+    edit(controller, '"context"', '"context"; "errors"; "github.com/1111mp/nestix/route"')
     edit(controller, f"return c.{dep}.Get(ctx, in.ID)", f"""
     u, err := c.{dep}.Get(ctx, in.ID)
     if errors.Is(err, users.ErrNotFound) {{
@@ -102,14 +102,14 @@ def probe(port, proc, route, key, status, expected):
 
 
 def generated():
-    return {p.name: p.read_bytes() for p in Path(".ginapp/generated").iterdir()}
+    return {p.name: p.read_bytes() for p in Path(".nestix/generated").iterdir()}
 
 
 def check(tmp, style):
     source = tmp / ("legacy" if style == "legacy" else "shop")
     project = tmp / "a08" / style / "shop"
     project.mkdir(parents=True)
-    for name in ("main.go", "app.module.go", "go.mod", "go.sum", "ginapp.yaml"):
+    for name in ("main.go", "app.module.go", "go.mod", "go.sum", "nestix.yaml"):
         shutil.copy(source / name, project)
     shutil.copytree(source / "internal", project / "internal")
     os.chdir(project)
@@ -117,11 +117,11 @@ def check(tmp, style):
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
     prepare(style, port)
-    run("ginapp", "test")
+    run("nestix", "test")
     snapshot = generated()
-    run("ginapp", "build")
+    run("nestix", "build")
     assert generated() == snapshot
-    run("ginapp", "generate")
+    run("nestix", "generate")
     assert generated() == snapshot
     isolated = project.parent / "isolated"
     isolated.mkdir()

@@ -1,8 +1,8 @@
-# gin-app
+# Nestix
 
-[中文](README.zh-CN.md) · [Getting started (中文)](docs/guides/getting-started.md) · [Examples](examples/README.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
+[中文](README.zh-CN.md) · [Migrating a preview project (中文)](docs/guides/getting-started.md#从旧预览版迁移到-nestix) · [Getting started (中文)](docs/guides/getting-started.md) · [Examples](examples/README.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
 
-gin-app is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET, POST, PUT and DELETE handlers. Generated files stay under the application's ignored `.ginapp/` directory.
+Nestix is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET, POST, PUT and DELETE handlers. Generated files stay under the application's ignored `.nestix/` directory.
 
 Register types or constructors explicitly in `Module`. Scaffolded modules opt into package-local discovery with `@Discover`. Mark dependencies with `inject:""`. See the [migration guide](docs/guides/getting-started.md#从手写构造迁移).
 
@@ -10,13 +10,13 @@ Register types or constructors explicitly in `Module`. Scaffolded modules opt in
 
 The development snapshot is **unpublished**. On macOS or Linux, use Go 1.26.4+, Make, Python 3 and a POSIX shell. From this repository's root, choose one path.
 
-- **Build your own API** with the [step-by-step guide](docs/guides/getting-started.md). Run the following once, then [import users in app.module.go](docs/guides/getting-started.md#显式接入-users) before starting `ginapp dev`.
+- **Build your own API** with the [step-by-step guide](docs/guides/getting-started.md). Run the following once, then [import users in app.module.go](docs/guides/getting-started.md#显式接入-users) before starting `nestix dev`.
 
 ~~~sh
 make try
-cd "$HOME/ginapp-try/shop"
+cd "$HOME/nestix-try/shop"
 . ../activate
-ginapp g module users
+nestix g module users
 ~~~
 
 - **Explore [eight runnable examples](examples/README.md)** from Hello World to a JSON CRUD API. Try `(cd examples/01-hello-world && go test ./...)` before installing the CLI. Run `make examples` for end-to-end checks.
@@ -31,13 +31,13 @@ ginapp g module users
 | Path | Purpose |
 | --- | --- |
 | Root and `route/` | Application API, module declarations and HTTP contracts |
-| `cmd/ginapp/`, `internal/cli/` | CLI entry, scaffolding and commands |
+| `cmd/nestix/`, `internal/cli/` | CLI entry, scaffolding and commands |
 | `internal/compiler/` | Module graph, diagnostics and code generation |
 | `internal/runtime/`, `internal/adapter/gin/` | Fx lifecycle and Gin request handling |
 | `internal/watcher/`, `internal/launch/` | File watching and process handoff |
 | `examples/` | Eight standalone Go modules |
 | `tests/` | Import boundaries and integration checks |
 
-Run `make check` for vet, race detection, the full test suite and module consistency. `make build` compiles a local CLI to `bin/ginapp`. Scaffolding requires a versioned installation.
+Run `make check` for vet, race detection, the full test suite and module consistency. `make build` compiles a local CLI to `bin/nestix`. Scaffolding requires a versioned installation.
 
-The [former application template](https://github.com/1111mp/gin-app/tree/template) lives on its own branch. See [T09](docs/reports/T09.md) for the test migration and recovery procedure.
+The [former application template](https://github.com/1111mp/nestix/tree/template) lives on its own branch. See [T09](docs/reports/T09.md) for the test migration and recovery procedure.

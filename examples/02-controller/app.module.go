@@ -1,7 +1,7 @@
 package main
 
-import "github.com/1111mp/gin-app"
+import "github.com/1111mp/nestix"
 
-var AppModule = ginapp.Module{
+var AppModule = nestix.Module{
 	Controllers: []any{Controller{}},
 }

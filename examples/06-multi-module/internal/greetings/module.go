@@ -2,8 +2,8 @@ package greetings
 
 import (
 	"example.com/06-multi-module/internal/names"
-	"github.com/1111mp/gin-app"
+	"github.com/1111mp/nestix"
 )
 
 // @Discover
-var Module = ginapp.Module{Imports: []ginapp.Module{names.Module}}
+var Module = nestix.Module{Imports: []nestix.Module{names.Module}}

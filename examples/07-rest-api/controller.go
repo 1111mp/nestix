@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"github.com/1111mp/gin-app/route"
+	"github.com/1111mp/nestix/route"
 )
 
 // @Controller /

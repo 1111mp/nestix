@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/1111mp/gin-app/internal/launch"
+	"github.com/1111mp/nestix/internal/launch"
 	"go.uber.org/fx"
 )
 
@@ -66,7 +66,7 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 			OnStart: func(ctx context.Context) error {
 				ln, err := launch.Listen(ctx, addr)
 				if err != nil {
-					return fmt.Errorf("ginapp: listen %s: %w", addr, err)
+					return fmt.Errorf("nestix: listen %s: %w", addr, err)
 				}
 				go func() {
 					defer close(s.served)
@@ -94,7 +94,7 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 // rollback, so a shutdown signal must not invalidate that context.
 func (s *Server) Run(ctx context.Context) error {
 	if !s.used.CompareAndSwap(false, true) {
-		return errors.New("ginapp: server already run")
+		return errors.New("nestix: server already run")
 	}
 	if err := ctx.Err(); err != nil {
 		return err

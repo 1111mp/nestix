@@ -1,9 +1,9 @@
 package names
 
-import "github.com/1111mp/gin-app"
+import "github.com/1111mp/nestix"
 
 // @Discover
-var Module = ginapp.Module{Exports: []any{ginapp.Export[Formatter]()}}
+var Module = nestix.Module{Exports: []any{nestix.Export[Formatter]()}}
 
 type Formatter interface{ Format(string) string }
 

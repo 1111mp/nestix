@@ -14,7 +14,7 @@ import (
 // Run by tests/shop.sh after installing the real framework in a clean module
 // cache. No source overlays, replace directives or workspace are involved.
 func TestStandaloneShop(t *testing.T) {
-	dir := os.Getenv("GINAPP_TEST_SHOP")
+	dir := os.Getenv("NESTIX_TEST_SHOP")
 	if dir == "" {
 		t.Skip("run tests/shop.sh for the isolated application")
 	}
@@ -68,7 +68,7 @@ func fixture(t *testing.T) string {
 }
 
 const prelude = `package main
-import app "github.com/1111mp/gin-app"
+import app "github.com/1111mp/nestix"
 type Lookup interface{Find()}
 type Alias = Lookup
 type Other interface{Find()}
@@ -179,7 +179,7 @@ func TestMatrix(t *testing.T) {
 func TestDiamond(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "shared/module.go", `package shared
- import g "github.com/1111mp/gin-app"
+ import g "github.com/1111mp/nestix"
  type Lookup interface{ Find() }
  type service struct{}
  func (*service)Find(){}
@@ -187,14 +187,14 @@ func TestDiamond(t *testing.T) {
  var Module=g.Module{Providers:[]any{New},Exports:[]any{g.Export[Lookup]()}}`)
 	for _, branch := range []string{"left", "right"} {
 		write(t, dir, branch+"/module.go", `package branch
- import g "github.com/1111mp/gin-app"
+ import g "github.com/1111mp/nestix"
  import "shop.test/store/shared"
  type Service struct{}
  func New(shared.Lookup)*Service{return nil}
  var Module=g.Module{Imports:[]g.Module{shared.Module,shared.Module},Providers:[]any{New}}`)
 	}
 	write(t, dir, "main.go", `package main
- import g "github.com/1111mp/gin-app"
+ import g "github.com/1111mp/nestix"
  import a "shop.test/store/left"
  import b "shop.test/store/right"
  var Root=g.Module{Imports:[]g.Module{a.Module,b.Module,a.Module}}
@@ -230,12 +230,12 @@ func TestDiamond(t *testing.T) {
 	}
 }
 
-// A side-effect import can mutate a module without importing ginapp. A
+// A side-effect import can mutate a module without importing nestix. A
 // controller's defining package can also be independent of the framework.
 func TestSelectiveLoad(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "main.go", `package main
-import app "github.com/1111mp/gin-app"
+import app "github.com/1111mp/nestix"
 import "shop.test/store/features"
 import _ "shop.test/store/hooks"
 func main(){ app.New(features.Module) }`)
@@ -243,7 +243,7 @@ func main(){ app.New(features.Module) }`)
 import "shop.test/store/features"
 func init(){ features.Module.Controllers = nil }`)
 	const feature = `package features
-import app "github.com/1111mp/gin-app"
+import app "github.com/1111mp/nestix"
 var Module = app.Module{}`
 	write(t, dir, "features/module.go", feature)
 	if _, err := Analyze(dir); err == nil || !strings.Contains(err.Error(), "hooks.go:3:") || !strings.Contains(err.Error(), "dynamic module modification") {
@@ -258,7 +258,7 @@ var Module = app.Module{}`
 		t.Fatal("loaded framework syntax for a simple module")
 	}
 	write(t, dir, "features/module.go", `package features
-import app "github.com/1111mp/gin-app"
+import app "github.com/1111mp/nestix"
 import "shop.test/store/api"
 var Module = app.Module{Controllers: []any{api.New}}`)
 	const api = `package api
@@ -286,7 +286,7 @@ func (*Controller) Data(context.Context, struct{})(string,error){return "",nil}`
 func TestExternalConstructorDiagnostic(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "main.go", `package main
-import app "github.com/1111mp/gin-app"
+import app "github.com/1111mp/nestix"
 import "shop.test/store/services"
 var Root = app.Module{Providers: []any{services.New}}
 func main(){ app.New(Root) }`)

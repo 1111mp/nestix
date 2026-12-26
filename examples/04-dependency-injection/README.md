@@ -15,9 +15,9 @@
 
 ~~~sh
 cd examples/04-dependency-injection
-ginapp test
-ginapp build
-ginapp dev
+nestix test
+nestix build
+nestix dev
 ~~~
 
 另开终端请求，预期 HTTP 200。

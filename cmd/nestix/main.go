@@ -5,17 +5,17 @@ import (
 	"os"
 	"runtime/debug"
 
-	"github.com/1111mp/gin-app/internal/cli"
+	"github.com/1111mp/nestix/internal/cli"
 )
 
 func main() {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
-		fmt.Fprintln(os.Stderr, "ginapp: missing CLI build information")
+		fmt.Fprintln(os.Stderr, "nestix: missing CLI build information")
 		os.Exit(1)
 	}
 	if err := cli.Run(os.Args[1:], info.Main.Version); err != nil {
-		fmt.Fprintln(os.Stderr, "ginapp:", err)
+		fmt.Fprintln(os.Stderr, "nestix:", err)
 		os.Exit(1)
 	}
 }

@@ -10,9 +10,9 @@
 
 ~~~sh
 cd examples/07-rest-api
-ginapp test
-ginapp build
-ginapp dev
+nestix test
+nestix build
+nestix dev
 ~~~
 
 在新进程启动后，另开终端按顺序运行。每条命令下方是预期状态和正文。

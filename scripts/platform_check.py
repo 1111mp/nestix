@@ -103,8 +103,8 @@ def create(tmp):
                       GONOSUMDB=MODULE, GONOPROXY="none", GOWORK="off", GIN_MODE="release",
                       PATH=str(tools) + os.pathsep + os.environ["PATH"])
     os.chdir(tmp)
-    run("go", "install", MODULE + "/cmd/ginapp@" + VERSION)
-    cli = str(tools / ("ginapp" + EXE))
+    run("go", "install", MODULE + "/cmd/nestix@" + VERSION)
+    cli = str(tools / ("nestix" + EXE))
     run(cli, "new", "shop")
     os.chdir("shop")
     return cli
@@ -283,9 +283,9 @@ def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
         else:
             run("ps", "-o", "pid,rss,%cpu,comm", "-p", pid + "," + str(supervisor.pid))
         # A failed worker must preserve both the last assembly and live PID.
-        assembly = Path(".ginapp/generated/assembly.go")
+        assembly = Path(".nestix/generated/assembly.go")
         valid = assembly.read_bytes()
-        config = Path("ginapp.yaml")
+        config = Path("nestix.yaml")
         pin = config.read_bytes()
         config.write_text("cliVersion: v0.0.0-incompatible\n")
         failure("version mismatch:", live)
@@ -375,7 +375,7 @@ def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
         http(port, "clients", "repaired")
         print(f"dev recovery HTTP {(monotonic()-start):.3f}s", flush=True)
     check_reaped(pid)
-    if dev_dir.exists() or list(Path(".ginapp").glob("stage-*")):
+    if dev_dir.exists() or list(Path(".nestix").glob("stage-*")):
         raise RuntimeError("dev left temporary files")
 
     # Exercise a failed first build separately to preserve startup timing.
@@ -404,7 +404,7 @@ def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
         serving(recovered=True)
         http(port)
     check_reaped(pid)
-    if dev_dir.exists() or list(Path(".ginapp").glob("stage-*")):
+    if dev_dir.exists() or list(Path(".nestix").glob("stage-*")):
         raise RuntimeError("dev left temporary files")
     print(f"{mode}: {builds} builds, child {pid} reaped, temporary files removed", flush=True)
 
@@ -433,7 +433,7 @@ if __name__ == "__main__":
         if not kernel.GetConsoleCP() and not kernel.AllocConsole():
             raise ctypes.WinError()
     cwd = Path.cwd()
-    with tempfile.TemporaryDirectory(prefix="ginapp platform ") as root:
+    with tempfile.TemporaryDirectory(prefix="nestix platform ") as root:
         try:
             check(Path(root).resolve(), args.skip_debug, args.cycles)
         finally:

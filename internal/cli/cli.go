@@ -11,8 +11,8 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/1111mp/gin-app/internal/compiler"
-	"github.com/1111mp/gin-app/internal/launch"
+	"github.com/1111mp/nestix/internal/compiler"
+	"github.com/1111mp/nestix/internal/launch"
 	"github.com/spf13/cobra"
 )
 
@@ -24,7 +24,7 @@ func Run(args []string, version string) error {
 			return usageError(newRoot(version), errors.New("unknown command"))
 		}
 		return withAssembly(context.Background(), version, func(_, overlay string) error {
-			path, err := build(overlay, filepath.Join(".ginapp", "cache"), "app")
+			path, err := build(overlay, filepath.Join(".nestix", "cache"), "app")
 			if err != nil {
 				return err
 			}
@@ -60,7 +60,7 @@ func missingCommand(cmd *cobra.Command, _ []string) error {
 func newRoot(version string) *cobra.Command {
 	root := &cobra.Command{
 		Version: version,
-		Use:     "ginapp", Short: "Create, develop and build gin-app projects",
+		Use:     "nestix", Short: "Create, develop and build Nestix projects",
 		Args: withUsage(cobra.NoArgs), RunE: missingCommand,
 		SilenceUsage: true, SilenceErrors: true,
 	}

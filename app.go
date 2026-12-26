@@ -1,5 +1,5 @@
-// Package ginapp declares application modules and runs the HTTP application.
-package ginapp
+// Package nestix declares application modules and runs the HTTP application.
+package nestix
 
 import (
 	"context"
@@ -11,10 +11,10 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/1111mp/gin-app/internal/adapter/gin"
-	"github.com/1111mp/gin-app/internal/launch"
-	"github.com/1111mp/gin-app/internal/runtime"
-	"github.com/1111mp/gin-app/route"
+	"github.com/1111mp/nestix/internal/adapter/gin"
+	"github.com/1111mp/nestix/internal/launch"
+	"github.com/1111mp/nestix/internal/runtime"
+	"github.com/1111mp/nestix/route"
 )
 
 // Module describes a package-level declaration consumed by the generator.
@@ -37,7 +37,7 @@ var assembly []NodeV1
 // are shared. Every application constructs its own instances and handlers.
 func InstallV1(nodes []NodeV1) {
 	if assembly != nil {
-		panic("ginapp: duplicate generated assembly")
+		panic("nestix: duplicate generated assembly")
 	}
 	assembly = nodes
 }
@@ -65,13 +65,13 @@ func (a *App) Listen(addr string) error {
 
 func (a *App) run(ctx context.Context, addr string) error {
 	if !a.used.CompareAndSwap(false, true) {
-		return errors.New("ginapp: application already run")
+		return errors.New("nestix: application already run")
 	}
 
 	m := a.root
 	if assembly == nil {
 		// Keep standalone empty applications usable outside a CLI project.
-		_, err := os.Stat("ginapp.yaml")
+		_, err := os.Stat("nestix.yaml")
 		if launch.Forwarded() || !errors.Is(err, os.ErrNotExist) || len(m.Imports)+len(m.Providers)+len(m.Controllers)+len(m.Exports) != 0 {
 			return handoff()
 		}

@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1111mp/gin-app/internal/launch"
+	"github.com/1111mp/nestix/internal/launch"
 )
 
 // Re-exec the test binary so Windows exercises the real inherited handle and
 // shutdown pipe too. Register WatchParent before Listen consumes ReadyMarker.
 func TestMain(m *testing.M) {
-	mode := os.Getenv("GINAPP_TEST_CHILD")
+	mode := os.Getenv("NESTIX_TEST_CHILD")
 	if mode == "" || os.Getenv(launch.ReadyMarker) == "" {
 		os.Exit(m.Run())
 	}
@@ -47,11 +47,11 @@ func TestChildHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GINAPP_TEST_CHILD", "exit")
+	t.Setenv("NESTIX_TEST_CHILD", "exit")
 	if c, err := start(t.Context(), file, 5*time.Second); c != nil || err == nil || !strings.Contains(err.Error(), "before listening (code 7)") {
 		t.Fatal(c, err)
 	}
-	t.Setenv("GINAPP_TEST_CHILD", "timeout")
+	t.Setenv("NESTIX_TEST_CHILD", "timeout")
 	if c, err := start(t.Context(), file, 100*time.Millisecond); c != nil || err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatal(c, err)
 	}
@@ -69,7 +69,7 @@ func TestChildReadinessAndStop(t *testing.T) {
 	defer occupied.Close()
 	t.Setenv("STOPPED", filepath.Join(t.TempDir(), "stopped"))
 	for _, addr := range []string{"127.0.0.1:0", occupied.Addr().String()} {
-		t.Setenv("GINAPP_TEST_CHILD", addr)
+		t.Setenv("NESTIX_TEST_CHILD", addr)
 		c, err := start(t.Context(), file, 5*time.Second)
 		if addr == "127.0.0.1:0" {
 			if err != nil {

@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/1111mp/gin-app/route"
+	"github.com/1111mp/nestix/route"
 	"go.uber.org/fx"
 )
 
@@ -17,7 +17,7 @@ type Node struct {
 	Routes func(any) []route.Route
 }
 
-func tag(i int) string { return fmt.Sprintf(`name:"ginapp%d"`, i) }
+func tag(i int) string { return fmt.Sprintf(`name:"nestix%d"`, i) }
 
 // Assembly exposes each value under its own name and all requested interface
 // views. Fx.As and Self share a single constructor call, even for private types.

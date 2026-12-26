@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/1111mp/gin-app/route"
+	"github.com/1111mp/nestix/route"
 	"github.com/gin-gonic/gin"
 )
 

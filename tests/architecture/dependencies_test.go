@@ -8,14 +8,14 @@ import (
 	"testing"
 )
 
-const root = "github.com/1111mp/gin-app"
+const root = "github.com/1111mp/nestix"
 
 func under(path, prefix string) bool {
 	return path == prefix || strings.HasPrefix(path, prefix+"/")
 }
 
 func tool(path string) bool {
-	return under(path, "cmd/ginapp") || under(path, "internal/cli") ||
+	return under(path, "cmd/nestix") || under(path, "internal/cli") ||
 		under(path, "internal/compiler") || under(path, "internal/watcher")
 }
 
@@ -23,7 +23,7 @@ func lower(path string) bool {
 	return under(path, "internal/launch") || under(path, "route") || under(path, "internal/runtime") || under(path, "internal/adapter/gin")
 }
 
-// Paths are relative to the module. "." denotes the public ginapp package.
+// Paths are relative to the module. "." denotes the public nestix package.
 func legacy(path string) bool {
 	for _, prefix := range []string{
 		"cmd/app", "config", "docs", "ent", "pkg", "internal/app", "internal/dto",
@@ -54,7 +54,7 @@ func TestBoundaries(t *testing.T) {
 		from, to string
 		block    bool
 	}{
-		{"cmd/ginapp", "internal/cli", false},
+		{"cmd/nestix", "internal/cli", false},
 		{"internal/cli", "internal/app", true},
 		{"internal/launch", ".", true},
 		{".", "internal/runtime", false},
@@ -93,13 +93,13 @@ func TestProductionDependencies(t *testing.T) {
 		if legacy(from) {
 			t.Errorf("legacy package returned: %s", from)
 		}
-		if from == "cmd/ginapp" && fields[1] == "main" {
+		if from == "cmd/nestix" && fields[1] == "main" {
 			foundCLI = true
 		}
 		if from == "." {
 			foundRoot = true
-			if fields[1] != "ginapp" {
-				t.Errorf("root package = %s, want ginapp", fields[1])
+			if fields[1] != "nestix" {
+				t.Errorf("root package = %s, want nestix", fields[1])
 			}
 		}
 		for _, dep := range fields[2:] {
@@ -109,10 +109,10 @@ func TestProductionDependencies(t *testing.T) {
 		}
 	}
 	if !foundRoot {
-		t.Fatal("missing ginapp root package")
+		t.Fatal("missing nestix root package")
 	}
 	if !foundCLI {
-		t.Fatal("missing cmd/ginapp main package")
+		t.Fatal("missing cmd/nestix main package")
 	}
 }
 

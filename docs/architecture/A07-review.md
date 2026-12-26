@@ -10,14 +10,14 @@ macOS 原型验证了跨包传递 c.Get 可推断私有 DTO，构造函数可初
 
 ## A07.1 框架维护者视角
 
-建议首版单仓单 Go module，根包名 ginapp。只承诺根包和 route 的业务 API。
+建议首版单仓单 Go module，根包名 nestix。只承诺根包和 route 的业务 API。
 
 | 位置 | 职责与依赖边界 |
 |---|---|
 | 根包 | New、模块声明、启动与停止。组合内部运行时，不公开 Fx 或 Gin 类型 |
 | route | 请求适配、错误契约与生成代码使用的 Of。不得反向导入根包 |
 | internal/runtime、internal/adapter/gin | Fx 作用域与生命周期、Gin 路由绑定。依赖底层契约，禁止导入根包和 CLI |
-| cmd/ginapp、internal/cli | 参数、版本检查、组织生成和 Go 命令 |
+| cmd/nestix、internal/cli | 参数、版本检查、组织生成和 Go 命令 |
 | internal/compiler、internal/watcher | 源码分析、生成、变更监听。仅工具侧使用 |
 | templates、examples、tests、docs | 脚手架、独立应用、端到端用例、设计与使用说明 |
 
@@ -31,13 +31,13 @@ shop/
   app.module.go           根模块
   internal/users/         module.go、controller.go、service.go、controller_test.go
   internal/orders/        按需增加，依赖 users.Lookup
-  go.mod、go.sum、.gitignore、ginapp.yaml
-  .ginapp/generated/      装配与路由
-  .ginapp/cache/          临时构建数据
+  go.mod、go.sum、.gitignore、nestix.yaml
+  .nestix/generated/      装配与路由
+  .nestix/cache/          临时构建数据
   bin/                    生产产物
 ~~~
 
-脚手架创建的源码归开发者维护，重复执行遇到同名文件须报告冲突，不能覆盖。提交源码、测试、依赖和记录 CLI 版本的配置。忽略 /.ginapp/ 与 /bin/。业务包不引用生成包。删除 .ginapp 后能恢复。
+脚手架创建的源码归开发者维护，重复执行遇到同名文件须报告冲突，不能覆盖。提交源码、测试、依赖和记录 CLI 版本的配置。忽略 /.nestix/ 与 /bin/。业务包不引用生成包。删除 .nestix 后能恢复。
 
 ## A07.4 从入口到接口
 
@@ -46,7 +46,7 @@ shop/
 ~~~go
 // main.go
 func main() {
-    app := ginapp.New(AppModule)
+    app := nestix.New(AppModule)
     app.SetGlobalPrefix("/api")
     if err := app.Listen(":8080"); err != nil {
         log.Fatal(err)
@@ -54,17 +54,17 @@ func main() {
 }
 
 // app.module.go
-var AppModule = ginapp.Module{
-    Imports: []ginapp.Module{users.Module, orders.Module},
+var AppModule = nestix.Module{
+    Imports: []nestix.Module{users.Module, orders.Module},
 }
 ~~~
 
 ~~~go
 // internal/users/module.go
-var Module = ginapp.Module{
+var Module = nestix.Module{
     Providers: []any{NewService},
     Controllers: []any{NewController},
-    Exports: []any{ginapp.Export[Lookup]()},
+    Exports: []any{nestix.Export[Lookup]()},
 }
 
 // internal/users/controller.go
@@ -99,12 +99,12 @@ NewService 返回 *service，满足 Lookup。orders 显式导入 users.Module，
 
 ## A07.3 / A07.5 开发与交付契约
 
-1. 固定版本安装 CLI，执行 ginapp new shop，进入项目后用 ginapp g module users 创建骨架。通过根模块显式接入。首版不要求自动改写已有 Go 文件。
+1. 固定版本安装 CLI，执行 nestix new shop，进入项目后用 nestix g module users 创建骨架。通过根模块显式接入。首版不要求自动改写已有 Go 文件。
 2. dev、test、build 各自检查版本并生成，无需先执行 generate。生成只替换自有文件，失败保留上次可用结果。dev 仅在新版本验证成功后切换，忽略自身输出。
 3. test 要运行业务测试和带装配的入口测试，build 用同一装配配置构建 bin/shop。CI 从干净检出分别执行两条命令，启动产物并访问业务接口。禁止仅凭 ./... 判定装配成功。
 4. 原生 go test ./... 和 go build ./... 应在生成前通过，仅证明源码可编译及相应测试通过。原型 go build . 仅得到启动器。go run . 缺 CLI 时应给出固定版本安装命令，避免递归启动。兼容模式可能先运行启动器再运行完整应用，包级初始化、init 和 main 可能执行两次。入口只声明配置，数据库迁移、连接和后台任务放到正式应用的生命周期中。每个成功启动的应用实例执行一次启动和一次正常停止，热重启会创建新实例。跨实例迁移仍需业务保证幂等。
 5. dev 直接编译并启动完整应用，build 只编译，不执行用户入口。兼容启动器只允许转交一次，若子进程仍缺装配则非零退出，透传启动错误，禁止递归。
-6. 首版要求 ginapp.yaml 固定的版本、实际 CLI 版本和 Go 最终选中的框架版本一致。生成前报告所有不匹配版本和修复命令，不改写项目。
+6. 首版要求 nestix.yaml 固定的版本、实际 CLI 版本和 Go 最终选中的框架版本一致。生成前报告所有不匹配版本和修复命令，不改写项目。
 
 ## 独立 shop 验收计划（尚未执行）
 

@@ -14,13 +14,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/1111mp/gin-app/internal/compiler"
-	"github.com/1111mp/gin-app/internal/watcher"
+	"github.com/1111mp/nestix/internal/compiler"
+	"github.com/1111mp/nestix/internal/watcher"
 )
 
 const (
-	devGenerator = "GINAPP_DEV_GENERATOR"
-	devOutput    = "GINAPP_DEV_OUTPUT"
+	devGenerator = "NESTIX_DEV_GENERATOR"
+	devOutput    = "NESTIX_DEV_OUTPUT"
 )
 
 // Keep the package graph in a short-lived worker. Its validation build
@@ -55,7 +55,7 @@ func compile(ctx context.Context, version, file string, state *compiler.Revision
 	}
 	if err := cmd.Wait(); err != nil {
 		if detail := strings.TrimSpace(diagnostics.String()); detail != "" {
-			return errors.New(strings.TrimPrefix(detail, "ginapp: "))
+			return errors.New(strings.TrimPrefix(detail, "nestix: "))
 		}
 		return fmt.Errorf("generate: %w", err)
 	}
@@ -113,7 +113,7 @@ func dev(version string, poll bool, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(base, "ginapp-dev-*")
+	tmp, err := os.MkdirTemp(base, "nestix-dev-*")
 	if err != nil {
 		return err
 	}

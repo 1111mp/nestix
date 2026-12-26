@@ -42,7 +42,7 @@ def check_examples(tmp, cli, info):
         print("Checking", src.name, "GOWORK=off", flush=True)
         mod = json.loads(output("go", "mod", "edit", "-json"))
         pins = [r["Version"] for r in mod["Require"] if r["Path"] == MODULE]
-        pin = Path("ginapp.yaml")
+        pin = Path("nestix.yaml")
         if mod.get("Replace") or pins != [PREVIEW] or pin.read_text().strip() != "cliVersion: " + PREVIEW:
             raise RuntimeError(f"{src.name}: expected preview pins without replace")
         run("go", "mod", "edit", f"-require={MODULE}@{VERSION}")
@@ -54,7 +54,7 @@ def check_examples(tmp, cli, info):
         if selected.get("Replace") or selected["Version"] != VERSION or selected["Sum"] != info["Sum"]:
             raise RuntimeError(f"{src.name}: unexpected framework selection")
         print("Verified without replace", selected["Path"], selected["Version"], selected["Sum"], flush=True)
-        for name in ("go.mod", "ginapp.yaml", "go.sum"):
+        for name in ("go.mod", "nestix.yaml", "go.sum"):
             before = (src / name).read_text().splitlines()
             after = Path(name).read_text().splitlines()
             path = f"{src.name}/{name}"
@@ -84,8 +84,8 @@ def check(tmp):
     work = tmp / "empty"
     work.mkdir()
     os.chdir(work)
-    run("go", "install", MODULE + "/cmd/ginapp@" + VERSION)
-    cli = tools / ("ginapp" + EXE)
+    run("go", "install", MODULE + "/cmd/nestix@" + VERSION)
+    cli = tools / ("nestix" + EXE)
     if (cache / "cache/download" / archive.relative_to(tmp / "proxy")).read_bytes() != archive.read_bytes():
         raise RuntimeError("installed archive differs from candidate")
     info = json.loads(output("go", "mod", "download", "-json", MODULE + "@" + VERSION))
@@ -95,11 +95,11 @@ def check(tmp):
         raise RuntimeError("installed CLI build metadata differs from candidate")
     version = output(cli, "--version")
     print(version, flush=True)
-    if version != "ginapp version " + VERSION:
+    if version != "nestix version " + VERSION:
         raise RuntimeError(version)
     run(cli, "new", "shop")
     os.chdir("shop")
-    pin = Path("ginapp.yaml")
+    pin = Path("nestix.yaml")
     selected = output("go", "list", "-mod=readonly", "-m", MODULE)
     print(pin.read_text().strip(), selected, flush=True)
     if pin.read_text().strip() != "cliVersion: " + VERSION or selected != MODULE + " " + VERSION:
@@ -109,9 +109,9 @@ def check(tmp):
     pin.write_text("cliVersion: v0.1.1\n")
     result = sp.run([cli, "build"], text=True, capture_output=True, timeout=60)
     print(result.stderr, flush=True)
-    expected = f"version mismatch: ginapp.yaml cliVersion=v0.1.1, CLI={VERSION}, framework={MODULE}@{VERSION}"
+    expected = f"version mismatch: nestix.yaml cliVersion=v0.1.1, CLI={VERSION}, framework={MODULE}@{VERSION}"
     if (result.returncode != 1 or expected not in result.stderr
-            or any(Path(p).exists() for p in (".ginapp", "bin"))):
+            or any(Path(p).exists() for p in (".nestix", "bin"))):
         raise RuntimeError("expected version rejection before generation")
     pin.write_bytes(original)
     port, _, _ = prepare_shop(cli)
@@ -130,7 +130,7 @@ if __name__ == "__main__":
     os.chdir(ROOT)
     os.environ.update(GOWORK="off", GOFLAGS="")
     run("go", "version")
-    with tempfile.TemporaryDirectory(prefix="ginapp release ") as root:
+    with tempfile.TemporaryDirectory(prefix="nestix release ") as root:
         try:
             check(Path(root).resolve())
         finally:

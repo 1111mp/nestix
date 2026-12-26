@@ -42,7 +42,7 @@ func TestBuildDevRequiresFreshAbsolutePath(t *testing.T) {
 
 // tests/shop.sh runs this test in its disposable, no-replace copy only.
 func TestGeneratedShop(t *testing.T) {
-	dir := os.Getenv("GINAPP_TEST_SHOP")
+	dir := os.Getenv("NESTIX_TEST_SHOP")
 	if dir == "" {
 		t.Skip("run tests/shop.sh")
 	}
@@ -61,7 +61,7 @@ func TestGeneratedShop(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return readSource(t, overlay) + readSource(t, filepath.Join(dir, ".ginapp/generated/assembly.go"))
+		return readSource(t, overlay) + readSource(t, filepath.Join(dir, ".nestix/generated/assembly.go"))
 	}
 	original := snapshot()
 	if strings.Contains(original, "getInput") || strings.Count(original, "route.Of(") != 2 {
@@ -70,14 +70,14 @@ func TestGeneratedShop(t *testing.T) {
 	if snapshot() != original {
 		t.Fatal("second generation changed output")
 	}
-	generated := filepath.Join(dir, ".ginapp/generated")
+	generated := filepath.Join(dir, ".nestix/generated")
 	if err := os.RemoveAll(generated); err != nil {
 		t.Fatal(err)
 	}
 	if snapshot() != original {
 		t.Fatal("rebuild changed output")
 	}
-	write(t, dir, ".ginapp/generated/unrelated", "keep")
+	write(t, dir, ".nestix/generated/unrelated", "keep")
 	if _, err := publish(t.Context(), dir, []byte(header+"package main\nvar _ = badAssembly\n"), os.DevNull); err == nil || !strings.Contains(err.Error(), "badAssembly") {
 		t.Fatalf("bad assembly: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestGeneratedShop(t *testing.T) {
 		t.Fatal("restoration changed output")
 	}
 	bin := filepath.Join(t.TempDir(), "shop")
-	build := exec.Command("go", "build", "-trimpath", "-mod=readonly", "-overlay=.ginapp/generated/overlay.json", "-o", bin, ".")
+	build := exec.Command("go", "build", "-trimpath", "-mod=readonly", "-overlay=.nestix/generated/overlay.json", "-o", bin, ".")
 	build.Dir = dir
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -198,7 +198,7 @@ func TestGeneratedShop(t *testing.T) {
 }
 
 func TestProtectHandwritten(t *testing.T) {
-	for _, file := range []string{virtual, ".ginapp/generated/assembly.go", ".ginapp/generated/overlay.json"} {
+	for _, file := range []string{virtual, ".nestix/generated/assembly.go", ".nestix/generated/overlay.json"} {
 		t.Run(file, func(t *testing.T) {
 			dir := t.TempDir()
 			const original = "handwritten"
@@ -216,7 +216,7 @@ func TestProtectHandwritten(t *testing.T) {
 func TestExplicitConstruction(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "main.go", `package main
-import app "github.com/1111mp/gin-app"
+import app "github.com/1111mp/nestix"
 type Service struct{ Count int }
 type Manual struct{ hidden *Service `+"`inject:\"\"`"+` }
 func Make(s *Service) *Manual { return &Manual{hidden:s} }
@@ -250,11 +250,11 @@ func main(){ app.New(Root) }
 func TestPrivateDependencyType(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "main.go", `package main
-import app "github.com/1111mp/gin-app"
+import app "github.com/1111mp/nestix"
 import "shop.test/store/orders"
 func main(){ app.New(orders.Module) }`)
 	write(t, dir, "orders/module.go", `package orders
-import app "github.com/1111mp/gin-app"
+import app "github.com/1111mp/nestix"
 type store struct{}
 func Open()*store{return &store{}}
 type Service struct{ Store *store `+"`inject:\"\"`"+` }

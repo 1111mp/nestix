@@ -10,9 +10,9 @@
 
 ~~~sh
 cd examples/08-shop
-ginapp test
-ginapp build
-ginapp dev
+nestix test
+nestix build
+nestix dev
 ~~~
 
 ## 在仓库外运行（可选）
@@ -21,15 +21,15 @@ ginapp dev
 
 ~~~sh
 repo="$PWD"
-preview="$HOME/ginapp-shop-demo"
+preview="$HOME/nestix-shop-demo"
 make try TRY_DIR="$preview" &&
 cd "$preview/shop" &&
 . ../activate &&
 go mod edit -module=shop.test/store &&
 cp "$repo/examples/08-shop/app.module.go" . &&
 cp -R "$repo/examples/08-shop/internal" . &&
-ginapp test &&
-ginapp build &&
+nestix test &&
+nestix build &&
 ./bin/shop
 ~~~
 
@@ -42,21 +42,21 @@ curl -i http://127.0.0.1:8080/api/users/missing  # 404 {"code":"USER_NOT_FOUND"}
 curl -i http://127.0.0.1:8080/orders/u1          # 404，缺少 /api
 ~~~
 
-在第一个终端按 Ctrl+C 停止。以后在新终端运行以下命令即可修改源码并观察热更新。需要轮询时先停止 dev，再执行 `ginapp dev --watch=poll`。
+在第一个终端按 Ctrl+C 停止。以后在新终端运行以下命令即可修改源码并观察热更新。需要轮询时先停止 dev，再执行 `nestix dev --watch=poll`。
 
 ~~~sh
-cd "$HOME/ginapp-shop-demo/shop"
+cd "$HOME/nestix-shop-demo/shop"
 . ../activate
-ginapp dev
+nestix dev
 ~~~
 
 ## 从请求追到实现
 
 1. [main.go](main.go) 设置全局前缀 /api。[根模块](app.module.go) 显式接入 users 和 orders。
 2. [orders 控制器](internal/orders/controller.go) 在 `@Controller /orders` 下声明 `@GET /:id`，将路径参数传给 `c.Users.Get`。字段 `Users users.Lookup` 带有 `inject:""`。
-3. [orders 模块](internal/orders/module.go) 直接导入 users.Module。[users 模块](internal/users/module.go) 通过 `ginapp.Export[Lookup]()` 导出接口。[users.Service](internal/users/service.go) 由 `@Provider` 发现，指针实现该接口。
+3. [orders 模块](internal/orders/module.go) 直接导入 users.Module。[users 模块](internal/users/module.go) 通过 `nestix.Export[Lookup]()` 导出接口。[users.Service](internal/users/service.go) 由 `@Provider` 发现，指针实现该接口。
 4. [users 控制器](internal/users/controller.go) 将 ErrNotFound 转成 404。orders 直接返回查询结果，没有这层映射。单测分别见 [users](internal/users/controller_test.go) 和 [orders](internal/orders/controller_test.go)。
 
-可在副本中把 orders 的 `Users users.Lookup` 改为 `Users *users.Service`。Go 可以引用这个类型，但模块只导出了接口。`ginapp generate` 应提示缺少可见实现。恢复接口类型再执行 `ginapp test`。
+可在副本中把 orders 的 `Users users.Lookup` 改为 `Users *users.Service`。Go 可以引用这个类型，但模块只导出了接口。`nestix generate` 应提示缺少可见实现。恢复接口类型再执行 `nestix test`。
 
 需要自动验收时，在框架根目录执行 `GOWORK=off go mod download` 和 `make shop`。脚本会比对脚手架、运行三种注册方式和独立产物的 HTTP 测试。更多内容见[调试与诊断](../../docs/guides/getting-started.md#常见诊断)和[平台验证范围](../../docs/reports/T11.md)。

@@ -31,7 +31,7 @@ env = dict(os.environ, TRACE=str(trace), REAL_GO=shutil.which("go"), GOFLAGS="",
            PATH=str(tools) + os.pathsep + os.environ["PATH"], GIN_MODE="release", NO_COLOR="1")
 svc = Path("internal/users/service.go")
 ctl = Path("internal/users/controller.go")
-gen = Path(".ginapp/generated")
+gen = Path(".nestix/generated")
 
 
 def artifacts():
@@ -61,7 +61,7 @@ def exercise(mode, flags):
     local_env = dict(env, REUSE_ADDR=f"{HOST}:{port}")
     service, controller = svc.read_text(), ctl.read_text()
     trace.write_text("")
-    with server(port, "ginapp", "dev", *flags, env=local_env) as (expect, _):
+    with server(port, "nestix", "dev", *flags, env=local_env) as (expect, _):
         def check(value, reuse=False, error="", warning=0):
             warnings = []
             while True:
@@ -84,10 +84,10 @@ def exercise(mode, flags):
                 assert commands.count("build") == 1, commands
             request(port, value)
             before = artifacts()
-            full = sp.run(["ginapp", "generate"], text=True, capture_output=True, timeout=90)
+            full = sp.run(["nestix", "generate"], text=True, capture_output=True, timeout=90)
             assert bool(full.returncode) == bool(error), full.stderr
             if error:
-                assert full.stderr.strip().removeprefix("ginapp: ") == line.strip(), full.stderr
+                assert full.stderr.strip().removeprefix("nestix: ") == line.strip(), full.stderr
             else:
                 assert len(warnings) == warning and full.stderr.splitlines() == warnings, full.stderr
             assert artifacts() == before
@@ -97,7 +97,7 @@ def exercise(mode, flags):
                     probe.bind((HOST, 0))
                     other = probe.getsockname()[1]
                 fresh = dict(os.environ, REUSE_ADDR=f"{HOST}:{other}", GIN_MODE="release", GOFLAGS="")
-                with server(other, "ginapp", "dev", env=fresh) as (ready, _):
+                with server(other, "nestix", "dev", env=fresh) as (ready, _):
                     ready("Application running at")
                     request(other, value)
                 assert artifacts() == before
@@ -136,12 +136,12 @@ def exercise(mode, flags):
         hints_src = """package users
 import (
     "context"
-    "github.com/1111mp/gin-app"
+    "github.com/1111mp/nestix"
     "github.com/go-playground/validator/v10"
 )
 func (*Service) Configure() {
     const prefix = "/:tenant"
-    ginapp.New(Module).SetGlobalPrefix(prefix)
+    nestix.New(Module).SetGlobalPrefix(prefix)
     validator.New().RegisterAlias("requried", "required")
 }
 type probe struct { Tenant string `uri:"tenant" binding:"requried"` }

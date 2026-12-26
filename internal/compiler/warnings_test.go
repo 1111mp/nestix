@@ -23,7 +23,7 @@ func TestSourceWarnings(t *testing.T) {
 	src := `package main
 import (
  "context"
- app "github.com/1111mp/gin-app"
+ app "github.com/1111mp/nestix"
  "github.com/go-playground/validator/v10"
 )
 type Service struct{}
@@ -90,7 +90,7 @@ func TestDynamicHints(t *testing.T) {
 	write(t, dir, "main.go", `package main
 import (
  "context"
- app "github.com/1111mp/gin-app"
+ app "github.com/1111mp/nestix"
  "github.com/go-playground/validator/v10"
 )
 // @Controller /items

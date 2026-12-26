@@ -16,7 +16,7 @@ def check_registration(cli):
     module = Path("app.module.go")
     original = module.read_text()
     entry = "Controllers: []any{Controller{}},"
-    assembly = Path(".ginapp/generated/assembly.go")
+    assembly = Path(".nestix/generated/assembly.go")
     if original.count(entry) != 1 or '"/hello/world"' not in assembly.read_text():
         raise RuntimeError("expected an explicitly registered Hello World route")
     module.write_text(original.replace(entry, ""))
@@ -29,7 +29,7 @@ def check_registration(cli):
 
 
 def check_runtime(binary):
-    deps = sp.check_output(["go", "list", "-mod=readonly", "-overlay=.ginapp/generated/overlay.json",
+    deps = sp.check_output(["go", "list", "-mod=readonly", "-overlay=.nestix/generated/overlay.json",
                             "-deps", "."], text=True).splitlines()
     info = sp.check_output(["go", "version", "-m", binary], text=True)
     modules = [line.split()[1] for line in info.splitlines() if line.startswith("\tdep\t")]
@@ -59,7 +59,7 @@ def check(tmp):
     cli = create(tmp)
     for src in examples:
         work, port = prepare_example(tmp, src)
-        for f in ("go.sum", "ginapp.yaml"):
+        for f in ("go.sum", "nestix.yaml"):
             if Path(f).read_bytes() != (tmp / "shop" / f).read_bytes():
                 raise RuntimeError(f"{src.name}/{f} differs from the local preview")
         run("go", "mod", "tidy", "-diff")
@@ -82,7 +82,7 @@ def check(tmp):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="ginapp examples ") as root:
+    with tempfile.TemporaryDirectory(prefix="nestix examples ") as root:
         try:
             check(Path(root).resolve())
         finally:

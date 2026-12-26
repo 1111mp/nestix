@@ -1,6 +1,6 @@
 package greetings
 
-import "github.com/1111mp/gin-app"
+import "github.com/1111mp/nestix"
 
 // @Discover
-var Module = ginapp.Module{}
+var Module = nestix.Module{}

@@ -1,11 +1,11 @@
 package orders
 
 import (
-	"github.com/1111mp/gin-app"
+	"github.com/1111mp/nestix"
 	"shop.test/store/internal/users"
 )
 
 // @Discover
-var Module = ginapp.Module{
-	Imports: []ginapp.Module{users.Module},
+var Module = nestix.Module{
+	Imports: []nestix.Module{users.Module},
 }

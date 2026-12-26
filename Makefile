@@ -24,4 +24,4 @@ check: vet race test
 	go mod tidy -diff
 
 build:
-	go build -mod=readonly -o bin/ginapp ./cmd/ginapp
+	go build -mod=readonly -o bin/nestix ./cmd/nestix

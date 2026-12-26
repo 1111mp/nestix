@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/1111mp/gin-app/internal/adapter/gin"
-	"github.com/1111mp/gin-app/route"
+	"github.com/1111mp/nestix/internal/adapter/gin"
+	"github.com/1111mp/nestix/route"
 )
 
 type input struct {

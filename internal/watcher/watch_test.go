@@ -128,7 +128,7 @@ func TestWatchFilters(t *testing.T) {
 		put(t, p, "ignored")
 	}
 	put(t, "abc/file.s", "asm")
-	put(t, "ginapp.yaml", "pin")
+	put(t, "nestix.yaml", "pin")
 	put(t, "abc/routes_gen.go", "source")
 	put(t, "go.mod", "module")
 	put(t, "go.sum", "hash")
@@ -192,7 +192,7 @@ func TestReplaceTreeAndIgnoreOutput(t *testing.T) {
 	if err := os.Rename(".next", "internal"); err != nil {
 		t.Fatal(err)
 	}
-	put(t, ".ginapp/generated/assembly.go", "generated")
+	put(t, ".nestix/generated/assembly.go", "generated")
 	if m.Next(ctx) {
 		t.Fatal("identical replacement or generated file triggered a rebuild")
 	}

@@ -1,4 +1,4 @@
-module github.com/1111mp/gin-app
+module github.com/1111mp/nestix
 
 go 1.26.4
 

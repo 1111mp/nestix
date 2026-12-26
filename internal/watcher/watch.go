@@ -1,4 +1,4 @@
-// Package watcher tracks consumer source revisions for ginapp dev.
+// Package watcher tracks consumer source revisions for nestix dev.
 package watcher
 
 import (
@@ -42,7 +42,7 @@ func ignored(name string) bool {
 
 func source(path string) bool {
 	name := filepath.Base(path)
-	return path == "ginapp.yaml" || path == "go.mod" || path == "go.sum" || strings.HasSuffix(name, ".s") ||
+	return path == "nestix.yaml" || path == "go.mod" || path == "go.sum" || strings.HasSuffix(name, ".s") ||
 		strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go")
 }
 

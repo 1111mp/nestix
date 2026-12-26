@@ -13,7 +13,7 @@ func TestDiscovery(t *testing.T) {
 	const src = `package main
 import (
  "context"
- app "github.com/1111mp/gin-app"
+ app "github.com/1111mp/nestix"
 )
 // @Discover
 var Root=app.Module{}

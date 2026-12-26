@@ -14,7 +14,7 @@ func TestImplicitMethodDelta(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "main.go", `package main
 import (
- app "github.com/1111mp/gin-app"
+ app "github.com/1111mp/nestix"
  "shop.test/store/api"
  "shop.test/store/other"
 )
@@ -63,7 +63,7 @@ func TestModuleReorderAndFallback(t *testing.T) {
 	dir := fixture(t)
 	const root = `package main
  import (
- app "github.com/1111mp/gin-app"
+ app "github.com/1111mp/nestix"
  "shop.test/store/a"
  "shop.test/store/b"
  )
@@ -72,7 +72,7 @@ func TestModuleReorderAndFallback(t *testing.T) {
  `
 	for _, name := range []string{"a", "b"} {
 		write(t, dir, name+"/module.go", "package "+name+`
- import app "github.com/1111mp/gin-app"
+ import app "github.com/1111mp/nestix"
  type Service struct{}
  type Consumer struct{ S *Service `+"\x60inject:\"\"\x60"+` }
  var M=app.Module{Providers:[]any{Consumer{},Service{}}}

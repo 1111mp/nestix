@@ -18,7 +18,7 @@ def example_dirs():
 
 def prepare_example(tmp, src):
     work = tmp / src.name
-    shutil.copytree(src, work, ignore=shutil.ignore_patterns("bin", ".ginapp"))
+    shutil.copytree(src, work, ignore=shutil.ignore_patterns("bin", ".nestix"))
     os.chdir(work)
     with socket.socket() as sock:
         sock.bind((HOST, 0))

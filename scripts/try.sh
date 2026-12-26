@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 export GOWORK=off
 # Refuse existing paths (including symlinks) before writing anything.
-tmp=$(python3 - "${TRY_DIR:-$HOME/ginapp-try}" <<'PY'
+tmp=$(python3 - "${TRY_DIR:-$HOME/nestix-try}" <<'PY'
 from pathlib import Path
 import sys
 
@@ -30,9 +30,9 @@ PY
 )
 export GOPROXY="$proxy_urls,$(go env GOPROXY)"
 export GOMODCACHE="$tmp/modcache" GONOSUMDB="$module" GONOPROXY=none
-GOBIN="$tmp/tools" go install "$module/cmd/ginapp@$version"
+GOBIN="$tmp/tools" go install "$module/cmd/nestix@$version"
 cd "$tmp"
-"$tmp/tools/ginapp" new shop
+"$tmp/tools/nestix" new shop
 # Use the already populated cache in subsequent shells, without changing go env.
 cat >activate <<'ACTIVATE'
 # Source this from the shop directory in a dedicated shell.
@@ -46,13 +46,13 @@ from shlex import quote
 print(f"""
 cd {quote(str(Path.cwd() / 'shop'))}
 . ../activate
-ginapp g module users
+nestix g module users
 # Import shop/internal/users and add users.Module to AppModule.Imports
 # in app.module.go (see docs/guides/getting-started.md), then run:
-ginapp dev
+nestix dev
 # In a second terminal: curl -i http://localhost:8080/api/users/u1
 # After Ctrl+C:
-ginapp test
-ginapp build
+nestix test
+nestix build
 """)
 PY

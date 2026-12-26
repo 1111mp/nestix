@@ -117,7 +117,7 @@ func isolated(ctx context.Context, dir string) bool {
 func digest(src []byte) string { return fmt.Sprintf("%x", sha256.Sum256(src)) }
 
 func cachedAssembly(dir, key string) []byte {
-	base := filepath.Join(dir, ".ginapp")
+	base := filepath.Join(dir, ".nestix")
 	gen := filepath.Join(base, "generated")
 	dst, spec := filepath.Join(gen, "assembly.go"), filepath.Join(gen, "overlay.json")
 	for _, p := range []string{base, gen, dst, spec} {
@@ -128,7 +128,7 @@ func cachedAssembly(dir, key string) []byte {
 		}
 	}
 	data, err := os.ReadFile(spec)
-	if err != nil || !bytes.Equal(data, overlay(".ginapp/generated/assembly.go")) {
+	if err != nil || !bytes.Equal(data, overlay(".nestix/generated/assembly.go")) {
 		return nil
 	}
 	src, err := os.ReadFile(dst)

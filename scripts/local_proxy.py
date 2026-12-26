@@ -5,7 +5,7 @@ import shutil
 import sys
 import zipfile
 
-MODULE = "github.com/1111mp/gin-app"
+MODULE = "github.com/1111mp/nestix"
 VERSION = "v0.0.0-t07"
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,7 +17,7 @@ def snapshot(tmp):
     src = tmp / "src" / prefix
     files = [ROOT / f for f in ("go.mod", "go.sum", "LICENSE")]
     for folder in (".", "route", "internal/runtime", "internal/adapter/gin", "internal/launch",
-                   "internal/cli", "internal/watcher", "internal/compiler", "cmd/ginapp"):
+                   "internal/cli", "internal/watcher", "internal/compiler", "cmd/nestix"):
         files.extend(p for p in (ROOT / folder).glob("*.go") if not p.name.endswith("_test.go"))
     files.extend((ROOT / "internal/cli/templates").glob("*/*.tmpl"))
     with zipfile.ZipFile(proxy / (VERSION + ".zip"), "x", zipfile.ZIP_DEFLATED) as archive:
