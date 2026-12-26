@@ -71,7 +71,7 @@ assert assembly.read_bytes() == snapshot
 trace_application()
 for flags in ([], ["--watch=poll"]):
     with server(port, "nestix", "dev", *flags) as (expect, proc):
-        expect("Application running at")
+        expect("[Ready]")
         pid = application_pid()
         http(port, "orders")
         controller.write_text(valid.replace("count int", 'count int; Missing string `inject:""`'))
@@ -82,7 +82,7 @@ for flags in ([], ["--watch=poll"]):
         assert assembly.read_bytes() == snapshot
         http(port, "orders")
         controller.write_text(valid)
-        expect("Application recovered at")
+        expect("[Ready] Recovered")
         check_reaped(pid)
         pid = application_pid()
         http(port, "orders")

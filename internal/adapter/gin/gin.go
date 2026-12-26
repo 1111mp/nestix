@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/1111mp/nestix/internal/launch"
 	"github.com/1111mp/nestix/route"
 	"github.com/gin-gonic/gin"
 )
@@ -20,6 +21,14 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 		return nil, fmt.Errorf("invalid global prefix %q: expected leading slash", prefix)
 	}
 	engine := gin.New()
+	var dev *development
+	if launch.Supervised() {
+		dev = &development{engine: engine, log: launch.Development{Routes: map[string]string{}}}
+		engine.Use(func(c *gin.Context) {
+			c.Request.Pattern = c.FullPath()
+			c.Next()
+		})
+	}
 	group := engine.Group(prefix)
 	for _, r := range routes {
 		method, path, ok := strings.Cut(r.Path, " ")
@@ -37,6 +46,12 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 		if err := register(group, method, path, r); err != nil {
 			return nil, err
 		}
+		if dev != nil {
+			dev.log.Routes[r.Path] = method + " " + group.Group(path).BasePath()
+		}
+	}
+	if dev != nil {
+		return dev, nil
 	}
 	return engine, nil
 }

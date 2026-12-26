@@ -66,7 +66,7 @@ def check(tmp):
                 raise RuntimeError(f"{src.name}/{f} differs from the local preview")
         run("go", "mod", "tidy", "-diff")
         with server(port, cli, "dev") as (expect, _):
-            ready = f"Application running at http://{HOST}:{port}"
+            ready = f"[Ready] http://{HOST}:{port}"
             if ready not in expect((ready, "Compilation failed.", "Startup failed.")):
                 raise RuntimeError(f"{src.name} failed to start")
             exercise(src.name, port)

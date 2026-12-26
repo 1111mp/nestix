@@ -117,6 +117,7 @@ test ! -e .nestix
 test ! -e bin
 go test -trimpath -mod=readonly -count=1 ./...
 go build -trimpath -mod=readonly ./...
+python3 -B "$repo/tests/dev_logs.py" "$tmp"
 python3 -B "$repo/tests/source_warnings.py" "$tmp"
 python3 -B "$repo/tests/dev_reuse.py" "$tmp"
 python3 "$repo/tests/cli.py" "$tmp" "$version" "$bad"

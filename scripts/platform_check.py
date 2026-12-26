@@ -247,13 +247,16 @@ def check_cli_output(cli, tmp):
             port = sock.getsockname()[1]
         main.write_text(main.read_text().replace(":8080", f"{HOST}:{port}"))
         with server(port, cli, "dev") as (expect, _):
-            expect(f"Application running at http://{HOST}:{port}")
+            expect("[Modules] AppModule")
+            expect("0 routes · Create your first module: nestix g module users")
+            assert "1 module · 0 routes" in expect(f"[Ready] http://{HOST}:{port}")
             conn = HTTPConnection(HOST, port, timeout=5)
             try:
                 conn.request("GET", "/")
                 assert conn.getresponse().status == 404  # Empty application.
             finally:
                 conn.close()
+            expect("[HTTP] GET <unmatched> 404 ")
         args = ["g", "module", "my-api"]
         assert styled(args, "stderr", b"\x1b[31mnestix:", 1) == capture(*args, code=1)
         assert b"Try: nestix g module users\n" in capture(*args, code=1)[1]
@@ -360,11 +363,11 @@ def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
 
     def serving(recovered=False):
         nonlocal pid
-        expect("Compilation successful.")
-        line = expect(("Application running at", "Application recovered at"))
-        state = "recovered" if recovered else "running"
+        line = expect("[Ready]")
+        state = "Recovered " if recovered else ("Restarted " if pid else "")
         if not re.fullmatch(r"\[\d{2}:\d{2}:\d{2}\] " + re.escape(
-                f"Application {state} at http://{HOST}:{port}"), line.rstrip()):
+                f"[Ready] {state}http://{HOST}:{port} · ") +
+                r"(?:\d+ modules? · \d+ routes? · )?[\d.]+(?:ms|s|m[\d.]+s)", line.rstrip()):
             raise RuntimeError(line)
         output = built()
         if pid:
@@ -390,10 +393,11 @@ def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
     broken = original + "\nfunc missingBody()\n"
     start = monotonic()
     with server(port, cli, "dev", "--ready-timeout=5s", *flags, env=env) as (expect, supervisor):
-        expect(f"Starting compilation in watch mode ({mode})")
+        expect(f"[Dev] Compiling · watch {mode}")
         live = serving()
         dev_dir = live.parent
         http(port)
+        expect("[HTTP] GET /api/users/:id 200 ")
         print(f"dev first HTTP {(monotonic()-start):.3f}s", flush=True)
         if WIN:
             run("powershell.exe", "-NoProfile", "-Command",
@@ -501,7 +505,7 @@ def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
     controller.write_text(src)
     main.write_text(broken)
     with server(port, cli, "dev", "--ready-timeout=5s", *flags, env=env) as (expect, _):
-        expect(f"Starting compilation in watch mode ({mode})")
+        expect(f"[Dev] Compiling · watch {mode}")
         failure("missing function body")
         dev_dir = built().parent
         main.write_text(original)

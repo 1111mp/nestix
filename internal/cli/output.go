@@ -3,29 +3,13 @@ package cli
 import (
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/fatih/color"
-	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
-
-// fatih/color defaults to stdout detection. Each stream can be redirected
-// independently, so enable individual styles without changing global state.
-func terminalColors(f *os.File) bool {
-	return os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" &&
-		(isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
-}
-
-func paint(style color.Attribute, text string) string {
-	tone := color.New(style)
-	tone.EnableColor()
-	return tone.Sprint(text)
-}
 
 // Let Cobra compute column widths before adding escape sequences.
 func installHelp(root *cobra.Command) {
@@ -115,20 +99,6 @@ func printDiagnostics(text string) {
 	fmt.Fprint(color.Error, text)
 }
 
-var statusLog = log.New(color.Error, "", 0)
-
-func status(style color.Attribute, format string, args ...any) {
-	stamp, message := time.Now().Format("[15:04:05]"), fmt.Sprintf(format, args...)
-	if terminalColors(os.Stderr) {
-		stamp = paint(color.FgHiBlack, stamp)
-		// Keep addresses and other dynamic details in the default foreground.
-		head, _, _ := strings.Cut(message, " ")
-		message = paint(style, head) + message[len(head):]
-	}
-	statusLog.Println(stamp, message)
-}
-
-func info(format string, args ...any)    { status(color.FgCyan, format, args...) }
-func success(format string, args ...any) { status(color.FgGreen, format, args...) }
-func warn(format string, args ...any)    { status(color.FgYellow, format, args...) }
-func failure(format string, args ...any) { status(color.FgRed, format, args...) }
+func info(format string, args ...any)    { status(color.FgCyan, "Dev", format, args...) }
+func warn(format string, args ...any)    { status(color.FgYellow, "Warning", format, args...) }
+func failure(format string, args ...any) { status(color.FgRed, "Error", format, args...) }

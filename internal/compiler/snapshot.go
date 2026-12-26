@@ -23,6 +23,7 @@ import (
 // Snapshot is transferred between disposable workers. It contains no syntax,
 // token.Pos or go/types objects. Cache paths refer to Go's immutable build IDs.
 type Snapshot struct {
+	Display        Display
 	Modules        map[string]bindings
 	Digest         string
 	Entry, Version string

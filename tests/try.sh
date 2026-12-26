@@ -58,8 +58,8 @@ with subprocess.Popen(["nestix", "dev"], stdout=subprocess.PIPE,
             signal.alarm(60)
             for line in proc.stdout:
                 print(line, end="")
-                if "Application running at " in line:
-                    addr = line.split("http://")[1].strip()
+                if "[Ready] " in line:
+                    addr = line.split("http://")[1].split()[0]
                     host, port = addr.rsplit(":", 1)
                     if host != "127.0.0.1" or not 0 < int(port) <= 65535:
                         raise AssertionError(addr)

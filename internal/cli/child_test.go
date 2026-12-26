@@ -27,7 +27,10 @@ func TestMain(m *testing.M) {
 	default:
 		done := make(chan struct{})
 		launch.WatchParent(func() { close(done) })
-		ln, _ := launch.Listen(context.Background(), mode)
+		// The complete inventory can exceed the old 4 KiB handshake.
+		dev := &launch.Development{Routes: map[string]string{"/large": strings.Repeat("x", 8192)}}
+		defer dev.Close()
+		ln, _ := launch.Listen(context.Background(), mode, dev)
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
@@ -74,6 +77,10 @@ func TestChildReadinessAndStop(t *testing.T) {
 		if addr == "127.0.0.1:0" {
 			if err != nil {
 				t.Fatal(err)
+			}
+			if len(c.routes["/large"]) != 8192 {
+				c.stop()
+				t.Fatal("incomplete route inventory")
 			}
 			conn, err := net.DialTimeout("tcp", c.addr, time.Second)
 			c.stop()

@@ -40,9 +40,9 @@ func (*Check) Get(context.Context, Input) (string,error) { return "",nil }
 with server(port, "nestix", "dev") as (expect, _):
     warnings = []
     while True:
-        line = expect(("warning:", "Compilation successful.", "Compilation failed.", "Application running"))
+        line = expect(("warning:", "[Ready]", "Compilation failed."))
         if "warning:" not in line:
-            assert "Compilation successful." in line, line
+            assert f"[Ready] http://{HOST}:{port}" in line, line
             break
         warnings.append(line)
     assert len(warnings) == 4, warnings
@@ -51,6 +51,5 @@ with server(port, "nestix", "dev") as (expect, _):
                     r'warnings\.go:13:\d+: warning: .*requried.*required',
                     r'warnings\.go:13:\d+: warning: .*other.*align uri.*:id'):
         assert any(re.search(pattern, w) for w in warnings), warnings
-    expect(f"Application running at http://{HOST}:{port}")
     http(port)
     print("GET /api/users/u1 200 after four source warnings", flush=True)

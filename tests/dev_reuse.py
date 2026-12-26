@@ -65,7 +65,7 @@ def exercise(mode, flags):
         def check(value, reuse=False, error="", warning=0):
             warnings = []
             while True:
-                line = expect(("warning:", "Compilation successful.", "Compilation failed.",
+                line = expect(("warning:", "[Ready]", "Compilation failed.",
                                "undefined: missing", "dynamic module modification"))
                 if "warning:" in line:
                     warnings.append(line.strip())
@@ -75,8 +75,7 @@ def exercise(mode, flags):
                 assert error in line, line
                 expect("Previous application is still running.")
             else:
-                assert "Compilation successful." in line, line
-                expect(("Application running at", "Application recovered at"))
+                assert "[Ready]" in line, line
             commands = trace.read_text().splitlines()
             trace.write_text("")
             assert ("load" not in commands) == reuse, commands
@@ -98,7 +97,7 @@ def exercise(mode, flags):
                     other = probe.getsockname()[1]
                 fresh = dict(os.environ, REUSE_ADDR=f"{HOST}:{other}", GIN_MODE="release", GOFLAGS="")
                 with server(other, "nestix", "dev", env=fresh) as (ready, _):
-                    ready("Application running at")
+                    ready("[Ready]")
                     request(other, value)
                 assert artifacts() == before
             print("MATCH", mode, commands, error or warnings or "clean", flush=True)

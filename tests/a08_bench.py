@@ -55,7 +55,7 @@ def verify(port, route, value):
 def start(stack, shop, port, env):
     os.chdir(shop)
     expect, _ = stack.enter_context(server(port, str(shop.parents[1] / "tools/nestix"), "dev", env=env))
-    expect(("dev: serving ", "Application running at "))
+    expect(("dev: serving ", "Application running at ", "[Ready] "))
     verify(port, "users", "u1")
     controller = shop / "internal/users/controller.go"
     source = controller.read_text()
@@ -69,7 +69,7 @@ def start(stack, shop, port, env):
         for path in (route, f"users{i}"):
             begin = monotonic_ns()
             controller.write_text(updated.replace("@Controller /users", "@Controller /" + path))
-            expect(("dev: serving ", "Application running at "))
+            expect(("dev: serving ", "Application running at ", "[Ready] "))
             verify(port, path, value)
             times.append((monotonic_ns() - begin) / 1e6)
             route = path

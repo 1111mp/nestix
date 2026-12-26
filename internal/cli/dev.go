@@ -60,13 +60,13 @@ func compile(ctx context.Context, version, file string, state *compiler.Revision
 		return fmt.Errorf("generate: %w", err)
 	}
 	// The worker also emits non-fatal source diagnostics on successful builds.
+	if err := json.Unmarshal([]byte(result.String()), &state.Snapshot); err != nil {
+		return err
+	}
 	if diagnostics.Len() != 0 {
 		printDiagnostics(diagnostics.String())
-	} else {
 		// Never reuse a revision with warnings. Their positions may move.
-		if err := json.Unmarshal([]byte(result.String()), &state.Snapshot); err != nil {
-			return err
-		}
+		state.Snapshot = compiler.Snapshot{Display: state.Snapshot.Display}
 	}
 	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("generate: missing or invalid dev executable")
@@ -127,16 +127,18 @@ func dev(version string, poll bool, timeout time.Duration) error {
 	var state compiler.Revision
 	var live *child
 	var recovering bool
+	var last *inventory
 	defer func() { live.stop() }()
 	for n := 1; m.Next(ctx); n++ {
 		file := filepath.Join(tmp, fmt.Sprintf("v%d", n))
 		if runtime.GOOS == "windows" {
 			file += ".exe"
 		}
+		started := time.Now()
 		if n == 1 {
-			info("Starting compilation in watch mode (%s)...", mode)
+			info("Compiling · watch %s", mode)
 		} else {
-			info("File change detected. Recompiling...")
+			info("File changed. Recompiling...")
 		}
 		state.Business = true
 		if state.Snapshot.Digest != "" && !m.OnlyEdits(func(path, before, after string) bool {
@@ -170,7 +172,6 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		var next *child
 		stage := "Compilation"
 		if err == nil {
-			success("Compilation successful.")
 			stage = "Application startup"
 			if live != nil {
 				live.stop()
@@ -207,12 +208,10 @@ func dev(version string, poll bool, timeout time.Duration) error {
 			continue
 		}
 		live = next
-		if recovering {
-			success("Application recovered at http://%s", live.addr)
-			recovering = false
-		} else {
-			success("Application running at http://%s", live.addr)
-		}
+		current := describe(live, state.Snapshot.Display)
+		current.ready(last, live.addr, recovering, time.Since(started))
+		last = &current
+		recovering = false
 	}
 	if err := m.Err(); err != nil {
 		return fmt.Errorf("dev: fsnotify: %w (use --watch=poll for explicit polling)", err)

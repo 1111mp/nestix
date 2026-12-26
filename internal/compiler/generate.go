@@ -19,10 +19,49 @@ const virtual = "zz_nestix_generated.go"
 
 // render emits no paths or timestamps from the build host. Import aliases
 // follow first use in graph order, including packages with identical names.
-func (g *Graph) render() ([]byte, error) {
+func (g *Graph) render() ([]byte, error) { return g.renderDev(nil) }
+
+// Display is independent of cache eligibility and never changes generated code.
+type Display struct {
+	Modules  []string
+	Handlers map[string]string
+}
+
+// Show the root first, then the graph's deterministic dependency order.
+// Disambiguate colliding package names using their full import paths.
+func (g *Graph) moduleNames() []string {
+	names := make([]string, len(g.Modules))
+	counts := map[string]int{}
+	for i, m := range g.Modules {
+		name := strings.TrimPrefix(m.ID, m.Package.PkgPath+".")
+		if m.Package != g.entry {
+			name = m.Package.Name + "." + name
+		}
+		names[i] = name
+		counts[name]++
+	}
+	var result []string
+	for i, m := range g.Modules {
+		name := names[i]
+		if counts[name] > 1 {
+			name = m.ID
+		}
+		if m == g.Root {
+			result = append([]string{name}, result...)
+		} else {
+			result = append(result, name)
+		}
+	}
+	return result
+}
+
+func (g *Graph) renderDev(display *Display) ([]byte, error) {
 	routes, err := g.endpoints()
 	if err != nil {
 		return nil, err
+	}
+	if display != nil {
+		*display = Display{Modules: g.moduleNames(), Handlers: map[string]string{}}
 	}
 	var imports, body bytes.Buffer
 	fmt.Fprintf(&imports, "%spackage main\nimport (\nnestix %q\n", header, framework)
@@ -69,6 +108,14 @@ func (g *Graph) render() ([]byte, error) {
 				pattern := r.path
 				if r.verb != "GET" {
 					pattern = r.verb + " " + r.path
+				}
+				if display != nil {
+					display.Handlers[pattern] = types.TypeString(t, func(p *types.Package) string {
+						if p == g.entry.Types {
+							return ""
+						}
+						return p.Name()
+					}) + "." + r.method
 				}
 				fmt.Fprintf(&body, "route.Of(%q,c.%s),\n", pattern, r.method)
 			}
@@ -164,7 +211,7 @@ func (r Revision) Build(ctx context.Context, dir, output string) (Snapshot, erro
 		}
 		defaultWarning(msg)
 	}
-	src, err := g.render()
+	src, err := g.renderDev(&next.Display)
 	// Source positions in export data and parsed declarations can differ.
 	if g.dirty != nil && (err != nil || uncertain) {
 		return (Revision{}).Build(ctx, dir, output)

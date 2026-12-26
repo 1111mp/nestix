@@ -59,7 +59,7 @@ var AppModule = nestix.Module{
 nestix dev
 ~~~
 
-等到终端显示 `Application running at` 后，另开终端测试。main.go 中的全局前缀 /api、控制器的 @Controller /users 和方法的 @GET /:id 共同决定请求路径。
+等到终端显示 `[Ready]` 后，另开终端测试。main.go 中的全局前缀 /api、控制器的 @Controller /users 和方法的 @GET /:id 共同决定请求路径。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/users/u1       # 200 {"id":"u1"}
@@ -67,7 +67,7 @@ curl -i http://127.0.0.1:8080/api/users/missing  # 404 {"code":"USER_NOT_FOUND"}
 curl -i http://127.0.0.1:8080/users/u1           # 404
 ~~~
 
-将 `internal/users/controller.go` 的 `@Controller /users` 改为 `@Controller /members`，保存并等终端显示下一次 `Application running at`。此时 `curl -i http://127.0.0.1:8080/api/members/u1` 应返回 200，原路径返回 404。改回 /users 再保存，确认原路径恢复。
+将 `internal/users/controller.go` 的 `@Controller /users` 改为 `@Controller /members`，保存并等终端显示下一次 `[Ready]`。此时 `curl -i http://127.0.0.1:8080/api/members/u1` 应返回 200，原路径返回 404。改回 /users 再保存，确认原路径恢复。
 
 ## 新增一个 GET 接口
 
@@ -84,7 +84,7 @@ func (c *Controller) Self(ctx context.Context, _ struct{}) (User, error) {
 }
 ```
 
-保存后等下一条 `Application running at`，请求静态路径。若仍由 `/:id` 处理，self 会被当成用户 ID 并返回 404。
+保存后等下一条 `[Ready]`，请求静态路径。若仍由 `/:id` 处理，self 会被当成用户 ID 并返回 404。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/users/self  # 200 {"id":"u1"}
@@ -104,6 +104,22 @@ POST 和 PUT 要求 Content-Type 为 application/json，正文为不超过 1 MiB
 
 增删文件、改变构建配置、上次有错误或警告、产物失效等情况会触发全量分析。启用 Go 工作区、本地 replace 或自定义 GOFLAGS 时不复用。变更监听范围外的资源或工具链后请重启 dev。详见 [T20a-1](../reports/T20a-1.md) 和 [T20a-2/3](../reports/T20a-2-3.md)。
 
+从 v0.1.1 起，首次启动会列出入口引用的模块和实际注册的路由。共享模块只出现一次。以下为示例输出。
+
+```text
+[11:43:00] [Dev] Compiling · watch fsnotify
+[11:43:01] [Modules] AppModule, users.Module
+[11:43:01] [Routes] GET /api/users/:id → users.Controller.Get
+[11:43:01] [Ready] http://localhost:8080 (bound [::]:8080) · 2 modules · 1 route · 1.2s
+[11:43:05] [HTTP] GET /api/users/:id 200 248µs
+[11:44:00] [Dev] File changed. Recompiling...
+[11:44:01] [Ready] Restarted http://localhost:8080 (bound [::]:8080) · 856ms
+```
+
+`[Ready]` 表示端口已绑定，耗时从本轮编译开始计算。通配监听时可用 localhost 访问，括号中保留真实绑定地址。使用动态端口时以最新一行的地址为准。热更新只重列与上次成功启动相比有变化的清单。
+
+开发子进程默认使用 Gin 的 release 模式关闭原生调试输出。需要排查 Gin 时可在启动前设置 `GIN_MODE=debug`。显式模式和应用自身输出会保留。Nestix 的 `[HTTP]` 访问日志仅在 `nestix dev` 中启用，写入标准错误。它记录方法、路由模板、状态码和耗时，未匹配的路径显示为 `<unmatched>`。不记录路径参数值、查询串、请求头或正文。应用自行打印的内容和显式启用的 Gin 调试输出不受这项保护。
+
 状态行使用本地时间。从 v0.1.1 起，帮助页标题加粗，命令用青色，参数用黄色。CLI 日志用青色表示进度、绿色表示成功、黄色表示提醒、红色表示失败。颜色只用于提示，纯文本保留相同信息。
 
 标准输出和标准错误分别检测终端。管道或重定向只关闭对应流的颜色。设置非空的 `NO_COLOR`（如 `NO_COLOR=1`）或 `TERM=dumb` 可关闭两者的颜色。`new`、`g module` 和 `generate` 的成功提示写入标准输出，`test`、`build` 的成功提示和开发状态、诊断写入标准错误。应用和 Go 子进程的输出原样透传。
@@ -111,21 +127,20 @@ POST 和 PUT 要求 Content-Type 为 application/json，正文为不超过 1 MiB
 例如，声明一个没有函数体的函数再修复，终端可能显示以下内容。
 
 ```text
-[11:45:01] File change detected. Recompiling...
+[11:45:01] [Dev] File changed. Recompiling...
 # shop
 ./main.go:17:6: missing function body
-[11:45:02] Compilation failed.
-[11:45:02] Previous application is still running.
-[11:45:02] Watching for file changes.
-[11:46:01] File change detected. Recompiling...
-[11:46:03] Compilation successful.
-[11:46:03] Application recovered at http://127.0.0.1:8080
+[11:45:02] [Error] Compilation failed.
+[11:45:02] [Warning] Previous application is still running.
+[11:45:02] [Dev] Watching for file changes.
+[11:46:01] [Dev] File changed. Recompiling...
+[11:46:03] [Ready] Recovered http://127.0.0.1:8080 · 1.35s
 ```
 
 试着把 self.go 的 `c.Get` 改成 `c.NoSuchMethod` 并保存。等报错后再请求 /api/users/self，然后改回并保存。
 
 - 若旧进程仍在，构建失败时显示 `Previous application is still running.`，请求仍返回旧结果。首编失败或旧进程已退出时显示 `not listening`。两者都会提示 `Watching for file changes.`。
-- 修复后，等新进程确认端口监听并显示 `Application recovered at`，再用 curl 验证实际响应。该提示只确认监听成功，不检查业务健康。
+- 修复后，等新进程确认端口监听并显示 `[Ready] Recovered`，再用 curl 验证实际响应。该提示只确认监听成功，不检查业务健康。
 - `dev` 首启和每轮更新只执行一次应用 `go build`。生成文件发布成功且源码未再次变化后，先停止旧服务，再启动本轮校验构建的二进制。重启期间请求可能失败，使用 `:0` 时端口可能变化。
 - 端口冲突、启动异常或超时后，终端显示 `not listening`，CLI 继续监听。修复并保存即可重试。默认等待绑定端口 32 秒，可用 `nestix dev --ready-timeout=10s` 调整。
 

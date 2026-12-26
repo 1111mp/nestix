@@ -20,6 +20,7 @@ type child struct {
 	done     chan struct{}
 	shutdown io.WriteCloser
 	addr     string
+	routes   map[string]string
 	running  atomic.Bool
 }
 
@@ -55,7 +56,12 @@ func start(ctx context.Context, file string, timeout time.Duration) (*child, err
 	if err != nil {
 		return nil, err
 	}
-	defer r.Close()
+	streaming := false
+	defer func() {
+		if !streaming {
+			r.Close()
+		}
+	}()
 	defer w.Close()
 	cmd := exec.Command(file)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -64,6 +70,10 @@ func start(ctx context.Context, file string, timeout time.Duration) (*child, err
 		return nil, err
 	}
 	cmd.Env = append(os.Environ(), launch.Marker+"=dev", fmt.Sprintf("%s=%d", launch.ReadyMarker, fd))
+	// Set Gin's native mode before package initialization in this child only.
+	if os.Getenv("GIN_MODE") == "" {
+		cmd.Env = append(cmd.Env, "GIN_MODE=release")
+	}
 	shutdown, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -90,7 +100,8 @@ func start(ctx context.Context, file string, timeout time.Duration) (*child, err
 
 	var status launch.Status
 	result := make(chan error, 1)
-	go func() { result <- json.NewDecoder(io.LimitReader(r, 4096)).Decode(&status) }()
+	decoder := json.NewDecoder(r)
+	go func() { result <- decoder.Decode(&status) }()
 	select {
 	case err = <-result:
 		if err == nil {
@@ -123,6 +134,19 @@ func start(ctx context.Context, file string, timeout time.Duration) (*child, err
 		return nil, err
 	}
 	c.addr = status.Addr
+	c.routes = status.Routes
 	c.running.Store(true)
+	// Keep the same decoder: it may have buffered the first access record.
+	streaming = true
+	go func() {
+		defer r.Close()
+		for {
+			var a launch.Access
+			if err := decoder.Decode(&a); err != nil {
+				return
+			}
+			logHTTP(a.Method, a.Pattern, a.Status, a.Elapsed)
+		}
+	}()
 	return c, nil
 }

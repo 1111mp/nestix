@@ -62,9 +62,13 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 			return err
 		}
 		httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+		var dev *launch.Development
+		if h, ok := handler.(interface{ DevLog() *launch.Development }); ok {
+			dev = h.DevLog()
+		}
 		lc.Append(fx.Hook{
 			OnStart: func(ctx context.Context) error {
-				ln, err := launch.Listen(ctx, addr)
+				ln, err := launch.Listen(ctx, addr, dev)
 				if err != nil {
 					return fmt.Errorf("nestix: listen %s: %w", addr, err)
 				}
@@ -76,6 +80,7 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 				return nil
 			},
 			OnStop: func(ctx context.Context) error {
+				defer dev.Close()
 				err := httpServer.Shutdown(ctx)
 				if err != nil {
 					err = errors.Join(err, httpServer.Close())

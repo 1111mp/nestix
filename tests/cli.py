@@ -411,7 +411,15 @@ exec "$REAL_GO" "$@"
             try:
                 expect(b"Watching for file changes.")
                 main.write_text(original)
-                expect(b"Application recovered at http://")
+                expect("3 modules · 2 routes".encode())
+                plain = re.sub(rb"\x1b\[[0-9;]*m", b"", data)
+                url = re.search(rb"\[Ready\] Recovered (http://127\.0\.0\.1:\d+)", plain)[1].decode()
+                client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with client.open(url + "/api/users/u1", timeout=3) as response:
+                    assert response.status == 200
+                expect(b"[HTTP] GET /api/users/:id 200 ")
+                if not disabled:
+                    assert b"\x1b[32m200\x1b[0m" in data, data
                 assert re.search(rb"\./main.go:\d+:\d+: missing function body\r?\n", data), data
                 assert b"exit status" not in data
                 if disabled:
@@ -421,7 +429,7 @@ exec "$REAL_GO" "$@"
                     expect(b"Previous application is still running.")
                     assert data.count(b"exit status") == 1 and b"exit status 37" in data, data
                 else:
-                    for code in (90, 36, 31, 33, 32):
+                    for code in (90, 36, 31, 33, 32, 35, 34):
                         assert f"\x1b[{code}m".encode() in data, data
             finally:
                 proc.send_signal(signal.SIGINT)
@@ -507,9 +515,14 @@ exec "$REAL_GO" "$@"
         pids = []
 
         def serving(n, body=b'{"id":"u1"}'):
-            state = "recovered" if n in (4, 6, 8, 13, 16) else "running"
-            data = until(f"Application {state} at http://{addr}")
-            assert "Compilation successful." in data
+            state = "Recovered " if n in (4, 6, 8, 13, 16) else ("" if n == 1 else "Restarted ")
+            data = until(f"[Ready] {state}http://{addr}")
+            assert ("[Modules]" in data) == (n == 1), data
+            assert ("[Routes]" in data) == (n in (1, 2, 9, 14, 16)), data
+            if n == 1:
+                assert "[Modules] AppModule, users.Module, orders.Module" in data, data
+                assert "[Routes] GET /api/users/:id → users.Controller.Get" in data, data
+                assert "3 modules · 2 routes" in data, data
             pid = int(re.search(r"TRACE (\d+) main", data)[1])
             assert os.getpgid(pid) == proc.pid
             pids.append(pid)
@@ -517,7 +530,7 @@ exec "$REAL_GO" "$@"
 
         def failed(n, diagnostic):
             data = until("Watching for file changes.")
-            assert "Compilation failed." in data and "Previous application is still running." in data
+            assert "[Ready]" not in data and "Compilation failed." in data and "Previous application is still running." in data
             assert "exit status" not in data and os.getpgid(pids[-1]) == proc.pid
             assert diagnostic in data, data
             http("sales")
@@ -525,7 +538,7 @@ exec "$REAL_GO" "$@"
 
         try:
             serving(1)
-            assert f"Starting compilation in watch mode ({mode})" in logfile.read_text()
+            assert f"[Dev] Compiling · watch {mode}" in logfile.read_text()
             http("orders")
             controller.write_text(moved)
             serving(2)
@@ -555,7 +568,7 @@ exec "$REAL_GO" "$@"
             def rejected_start(n, text, diagnostic):
                 main.write_text(text)
                 data = until("Watching for file changes.")
-                assert "Application startup failed." in data and diagnostic in data, data
+                assert "[Ready]" not in data and "Application startup failed." in data and diagnostic in data, data
                 assert "Application is not listening." in data and "still running" not in data
                 with socket.socket() as probe:
                     assert probe.connect_ex(("127.0.0.1", int(addr.split(":")[1]))) != 0
@@ -615,7 +628,7 @@ func (c *Controller) Extra(ctx context.Context, in getInput) (User, error) {
             proc.send_signal(signal.SIGINT)
             assert proc.wait(timeout=20) == 0
             data = logfile.read_text()
-            assert data.count("File change detected. Recompiling...") == 17 and "falling back" not in data
+            assert data.count("[Dev] File changed. Recompiling...") == 17 and "falling back" not in data
             assert not re.search(r"pid=|dev: v\d+|\x1b|generate: exit status", data)
             assert not list(root.parent.glob("nestix-dev-*"))
             assert not list((root / ".nestix").glob("stage-*"))
