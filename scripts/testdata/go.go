@@ -7,11 +7,24 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"slices"
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "build" {
-		f, err := os.OpenFile(os.Getenv("BUILD_TRACE"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	var trace string
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "build":
+			trace = os.Getenv("BUILD_TRACE")
+		case "list":
+			// Exclude the CLI's module version preflight.
+			if !slices.Contains(os.Args, "-m") {
+				trace = os.Getenv("LOAD_TRACE")
+			}
+		}
+	}
+	if trace != "" {
+		f, err := os.OpenFile(trace, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			log.Fatal(err)
 		}

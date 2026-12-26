@@ -64,5 +64,5 @@ jobs:
                   raise SystemExit(f"Unexpected {prefix} platform: {target}")
       - run: go install github.com/go-delve/delve/cmd/dlv@v1.28.0
       - run: go test -v -count=1 ./internal/cli ./internal/runtime ./internal/watcher
-      - name: CLI, reload, recovery, cleanup and Delve
-        run: python -B scripts/platform_check.py
+      - name: CLI, atomic saves, incremental reload, recovery, cleanup and Delve
+        run: python -B scripts/platform_check.py --cycles 2

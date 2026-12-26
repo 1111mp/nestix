@@ -28,13 +28,13 @@ def run(*args):
     sp.run(args, check=True, timeout=300)
 
 
-def http(port, route="users", prefix="api"):
+def http(port, route="users", prefix="api", value="u1"):
     conn = HTTPConnection(HOST, port, timeout=5)
     try:
         conn.request("GET", f"/{prefix}/{route}/u1")
         response = conn.getresponse()
         body = response.read()
-        if response.status != 200 or body != b'{"id":"u1"}':
+        if response.status != 200 or body != json.dumps({"id": value}, separators=(",", ":")).encode():
             raise RuntimeError((route, response.status, body))
     finally:
         conn.close()
@@ -175,7 +175,7 @@ def check_http(port, probe=http):
             sleep(.05)
 
 
-def check(tmp, skip_debug):
+def check(tmp, skip_debug, cycles=0):
     cli = create(tmp)
     port, main, original = prepare_shop(cli)
     controller = Path("internal/users/controller.go")
@@ -185,7 +185,7 @@ def check(tmp, skip_debug):
     run("go", "build", "-o", str(shim), str(ROOT / "scripts/testdata/go.go"))
     trace_application()
     for mode in ("fsnotify", "poll"):
-        check_dev(cli, port, main, original, controller, src, shim, mode)
+        check_dev(cli, port, main, original, controller, src, shim, mode, cycles)
         main.write_text(original)
         controller.write_text(src)
     Path("trace_process.go").unlink()
@@ -210,9 +210,10 @@ def check(tmp, skip_debug):
         raise RuntimeError("controller breakpoint missed")
 
 
-def check_dev(cli, port, main, original, controller, src, shim, mode):
+def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
     trace = shim.parent / (mode + ".jsonl")
-    env = dict(os.environ, GOFLAGS="", REAL_GO=shutil.which("go"), BUILD_TRACE=str(trace),
+    loads = shim.parent / (mode + ".loads")
+    env = dict(os.environ, GOFLAGS="", LOAD_TRACE=str(loads), REAL_GO=shutil.which("go"), BUILD_TRACE=str(trace),
                PATH=str(shim.parent) + os.pathsep + os.environ["PATH"])
     flags = ["--watch=poll"] if mode == "poll" else []
     builds = 0
@@ -311,6 +312,47 @@ def check_dev(cli, port, main, original, controller, src, shim, mode):
             http(port, route)
             print(f"dev reload HTTP {(monotonic()-start):.3f}s", flush=True)
 
+        # Atomic editor saves in the same directory. Observe package loads
+        # independently of the live PID and the HTTP response.
+        def save(source):
+            loads.unlink(missing_ok=True)
+            temp = controller.with_suffix(".tmp")
+            temp.write_text(source)
+            temp.replace(controller)
+
+        baseline = controller.read_text()
+        for cycle in range(1, cycles + 1):
+            if not loads.exists():
+                raise RuntimeError("missing package load trace from startup or recovery")
+            route = f"users{cycle}"
+            changed = (src.replace("@Controller /users", "@Controller /" + route)
+                       .replace('uri:"id"', 'uri:"id" json:"id"')
+                       .replace("Service *Service", "Lookup *Service").replace("c.Service", "c.Lookup"))
+            save(changed)
+            live = serving()
+            http(port, route)
+            if loads.exists():
+                raise RuntimeError("route/DTO/injection edit fell back to full analysis")
+            value = f"edit{cycle}"
+            edited = changed.replace("return u, err", 'return User{ID: "' + value + '" + u.ID}, err')
+            save(edited)
+            live = serving()
+            http(port, route, value=value + "u1")
+            if loads.exists():
+                raise RuntimeError("method edit fell back to full analysis")
+            valid = assembly.read_bytes()
+            save(edited + "\nvar _ MissingType\n")
+            failure("undefined: MissingType", live)
+            http(port, route, value=value + "u1")
+            if assembly.read_bytes() != valid:
+                raise RuntimeError("invalid edit replaced assembly")
+            save(baseline)
+            live = serving(recovered=True)
+            http(port, "clients")
+            if not loads.exists():
+                raise RuntimeError("recovery reused an invalid snapshot")
+            print(f"{mode} cycle {cycle} recovered, supervisor {supervisor.pid}, child {pid}", flush=True)
+
         def reject(source, diagnostic):
             nonlocal pid
             main.write_text(source)
@@ -373,7 +415,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--create", type=Path, help="keep an initial shop in a new external directory")
     parser.add_argument("--skip-debug", action="store_true", help="omit Delve in restricted containers")
+    parser.add_argument("--cycles", type=int, default=0, help="atomic edit/error/recovery cycles per watcher")
     args = parser.parse_args()
+    if args.cycles < 0:
+        parser.error("--cycles must be non-negative")
     if args.create:
         dest = args.create.resolve()
         if not args.create.is_absolute() or ROOT in dest.parents or args.create.is_symlink():
@@ -390,6 +435,6 @@ if __name__ == "__main__":
     cwd = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="ginapp platform ") as root:
         try:
-            check(Path(root).resolve(), args.skip_debug)
+            check(Path(root).resolve(), args.skip_debug, args.cycles)
         finally:
             os.chdir(cwd)
