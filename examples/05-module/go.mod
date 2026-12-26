@@ -2,7 +2,7 @@ module example.com/05-module
 
 go 1.26.4
 
-require github.com/1111mp/nestix v0.0.0-t07
+require github.com/1111mp/nestix v0.1.0
 
 require (
 	github.com/bytedance/gopkg v0.1.4 // indirect

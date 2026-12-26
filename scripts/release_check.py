@@ -9,10 +9,9 @@ import subprocess as sp
 import tempfile
 
 from example_check import example_dirs, exercise, prepare_example
-from local_proxy import VERSION as PREVIEW
+from local_proxy import VERSION
 from platform_check import EXE, MODULE, ROOT, check_http, prepare_shop, run, server
 
-VERSION = "v0.1.0"
 
 
 def output(*args):
@@ -43,10 +42,8 @@ def check_examples(tmp, cli, info):
         mod = json.loads(output("go", "mod", "edit", "-json"))
         pins = [r["Version"] for r in mod["Require"] if r["Path"] == MODULE]
         pin = Path("nestix.yaml")
-        if mod.get("Replace") or pins != [PREVIEW] or pin.read_text().strip() != "cliVersion: " + PREVIEW:
-            raise RuntimeError(f"{src.name}: expected preview pins without replace")
-        run("go", "mod", "edit", f"-require={MODULE}@{VERSION}")
-        pin.write_text(f"cliVersion: {VERSION}\n")
+        if mod.get("Replace") or pins != [VERSION] or pin.read_text().strip() != "cliVersion: " + VERSION:
+            raise RuntimeError(f"{src.name}: expected release pins without replace")
         run("go", "mod", "tidy")
         run("go", "mod", "tidy", "-diff")
         run("go", "mod", "verify")

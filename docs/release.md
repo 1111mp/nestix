@@ -26,19 +26,19 @@ sh scripts/cross_check.sh
 - [ ] 空目录执行指定版本安装，确认 nestix --version、nestix.yaml 和 go list -m 均为 v0.1.0，无替换，go mod verify 通过。
 - [ ] 把 cliVersion 改成 v0.1.1 后构建退出码为 1，诊断列出三个版本，未创建 .nestix 和 bin。
 - [ ] 恢复配置，创建 users，按指南接入根模块，测试和构建成功。只复制可执行文件到空目录，清空 PATH 后 GET /api/users/u1 返回 200 和 `{"id":"u1"}`，退出后端口可复用。随后检查独立示例。
-- [ ] 看到 01–08 各一行 `PASS independent`，最后一行应为 `PASS local rehearsal v0.1.0`。保存每例的版本差异，确认没有无关依赖变化。
+- [ ] 看到 01–08 各一行 `PASS independent`，最后一行应为 `PASS local rehearsal v0.1.0`。保存每例的校验值差异，确认没有无关依赖变化。
 
 ## 示例独立交付
 
-预览期的 `v0.0.0-t07` 没有公开发布。[示例工作区](../examples/go.work) 让仓库内的 `go test ./...` 使用当前源码。单模块的 `go mod tidy` 仍需能获取指定版本。单独复制目录或关闭工作区后，在没有本地预览包的新环境中，直接整理依赖、测试或构建都会受阻。仓库联调请按[预览指南](../examples/README.md)操作。
+8 个示例的 go.mod 和 nestix.yaml 均锁定 v0.1.0。[示例工作区](../examples/go.work) 使用当前源码。正式发布前，仓库不保存本地快照的 Nestix 校验值。
 
-上面的发布脚本将每个示例复制到仓库外，跳过 bin 和 .nestix，临时使用回环随机端口。全程 `GOWORK=off`，拒绝 go.mod 中的任何 replace。在副本中同步切换 go.mod 和 nestix.yaml，运行 tidy、二次 tidy -diff、verify、只读单测、CLI 测试和构建。脚本核对所选模块与二进制中的版本和校验值，再清空 PATH、禁用代理，验证 24 个 HTTP 响应和 8 次端口释放。演练不会改写仓库示例，也不能证明公共代理可用。
+上面的发布脚本将每个示例复制到仓库外，跳过 bin 和 .nestix，临时使用回环随机端口。全程 `GOWORK=off`，拒绝 go.mod 中的任何 replace。核对副本中 go.mod 和 nestix.yaml 的版本，运行 tidy、二次 tidy -diff、verify、只读单测、CLI 测试和构建。脚本核对所选模块与二进制中的版本和校验值，再清空 PATH、禁用代理，验证 24 个 HTTP 响应和 8 次端口释放。演练不会改写仓库示例，也不能证明公共代理可用。
 
 ## 发布前必须通过
 
 - [ ] 在新克隆中从 01 目录直接运行 `GOWORK=auto go test ./...`，无需安装预览 CLI 或修改 go.mod。按示例索引运行 01 并核对 HTTP。检查显式注册删除后路由消失，对照[依赖和开销基线](reports/hello-world.md)复核产物。
 - [ ] [八个示例](../examples/README.md) 使用本地预览 CLI 逐个通过 test、build、dev 和独立二进制 HTTP 验证，确认 07 增删改查及错误响应、08 跨模块查询，检查未提交生成物。示例预览版本与下述正式版本安装分开核对。
-- [ ] 候选 SHA 的上述检查全部通过，审查依赖、许可证、变更说明、升级步骤及已知限制。核对版本没有被占用，冻结候选 SHA。任何变更都应重新验证。
+- [ ] 候选 SHA 的上述检查全部通过，审查依赖、许可证、变更说明、首次安装步骤及已知限制。核对版本没有被占用，冻结候选 SHA。任何变更都应重新验证。
 - [ ] [五平台原生 CI](../.github/workflows/ci.yml) 在同一 SHA 上通过，留存日志。按 [T21](reports/T21.md)，Windows amd64 目前仅交叉编译通过，仍需原生验证 CLI、双监听、失败恢复、进程清理和 Delve。macOS Intel 与 Linux amd64 仍需原生调试通过。转译或模拟结果不能替代原生验证。
 - [ ] 负责人确认以上证据并授权正式发布。只给已验证的提交打版本标签。本地演练不会创建标签、推送或发布。
 

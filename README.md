@@ -1,14 +1,14 @@
 # Nestix
 
-[中文](README.zh-CN.md) · [Migrating a preview project (中文)](docs/guides/getting-started.md#从旧预览版迁移到-nestix) · [Getting started (中文)](docs/guides/getting-started.md) · [Examples](examples/README.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
+[中文](README.zh-CN.md) · [Getting started (中文)](docs/guides/getting-started.md) · [Examples](examples/README.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
 
 Nestix is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET, POST, PUT and DELETE handlers. Generated files stay under the application's ignored `.nestix/` directory.
 
-Register types or constructors explicitly in `Module`. Scaffolded modules opt into package-local discovery with `@Discover`. Mark dependencies with `inject:""`. See the [migration guide](docs/guides/getting-started.md#从手写构造迁移).
+Register types or constructors explicitly in `Module`. Scaffolded modules opt into package-local discovery with `@Discover`. Mark dependencies with `inject:""`.
 
 ## Run your first API
 
-The development snapshot is **unpublished**. On macOS or Linux, use Go 1.26.4+, Make, Python 3 and a POSIX shell. From this repository's root, choose one path.
+The development snapshot is **unpublished**. On macOS or Linux, use Go 1.26.4+, Make, Python 3.10+ and a POSIX shell. From this repository's root, choose one path.
 
 - **Build your own API** with the [step-by-step guide](docs/guides/getting-started.md). Run the following once, then [import users in app.module.go](docs/guides/getting-started.md#显式接入-users) before starting `nestix dev`.
 
@@ -39,5 +39,3 @@ nestix g module users
 | `tests/` | Import boundaries and integration checks |
 
 Run `make check` for vet, race detection, the full test suite and module consistency. `make build` compiles a local CLI to `bin/nestix`. Scaffolding requires a versioned installation.
-
-The [former application template](https://github.com/1111mp/nestix/tree/template) lives on its own branch. See [T09](docs/reports/T09.md) for the test migration and recovery procedure.

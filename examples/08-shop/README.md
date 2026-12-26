@@ -33,7 +33,7 @@ nestix build &&
 ./bin/shop
 ~~~
 
-`make try` 已生成与示例相同的 main.go，并为本次源码快照准备 CLI、go.mod 和 go.sum。仓库内的 `v0.0.0-t07` 只供本地验证，不能从公共代理安装。构建文件名取自目录名 shop。另开终端验证以下请求。
+`make try` 已生成与示例相同的 main.go，并为本次源码快照准备 CLI、go.mod 和 go.sum。v0.1.0 发布前请使用本地安装。构建文件名取自目录名 shop。另开终端验证以下请求。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/users/u1       # 200 {"id":"u1"}

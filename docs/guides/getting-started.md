@@ -2,18 +2,17 @@
 
 首次使用请按顺序完成[本地安装](#本地体验未发布版本) → [接入 users](#显式接入-users) → [新增接口](#新增一个-get-接口) → [测试与交付](#测试与交付)。想直接运行两个模块，可从[商城示例](../../examples/08-shop/README.md)开始。两条路径各用一个新目录，默认都监听 8080，请一次只运行一个服务。
 
-## 从旧预览版迁移到 Nestix
+## 你将构建什么
 
-更名前的报告保留当时的命令、路径和测量结果。新 CLI 只读取 `nestix.yaml`，不会自动迁移旧项目。
+本教程会创建一个用户查询接口。请求 `GET /api/users/u1` 时，控制器读取路径参数，调用服务，返回 `{"id":"u1"}`。
 
-1. 停止旧的开发进程，保留原项目、CLI 和缓存以便回退。未发布期间，按下节用 `make try` 创建独立环境，再将业务代码和测试迁入新项目。保留新项目的 `go.mod`、`go.sum` 和配置，按需补齐业务依赖。
-2. 将业务代码中的 `github.com/1111mp/gin-app` 及其子包路径改为 `github.com/1111mp/nestix` 对应路径，将默认包引用 `ginapp.` 改为 `nestix.`。保留 Gin 自身的导入。检查应用模块名、根模块注册和启动参数。
-3. 如果在发布后原地升级，将 `ginapp.yaml` 改名为 `nestix.yaml`，移除旧模块的 require 和 replace，按下文安装同版本的框架和 CLI 并同步 `cliVersion`。脚本和 CI 改用 `nestix`，将 `/.nestix/` 加入 `.gitignore`。不要将旧的 `.ginapp/` 复制到新目录。
-4. 在对应环境执行 `go mod tidy`、`nestix test`、`nestix build`，启动产物核对原有接口。若需回退，恢复原项目及配套 CLI。
+- **控制器（Controller）** 定义请求路径和响应。先看[路径参数示例](../../examples/02-controller/README.md)。
+- **服务（Provider）** 处理业务逻辑。通过[字段注入](../../examples/04-dependency-injection/README.md)让控制器使用服务。
+- **模块（Module）** 决定哪些依赖可以共享。参见[跨模块示例](../../examples/06-multi-module/README.md)。
 
 ## 本地体验未发布版本
 
-Windows 用户可跳到下方 PowerShell 流程。macOS 和 Linux 准备 Go 1.26.4 或更高版本、Make、Python 3 和 POSIX shell。首次下载第三方依赖可能需要联网。还需 curl 和本机回环网络。本文使用 Go 1.27.5。详见 [T11 实测记录](../reports/T11.md)，macOS arm64 和 Linux arm64 容器已命中 Delve 断点，Intel Mac 与 Linux amd64 仅在转译下跑通开发流程，原生调试待验证。
+Windows 用户可跳到下方 PowerShell 流程。macOS 和 Linux 准备 Go 1.26.4 或更高版本、Make、Python 3.10+ 和 POSIX shell。首次下载第三方依赖可能需要联网。还需 curl 和本机回环网络。本文使用 Go 1.27.5。详见 [T11 实测记录](../reports/T11.md)，macOS arm64 和 Linux arm64 容器已命中 Delve 断点，Intel Mac 与 Linux amd64 仅在转译下跑通开发流程，原生调试待验证。
 
 在框架仓库根目录运行一次。
 
@@ -21,7 +20,7 @@ Windows 用户可跳到下方 PowerShell 流程。macOS 和 Linux 准备 Go 1.26
 make try
 ~~~
 
-`make try` 通过本地代理安装当前源码快照（v0.0.0-t07），并代你执行 `nestix new shop`，默认创建 `~/nestix-try/shop`。CLI 和模块缓存放在 shop 外。项目不使用 replace，不依赖框架仓库路径。请保留整个体验目录。已有目录（包括符号链接）会被拒绝，安装失败也不会自动删除已写入的文件。如需体验更新后的框架，指定仓库外的新路径，例如 `make try TRY_DIR="$HOME/nestix-try-2"`。
+`make try` 通过本地代理安装当前源码（目标版本为 v0.1.0，尚未发布），并代你执行 `nestix new shop`，默认创建 `~/nestix-try/shop`。CLI 和模块缓存放在 shop 外。项目不使用 replace，不依赖框架仓库路径。请保留整个体验目录。已有目录（包括符号链接）会被拒绝，安装失败也不会自动删除已写入的文件。如需体验更新后的框架，指定仓库外的新路径，例如 `make try TRY_DIR="$HOME/nestix-try-2"`。
 
 每次打开新终端先执行下面两行。若指定了其他目录，按命令输出调整路径。环境设置只影响当前终端及其子进程，关闭终端即可退出，不改全局 Go 配置。
 
@@ -67,7 +66,7 @@ Windows 和 Unix 下均由应用直接监听端口。替换正在运行的 exe �
 
 ## 从已发布版本安装和创建
 
-**仅适用于已发布的版本**。当前开发快照请用上面的本地流程，不要向公共代理请求 v0.0.0-t07。以下步骤与本地体验二选一。在新终端、框架仓库外打开一个空目录。使用可访问该版本的 Go 模块代理，把环境变量 VERSION 设为代理中已有的精确版本。项目要求 Go 1.26.4 或更高版本。
+**仅适用于已发布的版本**。当前开发快照请用上面的本地流程，不要向公共代理请求 v0.1.0。以下步骤与本地体验二选一。在新终端、框架仓库外打开一个空目录。使用可访问该版本的 Go 模块代理，把环境变量 VERSION 设为代理中已有的精确版本。项目要求 Go 1.26.4 或更高版本。
 
 ~~~sh
 export GOWORK=off
@@ -222,12 +221,11 @@ type Controller struct {
 
 [根模块](../../examples/08-shop/app.module.go)同时接入两个模块只保证它们可达。orders 还必须在自己的 Imports 中直接声明 users.Module，并使用 users.Exports 公开的接口。Go 的包导入不会自动开放依赖。示例的模块路径是 `shop.test/store`，若沿用默认项目名，Go 导入请写 `shop/internal/users`。
 
-### 从手写构造迁移
+### 何时使用构造函数
 
-1. 旧项目默认关闭发现，可继续使用[手写构造示例](../../tests/testdata/legacy/internal/orders/module.go)。示例使用 shop.test/store，复制时调整导入路径。迁移前先检查构造函数的初始化逻辑，私有依赖、配置校验和非零初始值可继续使用手写构造。
-2. 对只负责赋值的构造函数，将依赖改为上面的导出字段并更新使用处。先将注册项换成 `Providers: []any{Service{}}` 和 `Controllers: []any{Controller{}}`，用 `nestix test` 检查。单测直接创建 `&Controller{Service: &Service{}}`，将不再被引用的简单构造函数删除。
-3. 每个包可单独开启 `@Discover`。给自动服务添加 `@Provider` 并移除对应显式注册，否则会报告两处冲突位置。保留手写服务时只显式注册构造函数。控制器始终保留 `@Controller /路径`，显式注册的控制器只读取路由元数据，可移除自动控制器的显式注册。
-4. 保留原有 Imports、Exports 和根模块接入。运行 `nestix generate` 查看 .nestix/generated/assembly.go，再运行下方测试与构建。删除声明后重新生成会清理相应装配。生成失败时先修复报错，旧装配仍会保留。
+只需给字段赋值时，使用 `inject:""`。如果服务需要校验配置、初始化私有字段或设置非零默认值，可以在 `Providers` 中显式注册构造函数。此时不要再为同一个服务添加 `@Provider`，否则会重复注册。
+
+参见[字段注入与构造函数](../../examples/04-dependency-injection/README.md)。运行 `nestix generate`，在 `.nestix/generated/assembly.go` 中查看装配结果。
 
 ## 常见诊断
 

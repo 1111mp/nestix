@@ -1,14 +1,14 @@
 # Nestix
 
-[English](README.md) · [旧预览版更名迁移](docs/guides/getting-started.md#从旧预览版迁移到-nestix) · [上手指南](docs/guides/getting-started.md) · [入门示例](examples/README.md) · [架构设计](docs/architecture/A07.md) · [发布检查清单](docs/release.md)
+[English](README.md) · [上手指南](docs/guides/getting-started.md) · [入门示例](examples/README.md) · [架构设计](docs/architecture/A07.md) · [发布检查清单](docs/release.md)
 
 Nestix 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块、服务和控制器，显式接入根模块。CLI 检查模块可见性，按注解生成 GET、POST、PUT、DELETE 路由和依赖装配。生成物集中在应用的 `.nestix/` 下，由 Git 忽略。
 
-可以在 `Module` 中显式列出类型或构造函数。脚手架生成的业务模块使用 `@Discover` 发现本包组件，用 `inject:""` 标记依赖。详见[迁移指南](docs/guides/getting-started.md#从手写构造迁移)。
+可以在 `Module` 中显式列出类型或构造函数。脚手架生成的业务模块使用 `@Discover` 发现本包组件，用 `inject:""` 标记依赖。
 
 ## 跑通第一个 API
 
-当前开发版**尚未发布**。macOS 或 Linux 需 Go 1.26.4+、Make、Python 3 和 POSIX shell。进入框架仓库根目录，选择一条路径。
+当前开发版**尚未发布**。macOS 或 Linux 需 Go 1.26.4+、Make、Python 3.10+ 和 POSIX shell。进入框架仓库根目录，选择一条路径。
 
 - **自己写接口**。首次执行下列命令，再按[上手指南接入 users](docs/guides/getting-started.md#显式接入-users)，运行 `nestix dev`。
 
@@ -39,5 +39,3 @@ nestix g module users
 | `tests/` | 依赖边界和集成验收 |
 
 运行 `make check` 检查静态问题、竞态、完整回归与依赖清单。运行 `make build` 将本地 CLI 编译到 `bin/nestix`。创建项目需要安装带版本号的 CLI。
-
-[旧应用模板](https://github.com/1111mp/nestix/tree/template)保留在独立分支。测试迁移与回退步骤见 [T09](docs/reports/T09.md)。

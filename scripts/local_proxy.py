@@ -6,7 +6,7 @@ import sys
 import zipfile
 
 MODULE = "github.com/1111mp/nestix"
-VERSION = "v0.0.0-t07"
+VERSION = "v0.1.0"
 ROOT = Path(__file__).resolve().parents[1]
 
 

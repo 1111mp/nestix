@@ -59,6 +59,8 @@ def check(tmp):
     cli = create(tmp)
     for src in examples:
         work, port = prepare_example(tmp, src)
+        # Only the isolated copy may use the local source archive's checksum.
+        run("go", "mod", "tidy")
         for f in ("go.sum", "nestix.yaml"):
             if Path(f).read_bytes() != (tmp / "shop" / f).read_bytes():
                 raise RuntimeError(f"{src.name}/{f} differs from the local preview")

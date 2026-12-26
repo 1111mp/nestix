@@ -7,7 +7,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/nestix-shop.XXXXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 . ./scripts/local-proxy.sh
 # A second installed version also serves as a broken-template fault injection.
-bad=v0.0.0-t07-bad
+bad=v0.1.0-bad
 broken="$tmp/src/$module@$bad"
 cp -R "$src" "$broken"
 sed 's/nestix.InstallV1(/nestix.BadAssembly(/' "$src/internal/compiler/generate.go" >"$broken/internal/compiler/generate.go"

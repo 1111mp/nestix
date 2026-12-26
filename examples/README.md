@@ -26,7 +26,7 @@ go test ./...
 
 ## 本地预览 · Local preview
 
-macOS / Linux 需要 Go 1.26.4+、Python 3.10+、Make、POSIX shell 和 curl。首次可能需要下载第三方依赖。仓库中的 v0.0.0-t07 仅用于本地预览。请使用同一提交构建的 CLI 与缓存，不要从公共代理安装这个版本。
+macOS / Linux 需要 Go 1.26.4+、Python 3.10+、Make、POSIX shell 和 curl。首次可能需要下载第三方依赖。示例面向尚未发布的 v0.1.0。以下命令将示例复制到独立目录，使用本次构建的 CLI 和模块校验值，保留仓库中的源码不变。
 
 From the repository root, install the unpublished CLI in a **new** directory outside the repository. Ignore the printed scaffolding steps for a new project. The eight examples are ready to run.
 
@@ -36,10 +36,15 @@ preview="$HOME/nestix-examples"
 make try TRY_DIR="$preview" &&
 cd "$preview/shop" &&
 . ../activate &&
-cd "$repo"
+mkdir "$preview/examples" &&
+for dir in "$repo"/examples/0*-*; do
+  cp -R "$dir" "$preview/examples/" || break
+  cp go.sum "$preview/examples/${dir##*/}/go.sum" || break
+done
+cd "$preview"
 ~~~
 
-`activate` 在当前终端设置 `GOWORK=off`，CLI 用配套的版本缓存执行预检和生成。以上命令只需执行一次，跳过 make try 输出的创建业务模块步骤。若预览目录已存在，换一个新目录。后续新终端从仓库根目录执行同一段命令，省略 make try 那一行。更新框架源码后使用新的预览目录。
+`activate` 在当前终端设置 `GOWORK=off`，CLI 用配套的版本缓存执行预检和生成。以上命令只需执行一次，跳过 make try 输出的创建业务模块步骤。若预览目录已存在，换一个新目录。后续新终端可执行 `cd ~/nestix-examples/shop && . ../activate && cd ..`。更新框架源码后使用新的预览目录。
 
 ~~~sh
 cd examples/01-hello-world

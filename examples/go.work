@@ -12,4 +12,4 @@ use (
 	./08-shop
 )
 
-replace github.com/1111mp/nestix v0.0.0-t07 => ..
+replace github.com/1111mp/nestix v0.1.0 => ..
