@@ -106,14 +106,12 @@ var Module = nestix.Module{
 
 ## Quick start
 
-**v0.1.0 is unpublished.** From the repository root on macOS or Linux, use Go 1.26.4+, Make, Python 3.10+ and a POSIX shell. For Windows, see the [PowerShell guide](docs/guides/getting-started.md#windows-powershell-本地体验实验性).
-
-Create a project and scaffold a users module. Run `make try` once and keep the tools and cache alongside the project.
+Use Go 1.26.4 or later and add the Go binary installation directory (default `$GOPATH/bin`) to your `PATH`. From your projects directory, install the Nestix CLI, create an app and scaffold a users module.
 
 ~~~sh
-make try
-cd "$HOME/nestix-try/shop"
-. ../activate
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.0
+nestix new shop
+cd shop
 nestix g module users
 ~~~
 

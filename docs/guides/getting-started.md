@@ -2,7 +2,7 @@
 
 接入 users 后，直接运行 `nestix dev`。它会自动生成代码、编译、启动服务并监听文件变化。只有需要独立可执行文件时才用 `nestix build`。
 
-首次使用请按顺序完成[本地安装](#本地体验未发布版本) → [接入 users](#显式接入-users) → [新增接口](#新增一个-get-接口) → [测试与交付](#测试与交付)。想直接运行两个模块，可从[商城示例](../../examples/08-shop/README.md)开始。两条路径各用一个新目录，默认都监听 8080，请一次只运行一个服务。
+首次使用请按顺序完成[安装与创建项目](#安装与创建项目) → [接入 users](#显式接入-users) → [新增接口](#新增一个-get-接口) → [测试与交付](#测试与交付)。想直接运行两个模块，可从[商城示例](../../examples/08-shop/README.md)开始。两条路径各用一个新目录，默认都监听 8080，请一次只运行一个服务。
 
 ## 你将构建什么
 
@@ -12,79 +12,18 @@
 - **服务（Provider）** 处理业务逻辑。通过[字段注入](../../examples/04-dependency-injection/README.md)让控制器使用服务。
 - **模块（Module）** 决定哪些依赖可以共享。参见[跨模块示例](../../examples/06-multi-module/README.md)。
 
-## 本地体验未发布版本
+## 安装与创建项目
 
-Windows 用户可跳到下方 PowerShell 流程。macOS 和 Linux 准备 Go 1.26.4 或更高版本、Make、Python 3.10+ 和 POSIX shell。首次下载第三方依赖可能需要联网。还需 curl 和本机回环网络。本文使用 Go 1.27.5。详见 [T11 实测记录](../reports/T11.md)，macOS arm64 和 Linux arm64 容器已命中 Delve 断点，Intel Mac 与 Linux amd64 仅在转译下跑通开发流程，原生调试待验证。
-
-在框架仓库根目录运行一次。
+使用 Go 1.26.4 或更高版本，确保 Go 的可执行文件安装目录（默认为 `$GOPATH/bin`）已加入 `PATH`。在存放项目的目录中安装 Nestix CLI、创建应用并生成用户模块。
 
 ~~~sh
-make try
-~~~
-
-`make try` 通过本地代理安装当前源码（目标版本为 v0.1.0，尚未发布），并代你执行 `nestix new shop`，默认创建 `~/nestix-try/shop`。CLI 和模块缓存放在 shop 外。项目不使用 replace，不依赖框架仓库路径。请保留整个体验目录。已有目录（包括符号链接）会被拒绝，安装失败也不会自动删除已写入的文件。如需体验更新后的框架，指定仓库外的新路径，例如 `make try TRY_DIR="$HOME/nestix-try-2"`。
-
-每次打开新终端先执行下面两行。若指定了其他目录，按命令输出调整路径。环境设置只影响当前终端及其子进程，关闭终端即可退出，不改全局 Go 配置。
-
-~~~sh
-cd "$HOME/nestix-try/shop"
-. ../activate
-~~~
-
-首次进入时执行 `nestix g module users`，然后跳到[显式接入 users](#显式接入-users)。已生成模块可直接继续编辑。若只想跑一次自动验收，可在框架仓库执行 `make shop`，它使用临时目录，另需 Git、zip、第三方模块下载缓存和本机回环网络。
-
-## Windows PowerShell 本地体验（实验性）
-
-准备 Go 1.26.4+ 和 Python 3.10+，在框架仓库根目录打开 PowerShell。无需 WSL、Make 或系统 zip。以下命令尚待 Windows 原生实测，Windows amd64 仅交叉编译通过，详见 [T11](../reports/T11.md)。
-
-~~~powershell
-$root = Join-Path $HOME 'nestix-windows-try'
-python -B .\scripts\platform_check.py --create "$root"
-if ($LASTEXITCODE -ne 0) { throw '创建失败，请检查输出，已有目录不会被覆盖' }
-~~~
-
-新终端从这里继续。已有项目请保留整个体验目录，换框架快照时使用新目录。
-
-~~~powershell
-$root = Join-Path $HOME 'nestix-windows-try'
-$env:GOWORK = 'off'
-$env:GOMODCACHE = Join-Path $root 'cache'
-$env:Path = (Join-Path $root 'tools') + ';' + $env:Path
-Set-Location (Join-Path $root 'shop')
-nestix g module users  # 只在第一次执行
-~~~
-
-按[显式接入 users](#显式接入-users)修改 app.module.go，保存为 UTF-8，然后在 PowerShell 中直接启动。
-
-~~~powershell
-nestix dev
-~~~
-
-看到 `Application running at` 后，在第二个 PowerShell 窗口验证接口。
-
-~~~powershell
-Invoke-RestMethod http://127.0.0.1:8080/api/users/u1
-~~~
-
-应返回 id 为 u1 的用户。在第一个窗口按 Ctrl+C 停止服务。
-
-## 从已发布版本安装和创建
-
-**仅适用于已发布的版本**。当前开发快照请用上面的本地流程，不要向公共代理请求 v0.1.0。以下步骤与本地体验二选一。在新终端、框架仓库外打开一个空目录。使用可访问该版本的 Go 模块代理，把环境变量 VERSION 设为代理中已有的精确版本。项目要求 Go 1.26.4 或更高版本。
-
-~~~sh
-export GOWORK=off
-export GOBIN="$(pwd)/tools"
-mkdir -p "$GOBIN"
-export PATH="$GOBIN:$PATH"
-go install "github.com/1111mp/nestix/cmd/nestix@${VERSION:?请先设置固定版本}"
-nestix --version
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.0
 nestix new shop
 cd shop
 nestix g module users
 ~~~
 
-完成后继续[显式接入 users](#显式接入-users)。在项目外也能用 `nestix --help` 查看命令，或用 `nestix help g module`、`nestix dev --help` 查看具体用法。查看帮助不会生成文件或启动应用。
+在项目外也能用 `nestix --help` 查看命令，或用 `nestix help g module`、`nestix dev --help` 查看具体用法。查看帮助不会生成文件或启动应用。
 
 `new` 以目录名作为 Go 模块路径，写入 main.go、app.module.go、nestix.yaml、.gitignore、go.mod 和 go.sum。若使用自有模块路径，先运行 `go mod edit -module=example.com/shop`，同步调整下文的导入路径。CLI、nestix.yaml 的 cliVersion 和 go.mod 最终选中的框架版本须一致。
 
@@ -236,7 +175,7 @@ type Controller struct {
 
 | 现象 | 检查与修复 |
 | --- | --- |
-| 版本不一致 | 先用 `nestix --version` 确认当前命令，再用 `go version -m "$(command -v nestix)"` 查看 CLI，用 `go list -m github.com/1111mp/nestix` 查看框架，核对 nestix.yaml。体验项目先回到 shop 执行 `. ../activate`，若首启预检失败，修正后重新启动 dev。 |
+| 版本不一致 | 先用 `nestix --version` 确认当前命令，再用 `go version -m "$(command -v nestix)"` 查看 CLI，用 `go list -m github.com/1111mp/nestix` 查看框架，核对 nestix.yaml。若首启预检失败，修正后重新启动 dev。 |
 | missing provider | 核对字段类型、本包注册及直接 Imports。跨模块改用对方 Exports 中的接口。 |
 | ambiguous providers | 查看候选位置，只保留一个匹配实现，或让接口更具体。 |
 | dependency cycle / initialization cycle | 沿报错链移除反向依赖。模块相互引用时可把共享服务提取到第三个模块。 |

@@ -22,13 +22,13 @@ cd examples/01-hello-world
 go test ./...
 ~~~
 
-[go.work](go.work) 只在 examples 下生效，把未发布的框架版本指向当前检出源码。每个示例保留自己的 go.mod 和 go.sum。若全局禁用了工作区，可执行 `GOWORK=auto go test ./...`。普通单测直接调用业务方法，不验证装配或 HTTP。单独复制示例目录会失去工作区，发布前请保留仓库结构。
+[go.work](go.work) 只在 examples 下生效，把框架依赖指向当前检出源码。每个示例保留自己的 go.mod 和 go.sum。若全局禁用了工作区，可执行 `GOWORK=auto go test ./...`。普通单测直接调用业务方法，不验证装配或 HTTP。单独复制示例目录会失去工作区，使用当前源码时请保留仓库结构。
 
 ## 本地预览 · Local preview
 
-macOS / Linux 需要 Go 1.26.4+、Python 3.10+、Make、POSIX shell 和 curl。首次可能需要下载第三方依赖。示例面向尚未发布的 v0.1.0。以下命令将示例复制到独立目录，使用本次构建的 CLI 和模块校验值，保留仓库中的源码不变。
+macOS / Linux 需要 Go 1.26.4+、Python 3.10+、Make、POSIX shell 和 curl。首次可能需要下载第三方依赖。以下命令将示例复制到独立目录，使用本次构建的 CLI 和模块校验值，保留仓库中的源码不变。
 
-From the repository root, install the unpublished CLI in a **new** directory outside the repository. Ignore the printed scaffolding steps for a new project. The eight examples are ready to run.
+From the repository root, install the CLI built from local source in a **new** directory outside the repository. Ignore the printed scaffolding steps for a new project. The eight examples are ready to run.
 
 ~~~sh
 repo="$PWD"

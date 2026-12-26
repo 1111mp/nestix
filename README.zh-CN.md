@@ -106,14 +106,12 @@ var Module = nestix.Module{
 
 ## 快速开始
 
-**v0.1.0 尚未发布。** macOS 或 Linux 需准备 Go 1.26.4+、Make、Python 3.10+ 和 POSIX shell。Windows 请参考 [PowerShell 指南](docs/guides/getting-started.md#windows-powershell-本地体验实验性)。
-
-在仓库根目录创建项目，再生成用户模块。`make try` 只需执行一次，请保留项目同级的工具和缓存目录。
+使用 Go 1.26.4 或更高版本，确保 Go 的可执行文件安装目录（默认为 `$GOPATH/bin`）已加入 `PATH`。在存放项目的目录中安装 Nestix CLI、创建应用并生成用户模块。
 
 ~~~sh
-make try
-cd "$HOME/nestix-try/shop"
-. ../activate
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.0
+nestix new shop
+cd shop
 nestix g module users
 ~~~
 
