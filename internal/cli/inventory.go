@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/1111mp/nestix/internal/compiler"
@@ -44,7 +43,9 @@ func (i inventory) ready(last *inventory, addr string, recovering bool, elapsed 
 	modulesChanged := last == nil || !slices.Equal(last.modules, i.modules)
 	routesChanged := last == nil || !slices.Equal(last.routes, i.routes)
 	if modulesChanged {
-		status(color.FgMagenta, "Modules", "%s", strings.Join(i.modules, ", "))
+		for _, name := range i.modules {
+			status(color.FgMagenta, "Modules", "%s", name)
+		}
 	}
 	if routesChanged {
 		for _, line := range i.routes {

@@ -108,7 +108,8 @@ POST 和 PUT 要求 Content-Type 为 application/json，正文为不超过 1 MiB
 
 ```text
 [11:43:00] [Dev] Compiling · watch fsnotify
-[11:43:01] [Modules] AppModule, users.Module
+[11:43:01] [Modules] AppModule
+[11:43:01] [Modules] users.Module
 [11:43:01] [Routes] GET /api/users/:id → users.Controller.Get
 [11:43:01] [Ready] http://localhost:8080 (bound [::]:8080) · 2 modules · 1 route · 1.2s
 [11:43:05] [HTTP] GET /api/users/:id 200 248µs
