@@ -43,7 +43,7 @@ def run():
     code = commit("app.go")
     docs = commit("docs/guide.MD", "space and\nnewline.md")
     mixed = commit("app_test.go", "CHANGELOG.md")
-    workflow = commit(".github/workflows/ci.yml")
+    workflow = commit(".github/workflows/pr-checks.yml")
     Path("app.go").rename("app.md")
     rename = commit()
     def pr(base, head, action="opened"):

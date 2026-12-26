@@ -29,14 +29,17 @@ def verify_main(run_id):
         raise SystemExit("Expected a positive run ID and a clean main checkout")
     rev = output("git", "rev-parse", "HEAD")
     workflow = github(f"actions/runs/{run_id}")
-    expected = dict(path=".github/workflows/ci.yml", head_branch="main", head_sha=rev,
+    registered = github("actions/workflows/release-checks.yml")
+    if registered["state"] != "active" or registered["path"] != ".github/workflows/release-checks.yml":
+        raise SystemExit("Release checks must be active on the default branch")
+    expected = dict(path=registered["path"], workflow_id=registered["id"], head_branch="main", head_sha=rev,
                     event="workflow_dispatch", status="completed", conclusion="success")
     if any(workflow.get(key) != value for key, value in expected.items()):
-        raise SystemExit("Expected successful manual Framework CI on this main commit")
+        raise SystemExit("Expected successful manual Release checks on this main commit")
     # A skipped job alone must never count as a passing release gate.
     jobs = github(f"actions/runs/{run_id}/jobs?filter=latest&per_page=100")["jobs"]
-    if not any(job["name"] == "Nestix required" and job["conclusion"] == "success" for job in jobs):
-        raise SystemExit("Missing successful Nestix required check")
+    if not any(job["name"] == "Nestix release required" and job["conclusion"] == "success" for job in jobs):
+        raise SystemExit("Missing successful Nestix release required check")
     if github("git/ref/heads/main")["object"]["sha"] != rev:
         raise SystemExit("Remote main moved. Verify the new HEAD before release")
     print("Verified main", rev, "run", run_id, flush=True)

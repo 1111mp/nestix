@@ -8,28 +8,29 @@
 
 从最新 dev 分出 feat/*、fix/* 或 ci/*，经 PR 合回 dev。发布时将同仓库 dev 通过 PR 合入 main，正式版本只从已验证的 main HEAD 发布。保留 dev 的提交历史，发布合并后通过 PR 将 main 的合并提交同步回 dev，避免下轮分叉。
 
-| 事件 | [Framework](../.github/workflows/ci.yml) |
-| --- | --- |
-| 普通分支或标签 push | 不运行 |
-| 草稿 PR | 暂缓，转为可审查时启动 |
-| PR → dev，仅 Markdown | 文档编码、冲突标记、围栏及本地链接检查 |
-| PR → dev，其他变更或无法确认范围 | 文档检查、Linux gofmt、go vet、框架和示例单测、CI 策略测试 |
-| 同仓库 dev → main PR，包括纯文档 | 上述全部、完整回归、安装演练、交叉编译和五平台原生测试 |
-| 手动选 main | 与发布 PR 相同，在最终提交复验 |
-| 其他来源 → main 或手动选非 main | 拒绝 |
+| 工作流 | 触发条件 | 分支保护必过检查 |
+| --- | --- | --- |
+| [PR checks](../.github/workflows/pr-checks.yml) | 目标为 dev 的 PR | dev 选择 `Nestix required` |
+| [Release checks](../.github/workflows/release-checks.yml) | 同仓库 dev → main 的发布 PR，或手动选择 main | main 选择 `Nestix release required` |
 
-以整个 PR 与公共祖先的差异为准。同步、重新打开、编辑或转为可审查都会重新评估。同一 PR 的新运行取消旧运行，转回草稿也取消。工作流首次进入默认分支后才有手动入口。
+两个工作流都不响应分支或标签 push。草稿暂缓，转为可审查时启动。同步、重新打开、编辑或更换目标分支时重新评估，同一 PR 的新运行取消旧运行，转回草稿也取消。
 
-在 GitHub 为 dev、main 启用分支保护，要求 PR、分支与目标同步、禁止强推及直接绕过。选择来自 GitHub Actions 的 `Nestix required` 作为固定必过检查，首次运行后配置。它按变更类型核对所有预期任务，失败、取消、异常跳过或范围缺失都不能放行。为工作流和发布脚本指定审查人，限制 v* 标签的创建权限，禁止更新或删除已发布标签。
+- 日常 PR 按整个 PR 与公共祖先的差异分类。仅 Markdown 变更检查文档编码、冲突标记、围栏及本地链接。其他变更或无法确认范围时，额外在 Linux 执行 gofmt、go vet、框架和示例单测及 CI 策略测试。
+- 发布 PR 不做文档分流。其他来源（包括 fork 的 dev）直接失败。同仓库 dev 执行全部日常检查、race、示例与安装演练、交叉编译和五平台原生回归。
+- 手动运行执行完整发布检查，仅接受 main 分支，并在开始和结束时核对远端 main HEAD。工作流只验证，不发布。
+
+在 GitHub 为 dev、main 分别启用分支保护，要求 PR、分支与目标同步、禁止强推及直接绕过。首次运行后按上表选择来自 GitHub Actions 的必过检查。失败、取消、异常跳过或范围缺失都不能放行。为工作流和发布脚本指定审查人，限制 v* 标签的创建权限，禁止更新或删除已发布标签。
 
 ## 最终提交复验
+
+手动入口要求仓库默认分支已包含并启用 `release-checks.yml`，且目标 main 上也有该工作流。首次接入先合入当前默认分支 dev，再经发布 PR 合入 main。若默认分支已变更，先检查新默认分支上的工作流。
 
 发布 PR 的合并测试提交可能与最终 SHA 不同。合入后冻结 main，使用已登录的 GitHub CLI 对 1111mp/nestix 执行以下命令。先切到干净的 main，再同步最新提交并启动完整验证。
 
 ~~~sh
 git switch main
 git pull --ff-only origin main
-gh workflow run ci.yml --ref main --repo 1111mp/nestix
+gh workflow run release-checks.yml --ref main --repo 1111mp/nestix
 ~~~
 
 确认该次运行结束，记录运行链接和编号。发布前执行只读预检，将 RUN_ID 替换成这次手动运行的数字编号。
@@ -38,7 +39,7 @@ gh workflow run ci.yml --ref main --repo 1111mp/nestix
 python3 -B scripts/release_check.py --verify-main RUN_ID
 ~~~
 
-预检核对本地干净 main、远端 main HEAD、指定工作流的手动运行 SHA、成功结论及必过检查。任何失败都停止发布。取得授权后仅给输出的完整 SHA 打标签。若 main 移动，重新执行完整验证。脚本不负责打标签、推送或发布，手工操作还需仓库权限规则约束。
+预检核对本地干净 main、远端 main HEAD、已启用的 Release checks 路径与工作流 ID、手动运行 SHA、成功结论及 `Nestix release required` 的成功状态。任何失败都停止发布。取得授权后仅给输出的完整 SHA 打标签。若 main 移动，重新执行完整验证。脚本不负责打标签、推送或发布，手工操作还需仓库权限规则约束。
 
 ## 本地演练
 
@@ -75,7 +76,7 @@ sh scripts/cross_check.sh
 - [ ] 在新克隆中从 01 目录直接运行 `GOWORK=auto go test ./...`，无需安装预览 CLI 或修改 go.mod。按示例索引运行 01 并核对 HTTP。检查显式注册删除后路由消失，对照[依赖和开销基线](reports/hello-world.md)复核产物。
 - [ ] [八个示例](../examples/README.md) 使用本地预览 CLI 逐个直接运行 `nestix dev` 并验证 HTTP 响应，停止服务后再分别验证测试、构建和独立程序的 HTTP 响应，确认 07 增删改查及错误响应、08 跨模块查询，检查未提交生成物。示例预览版本与下述正式版本安装分开核对。
 - [ ] 候选 SHA 的上述检查全部通过，审查依赖、许可证、变更说明、首次安装步骤及已知限制。核对版本没有被占用，冻结候选 SHA。任何变更都应重新验证。
-- [ ] [五平台原生 CI](../.github/workflows/ci.yml) 在同一 SHA 上通过，留存日志。按 [T21](reports/T21.md)，Windows amd64 目前仅交叉编译通过，仍需原生验证 CLI、双监听、失败恢复、进程清理和 Delve。macOS Intel 与 Linux amd64 仍需原生调试通过。转译或模拟结果不能替代原生验证。
+- [ ] [五平台原生 CI](../.github/workflows/release-checks.yml) 在同一 SHA 上通过，留存日志。按 [T21](reports/T21.md)，Windows amd64 目前仅交叉编译通过，仍需原生验证 CLI、双监听、失败恢复、进程清理和 Delve。macOS Intel 与 Linux amd64 仍需原生调试通过。转译或模拟结果不能替代原生验证。
 - [ ] 负责人确认以上证据并授权正式发布。只给已验证的提交打版本标签。本地演练不会创建标签、推送或发布。
 
 ## 正式发布后的公开验证

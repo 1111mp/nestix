@@ -1,7 +1,7 @@
-name: Framework
+name: Release checks
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
   workflow_dispatch:
 
@@ -12,34 +12,28 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  changes:
+  source:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      scope: ${{ steps.classify.outputs.scope }}
     steps:
-      - name: Validate integration and release branches
+      - name: Require same-repository dev or a manual main run
         env:
           SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           case "$GITHUB_EVENT_NAME:$GITHUB_BASE_REF" in
-            workflow_dispatch:) test "$GITHUB_REF" = refs/heads/main ;;
             pull_request:main)
               test "$SOURCE_REPO" = "$GITHUB_REPOSITORY"
               test "$GITHUB_HEAD_REF" = dev ;;
-            pull_request:dev) ;;
+            workflow_dispatch:)
+              test "$GITHUB_REF" = refs/heads/main
+              test "$GITHUB_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" ;;
             *) exit 1 ;;
           esac
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: classify
-        run: python3 -B scripts/ci_scope.py >> "$GITHUB_OUTPUT"
 
   docs:
-    needs: changes
+    needs: source
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -49,8 +43,7 @@ jobs:
       - run: python3 -B scripts/check_docs.py
 
   linux:
-    needs: changes
-    if: needs.changes.outputs.scope != 'docs'
+    needs: source
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -62,25 +55,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.5'
-      - name: Check tracked Go formatting including examples
-        run: |
-          set -o pipefail
-          files=$(git ls-files -z -- '*.go' | xargs -0 gofmt -l --)
-          if [[ -n "$files" ]]; then printf '%s\n' "$files"; exit 1; fi
-      - run: python3 -B tests/ci_scope.py
-      - run: python3 -B tests/release_gate.py
-      - run: go vet -mod=readonly ./...
-      - run: go test -mod=readonly -count=1 ./...
-      - name: Test nested example modules against the checkout
-        working-directory: examples
-        run: |
-          for mod in ./*/go.mod; do
-            (cd "$(dirname "$mod")" && GOWORK=auto go test -count=1 ./...)
-          done
+      - run: bash scripts/linux_checks.sh
 
   regression:
-    needs: changes
-    if: needs.changes.outputs.scope == 'full'
+    needs: source
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -107,8 +85,7 @@ jobs:
       - run: sh scripts/cross_check.sh
 
   native:
-    needs: changes
-    if: needs.changes.outputs.scope == 'full'
+    needs: source
     strategy:
       fail-fast: false
       matrix:
@@ -148,26 +125,24 @@ jobs:
         run: python -B scripts/platform_check.py --cycles 2
 
   required:
-    name: Nestix required
-    needs: [changes, docs, linux, regression, native]
+    name: Nestix release required
+    needs: [source, docs, linux, regression, native]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      SCOPE: ${{ needs.changes.outputs.scope }}
-      CLASSIFY: ${{ needs.changes.result }}
+      SOURCE: ${{ needs.source.result }}
       DOCS: ${{ needs.docs.result }}
       LINUX: ${{ needs.linux.result }}
       REGRESSION: ${{ needs.regression.result }}
       NATIVE: ${{ needs.native.result }}
     steps:
-      - name: Require every expected job
+      - name: Require every release job
         run: |
-          test "$CLASSIFY:$DOCS" = success:success
-          case "$GITHUB_EVENT_NAME:$GITHUB_BASE_REF:$SCOPE" in
-            pull_request:dev:docs) test "$LINUX:$REGRESSION:$NATIVE" = skipped:skipped:skipped ;;
-            pull_request:dev:code) test "$LINUX:$REGRESSION:$NATIVE" = success:skipped:skipped ;;
-            pull_request:main:full|workflow_dispatch::full)
-              test "$LINUX:$REGRESSION:$NATIVE" = success:success:success ;;
-            *) exit 1 ;;
-          esac
+          test "$SOURCE:$DOCS:$LINUX:$REGRESSION:$NATIVE" = success:success:success:success:success
+      - name: Reject a superseded main commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
