@@ -52,7 +52,7 @@ type Monitor struct {
 	last      sources
 	previous  sources
 	invalid   bool
-	watcher   *fsnotify.Watcher
+	watcher   *nativeWatcher
 	events    <-chan fsnotify.Event
 	failures  <-chan error
 	dirs      map[string]bool
@@ -76,7 +76,7 @@ func (m *Monitor) Close() {
 func (m *Monitor) reset() {
 	m.Close()
 	*m = Monitor{warn: m.warn, last: m.last, invalid: true, dirs: make(map[string]bool), dirty: make(map[string]bool)}
-	w, err := fsnotify.NewWatcher()
+	w, err := newNativeWatcher()
 	if err != nil {
 		m.err = err
 		return
@@ -158,6 +158,11 @@ func (m *Monitor) walk(root string, files sources) error {
 func (m *Monitor) mark(e fsnotify.Event) bool {
 	path := filepath.Clean(e.Name)
 	if !filepath.IsLocal(path) || ignored(filepath.Base(path)) {
+		return false
+	}
+	// Recursive notifications also include ignored trees and descendants of
+	// newly created directories. The parent Create will scan the latter.
+	if !m.dirs[filepath.Dir(path)] {
 		return false
 	}
 	// A created path can be a populated directory without a source suffix.

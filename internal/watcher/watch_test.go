@@ -243,3 +243,37 @@ func TestOnlyEdits(t *testing.T) {
 		}
 	}
 }
+
+func TestMovePreexistingTree(t *testing.T) {
+	t.Chdir(t.TempDir())
+	put(t, "pkg/deep/用户/controller.go", "before")
+	m := New(false, t.Logf)
+	t.Cleanup(m.Close)
+	if !m.Next(t.Context()) || m.watcher == nil || m.poll != nil {
+		t.Fatalf("native watch failed: %v", m.Err())
+	}
+	change(t, m, func() {
+		if err := os.Rename("pkg", ".archive"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if len(m.files) != 0 || len(m.dirs) != 1 {
+		t.Fatal(m.files, m.dirs)
+	}
+	// A recursive backend can still see activity below excluded directories.
+	// Neither those writes nor a new directory inside them may enter the index.
+	for _, name := range []string{".archive/deep/用户/controller.go", ".nestix/new", "vendor/lib/file.go"} {
+		if m.mark(fsnotify.Event{Name: filepath.FromSlash(name), Op: fsnotify.Create}) {
+			t.Fatalf("accepted ignored path %q", name)
+		}
+	}
+	change(t, m, func() {
+		put(t, ".archive/deep/用户/controller.go", "ignored")
+		put(t, "pkg/deep/用户/controller.go", "replacement")
+	})
+	change(t, m, func() { put(t, "pkg/deep/用户/controller.go", "updated") })
+	path := filepath.FromSlash("pkg/deep/用户/controller.go")
+	if len(m.files) != 1 || m.files[path].text != "updated" {
+		t.Fatal(m.files)
+	}
+}
