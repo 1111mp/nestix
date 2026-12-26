@@ -1,16 +1,55 @@
 # Nestix
 
-[中文](README.zh-CN.md) · [Getting started (中文)](docs/guides/getting-started.md) · [Examples](examples/README.md) · [Architecture](docs/architecture/A07.md) · [Release checklist](docs/release.md)
+**A modular Go framework for building HTTP APIs.**
 
-Nestix is a Go framework built on Gin and Uber Fx. Applications declare modules, services and controllers in Go. The CLI checks dependency visibility and generates wiring for annotated GET, POST, PUT and DELETE handlers. Generated files stay under the application's ignored `.nestix/` directory.
+[中文](README.zh-CN.md) · [Get started](#quick-start) · [Examples](examples/README.md) · [Architecture](docs/architecture/A07.md)
 
-Register types or constructors explicitly in `Module`. Scaffolded modules opt into package-local discovery with `@Discover`. Mark dependencies with `inject:""`.
+Nestix brings the module, controller and provider model familiar to NestJS developers to Go. Organize code by business domain, expose dependencies through Go interfaces and keep request handling in ordinary methods. Nestix checks the module graph and generates the wiring before the application starts. Gin handles HTTP and Uber Fx manages dependency lifecycles.
 
-## Run your first API
+## A request in Nestix
 
-The development snapshot is **unpublished**. On macOS or Linux, use Go 1.26.4+, Make, Python 3.10+ and a POSIX shell. From this repository's root, choose one path.
+Consider `GET /api/users/u1`. The [application](examples/08-shop/main.go) sets the global prefix `/api`. The [users controller](examples/08-shop/internal/users/controller.go) declares the rest of the path, binds the ID and translates a missing user into an HTTP 404.
 
-- **Build your own API** with the [step-by-step guide](docs/guides/getting-started.md). Run the following once, then [import users in app.module.go](docs/guides/getting-started.md#显式接入-users) before starting `nestix dev`.
+~~~go
+// @Controller /users
+type Controller struct {
+	Service *Service `inject:""`
+}
+
+type getInput struct {
+	ID string `uri:"id" binding:"required"`
+}
+
+// @GET /:id
+func (c *Controller) Get(ctx context.Context, in getInput) (User, error) {
+	u, err := c.Service.Get(ctx, in.ID)
+	if errors.Is(err, ErrNotFound) {
+		return User{}, &route.Error{Status: 404, Code: "USER_NOT_FOUND"}
+	}
+	return u, err
+}
+~~~
+
+The controller receives a `*Service` through the field marked `inject:""`. The service takes a Go context and an ID, so you can test it without starting an HTTP server.
+
+## Module boundaries
+
+The [users module](examples/08-shop/internal/users/module.go) exports a lookup interface. The [orders module](examples/08-shop/internal/orders/module.go) imports users and requests that interface, leaving the implementation private.
+
+~~~go
+// @Discover
+var Module = nestix.Module{
+	Exports: []any{nestix.Export[Lookup]()},
+}
+~~~
+
+`@Discover` finds components in the current package. Imports and exports stay explicit. You can also [register types and constructors directly](examples/04-dependency-injection/app.module.go). Nestix reports inaccessible dependencies during generation.
+
+## Quick start
+
+**v0.1.0 is unpublished.** From the repository root on macOS or Linux, use Go 1.26.4+, Make, Python 3.10+ and a POSIX shell. For Windows, see the [PowerShell guide](docs/guides/getting-started.md#windows-powershell-本地体验实验性).
+
+Create a project and scaffold a users module. Run `make try` once and keep the tools and cache alongside the project.
 
 ~~~sh
 make try
@@ -19,23 +58,36 @@ cd "$HOME/nestix-try/shop"
 nestix g module users
 ~~~
 
-- **Explore [eight runnable examples](examples/README.md)** from Hello World to a JSON CRUD API. Try `(cd examples/01-hello-world && go test ./...)` before installing the CLI. Run `make examples` for end-to-end checks.
-- **Run the [two-module shop](examples/08-shop/README.md)** to see how orders injects the interface exported by users. To run the disposable regression suite instead, execute `GOWORK=off go mod download` and then `make shop` in the repository. This also needs Git, zip and loopback networking.
+Replace `app.module.go` with the following to enable the module.
 
-`make try` installs a versioned CLI and creates a project in a fresh directory. Keep the adjacent cache and tools. For a published release, follow the [pinned installation steps](docs/guides/getting-started.md#从已发布版本安装和创建) once the version is available.
+~~~go
+package main
 
-[Platform status](docs/reports/T11.md) · Windows amd64 has only been cross-compiled. Native Delve checks on Intel macOS and Linux amd64 are pending. See the [experimental PowerShell instructions](docs/guides/getting-started.md#windows-powershell-本地体验实验性).
+import (
+	"github.com/1111mp/nestix"
+	"shop/internal/users"
+)
 
-## Repository map
+var AppModule = nestix.Module{
+	Imports: []nestix.Module{users.Module},
+}
+~~~
 
-| Path | Purpose |
-| --- | --- |
-| Root and `route/` | Application API, module declarations and HTTP contracts |
-| `cmd/nestix/`, `internal/cli/` | CLI entry, scaffolding and commands |
-| `internal/compiler/` | Module graph, diagnostics and code generation |
-| `internal/runtime/`, `internal/adapter/gin/` | Fx lifecycle and Gin request handling |
-| `internal/watcher/`, `internal/launch/` | File watching and process handoff |
-| `examples/` | Eight standalone Go modules |
-| `tests/` | Import boundaries and integration checks |
+Start the application with `nestix dev`. Once it is listening, run this in another terminal.
 
-Run `make check` for vet, race detection, the full test suite and module consistency. `make build` compiles a local CLI to `bin/nestix`. Scaffolding requires a versioned installation.
+~~~sh
+curl http://127.0.0.1:8080/api/users/u1
+# {"id":"u1"}
+~~~
+
+## Development workflow
+
+While `nestix dev` is running, save a change to regenerate, rebuild and restart automatically. With the development server stopped, run `nestix generate` to regenerate wiring on its own. Generated files live in the Git-ignored `.nestix/` directory.
+
+Use `nestix test` to run application tests and `nestix build` to build an executable.
+
+## Learn more
+
+- [Build your first API](docs/guides/getting-started.md) (Chinese) covers installation, adding routes and testing.
+- [Eight runnable examples](examples/README.md) progress from a single handler to a [REST API](examples/07-rest-api/README.md) and a [multi-module application](examples/08-shop/README.md).
+- Working on Nestix itself? Run `make check` for framework checks and `make examples` for end-to-end HTTP tests.

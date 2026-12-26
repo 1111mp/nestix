@@ -1,16 +1,55 @@
 # Nestix
 
-[English](README.md) · [上手指南](docs/guides/getting-started.md) · [入门示例](examples/README.md) · [架构设计](docs/architecture/A07.md) · [发布检查清单](docs/release.md)
+**Nestix 是面向 HTTP API 的模块化 Go 框架。**
 
-Nestix 是基于 Gin 和 Uber Fx 的 Go 框架。开发者用 Go 声明模块、服务和控制器，显式接入根模块。CLI 检查模块可见性，按注解生成 GET、POST、PUT、DELETE 路由和依赖装配。生成物集中在应用的 `.nestix/` 下，由 Git 忽略。
+[English](README.md) · [快速开始](#快速开始) · [示例](examples/README.md) · [架构设计](docs/architecture/A07.md)
 
-可以在 `Module` 中显式列出类型或构造函数。脚手架生成的业务模块使用 `@Discover` 发现本包组件，用 `inject:""` 标记依赖。
+Nestix 借鉴 NestJS 的模块、控制器和服务提供者模型。团队可以按业务领域拆分模块，用 Go 接口共享能力，用普通方法处理请求。Nestix 在应用启动前检查模块依赖并生成装配代码，运行时由 Gin 处理 HTTP 请求，Uber Fx 管理依赖的生命周期。
 
-## 跑通第一个 API
+## 一次请求如何进入业务代码
 
-当前开发版**尚未发布**。macOS 或 Linux 需 Go 1.26.4+、Make、Python 3.10+ 和 POSIX shell。进入框架仓库根目录，选择一条路径。
+以 `GET /api/users/u1` 为例。[应用入口](examples/08-shop/main.go) 设置全局前缀 `/api`，[用户控制器](examples/08-shop/internal/users/controller.go) 声明剩余路径、读取用户 ID，并将用户不存在的业务错误转换为 HTTP 404。
 
-- **自己写接口**。首次执行下列命令，再按[上手指南接入 users](docs/guides/getting-started.md#显式接入-users)，运行 `nestix dev`。
+~~~go
+// @Controller /users
+type Controller struct {
+	Service *Service `inject:""`
+}
+
+type getInput struct {
+	ID string `uri:"id" binding:"required"`
+}
+
+// @GET /:id
+func (c *Controller) Get(ctx context.Context, in getInput) (User, error) {
+	u, err := c.Service.Get(ctx, in.ID)
+	if errors.Is(err, ErrNotFound) {
+		return User{}, &route.Error{Status: 404, Code: "USER_NOT_FOUND"}
+	}
+	return u, err
+}
+~~~
+
+Nestix 为标有 `inject:""` 的字段注入 `*Service`。服务方法只接收上下文和用户 ID，测试业务逻辑时无需启动 HTTP 服务。
+
+## 模块之间如何协作
+
+[用户模块](examples/08-shop/internal/users/module.go) 对外导出查询接口。[订单模块](examples/08-shop/internal/orders/module.go) 导入用户模块后就能注入该接口，用户查询的具体实现仍留在模块内部。
+
+~~~go
+// @Discover
+var Module = nestix.Module{
+	Exports: []any{nestix.Export[Lookup]()},
+}
+~~~
+
+`@Discover` 在当前包内发现组件，模块的导入和导出仍由开发者显式声明。也可以[直接注册类型和构造函数](examples/04-dependency-injection/app.module.go)。如果模块引用了不可见的依赖，Nestix 会在生成阶段报错。
+
+## 快速开始
+
+**v0.1.0 尚未发布。** macOS 或 Linux 需准备 Go 1.26.4+、Make、Python 3.10+ 和 POSIX shell。Windows 请参考 [PowerShell 指南](docs/guides/getting-started.md#windows-powershell-本地体验实验性)。
+
+在仓库根目录创建项目，再生成用户模块。`make try` 只需执行一次，请保留项目同级的工具和缓存目录。
 
 ~~~sh
 make try
@@ -19,23 +58,36 @@ cd "$HOME/nestix-try/shop"
 nestix g module users
 ~~~
 
-- **按顺序学习[八个独立示例](examples/README.md)**，从第一个接口到内存 CRUD。无需安装 CLI，先运行 `(cd examples/01-hello-world && go test ./...)`。执行 `make examples` 可验证全部示例的 HTTP 行为。
-- **直接运行[双模块商城](examples/08-shop/README.md)**，看 orders 如何注入 users 导出的接口。若只需自动回归，在仓库根目录依次运行 `GOWORK=off go mod download` 和 `make shop`，另需 Git、zip 和本机回环网络。退出后脚本会清理临时项目。
+将 `app.module.go` 替换为以下内容，接入用户模块。
 
-`make try` 在新目录中安装带版本号的 CLI 并创建项目，请保留同级工具和缓存。正式版本发布后再使用[固定版本安装流程](docs/guides/getting-started.md#从已发布版本安装和创建)。
+~~~go
+package main
 
-[平台验证进度](docs/reports/T11.md) · Windows amd64 仅交叉编译通过，[PowerShell 步骤](docs/guides/getting-started.md#windows-powershell-本地体验实验性)仍属实验性。Intel Mac 和 Linux amd64 的原生 Delve 调试待验证。
+import (
+	"github.com/1111mp/nestix"
+	"shop/internal/users"
+)
 
-## 代码导航
+var AppModule = nestix.Module{
+	Imports: []nestix.Module{users.Module},
+}
+~~~
 
-| 目录 | 职责 |
-| --- | --- |
-| 根包、`route/` | 应用入口、模块声明、HTTP 契约 |
-| `cmd/nestix/`、`internal/cli/` | CLI 入口、脚手架和命令 |
-| `internal/compiler/` | 模块图、诊断和代码生成 |
-| `internal/runtime/`、`internal/adapter/gin/` | Fx 生命周期和 Gin 请求处理 |
-| `internal/watcher/`、`internal/launch/` | 源码监听和进程转交 |
-| `examples/` | 八个独立 Go 模块 |
-| `tests/` | 依赖边界和集成验收 |
+运行 `nestix dev` 启动应用。看到服务开始监听后，在另一个终端验证接口。
 
-运行 `make check` 检查静态问题、竞态、完整回归与依赖清单。运行 `make build` 将本地 CLI 编译到 `bin/nestix`。创建项目需要安装带版本号的 CLI。
+~~~sh
+curl http://127.0.0.1:8080/api/users/u1
+# {"id":"u1"}
+~~~
+
+## 日常开发
+
+`nestix dev` 启动后支持热更新，保存代码即可自动重新生成、编译并重启服务。未运行开发服务时，可单独执行 `nestix generate` 更新装配代码。生成文件集中在 Git 忽略的 `.nestix/` 目录中。
+
+使用 `nestix test` 运行应用测试，使用 `nestix build` 构建可执行文件。
+
+## 深入学习
+
+- [上手指南](docs/guides/getting-started.md) 从安装开始，带你新增路由、编写测试并构建应用。
+- [八个独立示例](examples/README.md) 从单个处理方法逐步展开到 [REST API](examples/07-rest-api/README.md) 和[多模块应用](examples/08-shop/README.md)。
+- 参与框架开发时，运行 `make check` 检查框架，运行 `make examples` 验证示例的端到端 HTTP 行为。
