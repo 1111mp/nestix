@@ -1,4 +1,5 @@
 """Rehearse a pinned go install from committed sources, without tagging or pushing."""
+import argparse
 from difflib import unified_diff
 from pathlib import Path
 from zipfile import ZipFile
@@ -13,9 +14,35 @@ from local_proxy import VERSION
 from platform_check import EXE, MODULE, ROOT, check_http, prepare_shop, run, server
 
 
-
 def output(*args):
     return sp.check_output(args, text=True, timeout=60).strip()
+
+
+def github(path):
+    return json.loads(output("gh", "api", "--hostname", "github.com", "repos/1111mp/nestix/" + path))
+
+
+def verify_main(run_id):
+    """Read-only release preflight. Never accept a PR merge ref or an old main run."""
+    if (run_id <= 0 or output("git", "branch", "--show-current") != "main"
+            or output("git", "status", "--porcelain")):
+        raise SystemExit("Expected a positive run ID and a clean main checkout")
+    rev = output("git", "rev-parse", "HEAD")
+    workflow = github(f"actions/runs/{run_id}")
+    registered = github("actions/workflows/release-checks.yml")
+    if registered["state"] != "active" or registered["path"] != ".github/workflows/release-checks.yml":
+        raise SystemExit("Release checks must be active on the default branch")
+    expected = dict(path=registered["path"], workflow_id=registered["id"], head_branch="main", head_sha=rev,
+                    event="workflow_dispatch", status="completed", conclusion="success")
+    if any(workflow.get(key) != value for key, value in expected.items()):
+        raise SystemExit("Expected successful manual Release checks on this main commit")
+    # A skipped job alone must never count as a passing release gate.
+    jobs = github(f"actions/runs/{run_id}/jobs?filter=latest&per_page=100")["jobs"]
+    if not any(job["name"] == "Nestix release required" and job["conclusion"] == "success" for job in jobs):
+        raise SystemExit("Missing successful Nestix release required check")
+    if github("git/ref/heads/main")["object"]["sha"] != rev:
+        raise SystemExit("Remote main moved. Verify the new HEAD before release")
+    print("Verified main", rev, "run", run_id, flush=True)
 
 
 def package(tmp):
@@ -124,7 +151,14 @@ def check(tmp):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify-main", type=int, metavar="RUN_ID",
+                        help="check the final manual CI run instead of rehearsing locally")
+    args = parser.parse_args()
     os.chdir(ROOT)
+    if args.verify_main is not None:
+        verify_main(args.verify_main)
+        raise SystemExit(0)
     os.environ.update(GOWORK="off", GOFLAGS="")
     run("go", "version")
     with tempfile.TemporaryDirectory(prefix="nestix release ") as root:

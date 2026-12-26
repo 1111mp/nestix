@@ -1,0 +1,72 @@
+name: PR checks
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+
+concurrency:
+  group: framework-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+jobs:
+  changes:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.classify.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: classify
+        run: python3 -B scripts/ci_scope.py >> "$GITHUB_OUTPUT"
+
+  docs:
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -B scripts/check_docs.py
+
+  linux:
+    needs: changes
+    if: needs.changes.outputs.scope != 'docs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - run: bash scripts/linux_checks.sh
+
+  required:
+    name: Nestix required
+    needs: [changes, docs, linux]
+    if: always() && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCOPE: ${{ needs.changes.outputs.scope }}
+      CLASSIFY: ${{ needs.changes.result }}
+      DOCS: ${{ needs.docs.result }}
+      LINUX: ${{ needs.linux.result }}
+    steps:
+      - name: Require every expected PR job
+        run: |
+          test "$CLASSIFY:$DOCS" = success:success
+          case "$SCOPE:$LINUX" in
+            docs:skipped|code:success) ;;
+            *) exit 1 ;;
+          esac
