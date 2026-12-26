@@ -20,12 +20,15 @@ const direct = "use a direct reference such as ginapp.New(AppModule) or Imports:
 // Graph retains source and type information for generation. Both lists are in
 // dependency-first order, with ties broken by source declaration order.
 type Graph struct {
-	entry   *packages.Package
-	warn    func(string)
-	hints   sourceHints
-	Root    *Module
-	Modules []*Module
-	Order   []*Constructor
+	snapshot    *Snapshot
+	priorRoutes map[string][]routeSummary
+	dirty       map[string]bool
+	entry       *packages.Package
+	warn        func(string)
+	hints       sourceHints
+	Root        *Module
+	Modules     []*Module
+	Order       []*Constructor
 }
 
 type Module struct {
@@ -61,6 +64,9 @@ func Analyze(dir string) (*Graph, error) {
 }
 
 func loadGraph(ctx context.Context, dir string) (*Graph, error) {
+	return loadSnapshot(ctx, dir, nil)
+}
+func loadSnapshot(ctx context.Context, dir string, s *Snapshot) (*Graph, error) {
 	// Discover consumers without parsing the framework and its dependencies.
 	// Match the staged build flags so go list -export can reuse its cache.
 	cfg := &packages.Config{
@@ -85,6 +91,9 @@ func loadGraph(ctx context.Context, dir string) (*Graph, error) {
 	// Load all declarations in the same type universe. Never combine objects
 	// from separate packages.Load calls.
 	cfg.Mode = packages.LoadSyntax
+	if s != nil {
+		cfg.Mode |= packages.NeedExportFile
+	}
 	roots, err := packages.Load(cfg, paths...)
 	if err != nil {
 		return nil, err
@@ -93,6 +102,9 @@ func loadGraph(ctx context.Context, dir string) (*Graph, error) {
 		if p.PkgPath == entry && !p.IllTyped {
 			g, err := analyze(p)
 			if err == nil && g.hasControllerSources(roots) {
+				if s != nil {
+					s.capture(dir, g)
+				}
 				return g, nil
 			}
 			break
@@ -103,8 +115,10 @@ func loadGraph(ctx context.Context, dir string) (*Graph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cfg.Mode = packages.LoadAllSyntax
-	roots, err = packages.Load(cfg, ".")
+	return diagnosticsGraph(ctx, dir)
+}
+func diagnosticsGraph(ctx context.Context, dir string) (*Graph, error) {
+	roots, err := packages.Load(&packages.Config{Context: ctx, Dir: dir, Mode: packages.LoadAllSyntax, BuildFlags: []string{"-mod=readonly", "-trimpath"}}, ".")
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,22 +20,22 @@ import (
 
 const (
 	devGenerator = "GINAPP_DEV_GENERATOR"
-	devDigest    = "GINAPP_DEV_DIGEST"
 	devOutput    = "GINAPP_DEV_OUTPUT"
 )
 
 // Keep the package graph in a short-lived worker. Its validation build
 // produces the exact executable used by the supervisor.
-func compile(ctx context.Context, version, file string, key *string) error {
+func compile(ctx context.Context, version, file string, state *compiler.Revision) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, exe, "generate")
-	cmd.Env = append(os.Environ(), devGenerator+"="+version, devOutput+"="+file, devDigest+"="+*key)
+	cmd.Env = append(os.Environ(), devGenerator+"="+version, devOutput+"="+file)
 	var result strings.Builder
 	cmd.Stdout = &result
-	*key = ""
+	input := *state
+	*state = compiler.Revision{}
 	var diagnostics strings.Builder
 	cmd.Stderr = &diagnostics
 	// EOF lets the worker cancel nested Go commands and clean its staging
@@ -46,7 +47,13 @@ func compile(ctx context.Context, version, file string, key *string) error {
 	defer pipe.Close()
 	cmd.Cancel = pipe.Close
 	cmd.WaitDelay = 5 * time.Second
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if err := json.NewEncoder(pipe).Encode(input); err != nil {
+		pipe.Close()
+	}
+	if err := cmd.Wait(); err != nil {
 		if detail := strings.TrimSpace(diagnostics.String()); detail != "" {
 			return errors.New(strings.TrimPrefix(detail, "ginapp: "))
 		}
@@ -57,7 +64,9 @@ func compile(ctx context.Context, version, file string, key *string) error {
 		fmt.Fprint(os.Stderr, diagnostics.String())
 	} else {
 		// Never reuse a revision with warnings. Their positions may move.
-		*key = result.String()
+		if err := json.Unmarshal([]byte(result.String()), &state.Snapshot); err != nil {
+			return err
+		}
 	}
 	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("generate: missing or invalid dev executable")
@@ -71,6 +80,10 @@ func generateForDev(version, expected string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	var input compiler.Revision
+	if err := json.NewDecoder(os.Stdin).Decode(&input); err != nil {
+		return err
+	}
 	go func() {
 		var b [1]byte
 		os.Stdin.Read(b[:])
@@ -83,9 +96,9 @@ func generateForDev(version, expected string) error {
 	if err != nil {
 		return err
 	}
-	key, err := compiler.BuildRevision(ctx, dir, os.Getenv(devOutput), os.Getenv(devDigest))
+	next, err := input.Build(ctx, dir, os.Getenv(devOutput))
 	if err == nil {
-		fmt.Print(key)
+		return json.NewEncoder(os.Stdout).Encode(next)
 	}
 	return err
 }
@@ -111,7 +124,7 @@ func dev(version string, poll bool, timeout time.Duration) error {
 	}
 	m := watcher.New(poll, warn)
 	defer m.Close()
-	var key string
+	var state compiler.Revision
 	var live *child
 	var recovering bool
 	defer func() { live.stop() }()
@@ -125,12 +138,21 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		} else {
 			info("File change detected. Recompiling...")
 		}
-		if key != "" && !m.OnlyEdits(compiler.BusinessEdit) {
-			key = ""
+		state.Business = true
+		if state.Snapshot.Digest != "" && !m.OnlyEdits(func(path, before, after string) bool {
+			abs, err := filepath.Abs(path)
+			if err != nil {
+				return false
+			}
+			state.Edits = append(state.Edits, abs)
+			state.Business = state.Business && compiler.BusinessEdit(path, before, after)
+			return true
+		}) {
+			state = compiler.Revision{}
 		}
 		done := make(chan error, 1)
 		buildCtx, stopBuild := context.WithCancel(ctx)
-		go func() { done <- compile(buildCtx, version, file, &key) }()
+		go func() { done <- compile(buildCtx, version, file, &state) }()
 		err, stale := m.Finish(ctx, stopBuild, done)
 		stopBuild()
 		if m.Err() != nil {
@@ -140,7 +162,7 @@ func dev(version string, poll bool, timeout time.Duration) error {
 			return nil
 		}
 		if stale {
-			key = ""
+			state = compiler.Revision{}
 			os.Remove(file)
 			warn("Source changed during compilation. Discarding result.")
 			continue
@@ -167,7 +189,7 @@ func dev(version string, poll bool, timeout time.Duration) error {
 		}
 		if err != nil {
 			os.Remove(file)
-			key = ""
+			state = compiler.Revision{}
 			recovering = true
 			if live != nil && live.exited() {
 				live.stop()

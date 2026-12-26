@@ -181,7 +181,7 @@ func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
 			if t == nil || t.TypeArgs().Len() != 0 || pkgs[t.Obj().Pkg()] == nil || t.Obj().Pkg() != g.entry.Types && !t.Obj().Exported() {
 				return nil, fmt.Errorf("%s: expected accessible non-generic controller, got %s", c.Pos, c.Result)
 			}
-			routes, err := discover(pkgs[t.Obj().Pkg()], t, ptr)
+			routes, err := g.controllerRoutes(pkgs[t.Obj().Pkg()], t, ptr)
 			if err != nil {
 				return nil, err
 			}
