@@ -84,13 +84,11 @@ func (s *Snapshot) capture(dir string, g *Graph) {
 		s.Sources[p.PkgPath] = sourcePackage{p.GoFiles, slices.Sorted(maps.Keys(p.Imports)), p.Name}
 		return true
 	}, nil)
+	// External consumers may contain writes or custom validation hints.
+	visitConsumers(g.entry, func(p *packages.Package) { valid = valid && local(p.PkgPath) })
 	if !valid {
+		*s = Snapshot{}
 		return
-	}
-	for _, mod := range g.Modules {
-		if !local(mod.Package.PkgPath) {
-			return
-		}
 	}
 	s.Entry = g.entry.PkgPath
 	s.Routes = map[string][]routeSummary{}
@@ -150,6 +148,7 @@ func (s *Snapshot) reload(ctx context.Context, dirty map[string]bool) (*Graph, e
 	fs := token.NewFileSet()
 	external := importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) { return os.Open(s.Archives[path]) })
 	built := packageImports{}
+	var checkErr error
 	var load func(string) *packages.Package
 	load = func(path string) *packages.Package {
 		if ctx.Err() != nil {
@@ -201,8 +200,15 @@ func (s *Snapshot) reload(ctx context.Context, dirty map[string]bool) (*Graph, e
 		}
 		p.TypesInfo = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Instances: map[*ast.Ident]types.Instance{}}
 		cfg := types.Config{Importer: packageImports(p.Imports), Sizes: types.SizesFor("gc", runtime.GOARCH), GoVersion: s.Version}
+		// Clean packages only need their declarations rebound. Keep bodies
+		// that can affect writes or validation hints, even in unchanged packages.
+		if !dirty[path] && passiveBodies(p.Syntax) {
+			cfg.IgnoreFuncBodies = true
+			cfg.DisableUnusedImportCheck = true
+		}
 		typ, err := cfg.Check(path, fs, p.Syntax, p.TypesInfo)
 		if err != nil {
+			checkErr = err
 			return nil
 		}
 		p.Types = typ
@@ -211,7 +217,7 @@ func (s *Snapshot) reload(ctx context.Context, dirty map[string]bool) (*Graph, e
 	}
 	entry := load(s.Entry)
 	if entry == nil {
-		return nil, nil
+		return nil, checkErr
 	}
 	g, err := analyzeRevision(entry, s, dirty)
 	if err != nil {
@@ -253,4 +259,20 @@ func (g *Graph) controllerRoutes(p *packages.Package, t *types.Named, ptr bool) 
 		g.snapshot.Routes[key] = summary
 	}
 	return rs, err
+}
+
+func passiveBodies(files []*ast.File) bool {
+	for _, f := range files {
+		for node := range ast.Preorder(f) {
+			switch n := node.(type) {
+			case *ast.FuncDecl:
+				if n.Body != nil && !ordinary(n.Body) {
+					return false
+				}
+			case *ast.FuncLit:
+				return false
+			}
+		}
+	}
+	return true
 }

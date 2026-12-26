@@ -67,6 +67,7 @@ func Analyze(dir string) (*Graph, error) {
 func loadGraph(ctx context.Context, dir string) (*Graph, error) {
 	return loadSnapshot(ctx, dir, nil)
 }
+
 func loadSnapshot(ctx context.Context, dir string, s *Snapshot) (*Graph, error) {
 	// Discover consumers without parsing the framework and its dependencies.
 	// Match the staged build flags so go list -export can reuse its cache.
@@ -118,6 +119,7 @@ func loadSnapshot(ctx context.Context, dir string, s *Snapshot) (*Graph, error) 
 	}
 	return diagnosticsGraph(ctx, dir)
 }
+
 func diagnosticsGraph(ctx context.Context, dir string) (*Graph, error) {
 	roots, err := packages.Load(&packages.Config{Context: ctx, Dir: dir, Mode: packages.LoadAllSyntax, BuildFlags: []string{"-mod=readonly", "-trimpath"}}, ".")
 	if err != nil {
@@ -177,6 +179,7 @@ func visitConsumers(entry *packages.Package, visit func(*packages.Package)) {
 func analyze(entry *packages.Package) (*Graph, error) {
 	return analyzeRevision(entry, nil, nil)
 }
+
 func analyzeRevision(entry *packages.Package, s *Snapshot, dirty map[string]bool) (*Graph, error) {
 	a := &analyzer{decls: make(map[*types.Var]declaration), modules: make(map[*types.Var]*Module), writes: make(map[*types.Var]token.Position)}
 	a.graph.entry = entry

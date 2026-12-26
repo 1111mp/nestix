@@ -43,7 +43,7 @@ func main(){app.New(Root)}
 		}
 		delta, e := s.reload(t.Context(), dirty)
 		if method != "" {
-			if e == nil || e.Error() != err.Error() {
+			if err == nil || e == nil || e.Error() != err.Error() {
 				t.Fatalf("delta: %v vs %v", e, err)
 			}
 

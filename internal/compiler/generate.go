@@ -156,8 +156,19 @@ func (r Revision) Build(ctx context.Context, dir, output string) (Snapshot, erro
 	} else if g.snapshot != nil {
 		next = *s
 	}
-	g.warn = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+	var uncertain bool
+	g.warn = func(msg string) {
+		if g.dirty != nil {
+			uncertain = true
+			return
+		}
+		fmt.Fprintln(os.Stderr, msg)
+	}
 	src, err := g.render()
+	// Source positions in export data and parsed declarations can differ.
+	if g.dirty != nil && (err != nil || uncertain) {
+		return (Revision{}).Build(ctx, dir, output)
+	}
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -175,6 +186,7 @@ func (r Revision) Build(ctx context.Context, dir, output string) (Snapshot, erro
 	}
 	return next, nil
 }
+
 func discard(ctx context.Context, output string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
