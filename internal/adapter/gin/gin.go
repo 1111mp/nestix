@@ -17,10 +17,16 @@ import (
 
 // Build checks registrations before any lifecycle hook starts.
 func Build(prefix string, routes []route.Route) (http.Handler, error) {
+	return BuildWithMapper(prefix, routes, nil)
+}
+
+// BuildWithMapper captures the error policy for this engine only.
+func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *route.Error) (http.Handler, error) {
 	if prefix != "" && !strings.HasPrefix(prefix, "/") {
 		return nil, fmt.Errorf("invalid global prefix %q: expected leading slash", prefix)
 	}
 	engine := gin.New()
+	engine.Use(recoverRequest)
 	var dev *development
 	if launch.Supervised() {
 		dev = &development{engine: engine, log: launch.Development{Routes: map[string]string{}}}
@@ -43,7 +49,7 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 		if !strings.HasPrefix(path, "/") || r.NewInput == nil || r.Invoke == nil {
 			return nil, fmt.Errorf("invalid %s route %q", method, path)
 		}
-		if err := register(group, method, path, r); err != nil {
+		if err := register(group, method, path, r, mapper); err != nil {
 			return nil, err
 		}
 		if dev != nil {
@@ -56,7 +62,7 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 	return engine, nil
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -64,32 +70,26 @@ func register(group *gin.RouterGroup, method, path string, r route.Route) (err e
 		}
 	}()
 	group.Handle(method, path, func(c *gin.Context) {
-		defer func() {
-			if recover() != nil && !c.Writer.Written() {
-				c.AbortWithStatusJSON(500, gin.H{"code": "INTERNAL"})
-			}
-		}()
 		in := r.NewInput()
-		if (method == http.MethodPost || method == http.MethodPut) && !bindJSON(c, in) {
-			return
+		if method == http.MethodPost || method == http.MethodPut {
+			if err := bindJSON(c, in); err != nil {
+				respondError(c, mapper, err)
+				return
+			}
 		}
 		if err := c.ShouldBindUri(in); err != nil {
-			c.AbortWithStatusJSON(400, gin.H{"code": "INVALID_ARGUMENT"})
+			respondError(c, mapper, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"})
 			return
 		}
 		out, err := r.Invoke(c.Request.Context(), in)
 		if err != nil {
-			var public *route.Error
-			if errors.As(err, &public) && public != nil && public.Status >= 400 && public.Status <= 599 && public.Code != "" {
-				c.AbortWithStatusJSON(public.Status, gin.H{"code": public.Code})
-			} else {
-				c.AbortWithStatusJSON(500, gin.H{"code": "INTERNAL"})
-			}
+			respondError(c, mapper, err)
 			return
 		}
 		data, err := json.Marshal(out)
 		if err != nil {
-			c.AbortWithStatusJSON(500, gin.H{"code": "INTERNAL"})
+			// A Marshaler may wrap a route.Error. It is never a business error.
+			respondError(c, nil, nil)
 			return
 		}
 		c.Data(200, "application/json; charset=utf-8", data)
@@ -99,21 +99,18 @@ func register(group *gin.RouterGroup, method, path string, r route.Route) (err e
 
 // Bind the body before URI parameters so validation runs once on the
 // complete DTO and the URL takes precedence over any JSON field.
-func bindJSON(c *gin.Context, in any) bool {
+func bindJSON(c *gin.Context, in any) error {
 	if c.ContentType() != gin.MIMEJSON {
-		c.AbortWithStatusJSON(415, gin.H{"code": "UNSUPPORTED_MEDIA_TYPE"})
-		return false
+		return &route.Error{Status: 415, Code: "UNSUPPORTED_MEDIA_TYPE"}
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		c.AbortWithStatusJSON(413, gin.H{"code": "BODY_TOO_LARGE"})
-		return false
+		return &route.Error{Status: 413, Code: "BODY_TOO_LARGE"}
 	}
 	body = bytes.TrimSpace(body)
 	if err != nil || len(body) == 0 || body[0] != '{' || json.Unmarshal(body, in) != nil {
-		c.AbortWithStatusJSON(400, gin.H{"code": "INVALID_ARGUMENT"})
-		return false
+		return &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
 	}
-	return true
+	return nil
 }

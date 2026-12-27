@@ -29,7 +29,7 @@ const modeWarning = `[WARNING] Running in "debug" mode. Switch to "release" mode
 func devDebug(format string, args ...any) {
 	switch format {
 	case modeWarning:
-		if ginCaller("Build") {
+		if ginCaller("BuildWithMapper") {
 			return
 		}
 	case "%-6s %-25s --> %s (%d handlers)\n":

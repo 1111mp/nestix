@@ -33,6 +33,8 @@ curl -i -H 'Content-Type: application/json' -d '{}' "$url"
 # 400 {"code":"INVALID_ARGUMENT"}
 ~~~
 
+最后一次查询命中了控制器，业务 404 返回 JSON。请求不存在的路径（例如 `/api/unknown`）时，Gin 返回纯文本 `404 page not found`。要在应用入口统一转换业务错误，见[错误处理指南](../../docs/guides/errors.md)。
+
 ## 动手验证
 
 在示例副本中，将 `controller.go` 中的 `@GET /tasks` 改为 `@GET /todos`，保留其他注解。任选一种方式验证，完成后恢复原代码并保存。
