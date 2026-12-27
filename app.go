@@ -12,10 +12,11 @@ import (
 	"syscall"
 
 	"github.com/1111mp/nestix/appconfig"
-	"github.com/1111mp/nestix/internal/adapter/gin"
+	adapter "github.com/1111mp/nestix/internal/adapter/gin"
 	"github.com/1111mp/nestix/internal/launch"
 	"github.com/1111mp/nestix/internal/runtime"
 	"github.com/1111mp/nestix/route"
+	"github.com/gin-gonic/gin"
 )
 
 // Module describes a package-level declaration consumed by the generator.
@@ -45,11 +46,12 @@ func InstallV1(nodes []NodeV1) {
 
 // App is a single application instance. Configure it before calling Listen.
 type App struct {
-	lookup appconfig.Lookup
-	mapper func(error) *route.Error
-	root   Module
-	prefix string
-	used   atomic.Bool
+	lookup     appconfig.Lookup
+	middleware adapter.Middleware
+	mapper     func(error) *route.Error
+	root       Module
+	prefix     string
+	used       atomic.Bool
 }
 
 // New records the root declaration without running constructors or opening sockets.
@@ -58,6 +60,26 @@ func New(root Module) *App { return &App{root: root} }
 // SetConfigLookup sets the configuration source before Listen.
 // Passing nil restores os.LookupEnv. A custom lookup replaces it completely.
 func (a *App) SetConfigLookup(fn appconfig.Lookup) { a.lookup = fn }
+
+// Use appends global Gin middleware, including for unmatched requests.
+// Configure before Listen. Call c.Abort() and return to stop the chain.
+func (a *App) Use(handlers ...gin.HandlerFunc) {
+	a.middleware.Global = append(a.middleware.Global, handlers...)
+}
+
+// UseFor appends middleware after the global chain for one exact method and
+// route template, e.g. GET /users/:id without the global prefix. Listen
+// fails before serving if a registered template does not exist.
+func (a *App) UseFor(method, path string, handlers ...gin.HandlerFunc) {
+	if len(handlers) == 0 {
+		return
+	}
+	if a.middleware.Routes == nil {
+		a.middleware.Routes = make(map[adapter.Endpoint]gin.HandlersChain)
+	}
+	key := adapter.Endpoint{Method: method, Path: path}
+	a.middleware.Routes[key] = append(a.middleware.Routes[key], handlers...)
+}
 
 // SetErrorMapper configures this app before Listen. The mapper receives
 // binding and handler errors concurrently. Return nil for the default
@@ -115,5 +137,5 @@ func (e *configStartupError) Error() string { return e.diagnostic.Error() }
 func (e *configStartupError) Unwrap() error { return e.cause }
 
 func (a *App) handler(routes []route.Route) (http.Handler, error) {
-	return gin.BuildWithMapper(a.prefix, routes, a.mapper)
+	return adapter.BuildWithMapper(a.prefix, routes, a.mapper, a.middleware)
 }

@@ -1,4 +1,5 @@
 """Exercise clean copies of the examples with the local, versioned CLI."""
+from http.client import HTTPConnection
 from pathlib import Path
 import os
 import subprocess as sp
@@ -44,6 +45,35 @@ def check_runtime(binary):
     print("Hello World bytes", binary.stat().st_size, "modules", modules, flush=True)
 
 
+def check_middleware(cli, port):
+    # Exercise the optional guide in the disposable 02 copy only.
+    snippet = Path("README.md").read_text(encoding="utf-8").split("~~~go\n")[1].split("~~~")[0]
+    main = Path("main.go")
+    source = main.read_text().replace('"log"', '"log"\n    "github.com/gin-gonic/gin"')
+    main.write_text(source.replace("if err := app.Listen", snippet + "if err := app.Listen"))
+    config = Path("nestix.yaml")
+    original = config.read_text()
+    for layout in ("single", "modular"):
+        config.write_text(original + f"\ngenerate:\n  layout: {layout}\n")
+        with server(port, cli, "dev") as (expect, _):
+            ready = f"[Ready] http://{HOST}:{port}"
+            if ready not in expect((ready, "Compilation failed.", "Startup failed.")):
+                raise RuntimeError(f"middleware startup failed: {layout}")
+            for name, status, body in (("Ada", 200, b'"Hello, Ada!"'),
+                                       ("blocked", 403, b'{"code":"BLOCKED"}'),
+                                       ("other/path", 404, b"404 page not found")):
+                conn = HTTPConnection(HOST, port, timeout=5)
+                try:
+                    conn.request("GET", "/api/hello/" + name)
+                    reply = conn.getresponse()
+                    actual = reply.status, reply.read(), reply.getheader("X-Example")
+                    if actual != (status, body, "hello"):
+                        raise AssertionError((layout, name, actual))
+                finally:
+                    conn.close()
+        print("PASS middleware", layout, flush=True)
+
+
 def check(tmp):
     examples = example_dirs()
     # Simulate entering each example in a fresh shell before installing the
@@ -80,6 +110,10 @@ def check(tmp):
         os.chdir(tmp)
         with server(port, binary, env=dict(os.environ, PATH="", GOPROXY="off")):
             check_http(port, lambda p: exercise(src.name, p))
+        if src.name == "02-controller":
+            os.chdir(work)
+            check_middleware(cli, port)
+            os.chdir(tmp)
         print("PASS", src.name, flush=True)
 
 
