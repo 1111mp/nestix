@@ -2,7 +2,7 @@
 
 **A modular Go framework for building HTTP APIs.**
 
-[中文](README.zh-CN.md) · [Get started](#quick-start) · [Examples](examples/README.md) · [Architecture](docs/architecture/A07.md)
+[中文](README.zh-CN.md) · [Get started](#quick-start) · [Examples](examples/README.md) · [Architecture](docs/architecture/README.md) · [Configuration](docs/guides/configuration.md)
 
 Nestix brings the module, controller and provider model familiar to NestJS developers to Go. Organize code by business domain, expose dependencies through Go interfaces and keep request handling in ordinary methods. Nestix checks the module graph and generates the wiring before the application starts. Gin handles HTTP and Uber Fx manages dependency lifecycles.
 

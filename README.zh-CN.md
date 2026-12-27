@@ -2,7 +2,7 @@
 
 **Nestix 是面向 HTTP API 的模块化 Go 框架。**
 
-[English](README.md) · [快速开始](#快速开始) · [示例](examples/README.md) · [架构设计](docs/architecture/A07.md)
+[English](README.md) · [快速开始](#快速开始) · [示例](examples/README.md) · [架构设计](docs/architecture/README.md) · [配置参考](docs/guides/configuration.md)
 
 Nestix 借鉴 NestJS 的模块、控制器和服务提供者模型。团队可以按业务领域拆分模块，用 Go 接口共享能力，用普通方法处理请求。Nestix 在应用启动前检查模块依赖并生成装配代码，运行时由 Gin 处理 HTTP 请求，Uber Fx 管理依赖的生命周期。
 
