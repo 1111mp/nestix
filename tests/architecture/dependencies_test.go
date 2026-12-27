@@ -20,7 +20,7 @@ func tool(path string) bool {
 }
 
 func lower(path string) bool {
-	return under(path, "internal/launch") || under(path, "route") || under(path, "internal/runtime") || under(path, "internal/adapter/gin")
+	return under(path, "appconfig") || under(path, "internal/launch") || under(path, "route") || under(path, "internal/runtime") || under(path, "internal/adapter/gin")
 }
 
 // Paths are relative to the module. "." denotes the public nestix package.

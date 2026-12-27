@@ -67,6 +67,11 @@ func TestStartup(t *testing.T) {
 		t.Fatalf("success: %v, calls %d", err, calls)
 	}
 }`)
+	checkStartupProbe(t, dir)
+}
+
+func checkStartupProbe(t *testing.T, dir string) {
+	t.Helper()
 	listener, err := filepath.Abs("../launch/listen.go")
 	if err != nil {
 		t.Fatal(err)

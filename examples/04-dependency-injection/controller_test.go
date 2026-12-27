@@ -6,7 +6,11 @@ import (
 )
 
 func TestGreeting(t *testing.T) {
-	service, err := NewService(NewPrefix())
+	cfg, err := NewSettings(func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,7 +21,7 @@ func TestGreeting(t *testing.T) {
 }
 
 func TestEmptyPrefix(t *testing.T) {
-	if s, err := NewService(" "); err == nil || s != nil {
+	if s, err := NewService(&Settings{Prefix: " "}); err == nil || s != nil {
 		t.Fatalf("expected startup failure, got %v, %v", s, err)
 	}
 }
