@@ -1,10 +1,11 @@
-"""Rehearse a pinned go install from committed sources, without tagging or pushing."""
+"""Rehearse locally, validate release checks, or explicitly fast-forward main."""
 import argparse
 from difflib import unified_diff
 from pathlib import Path
 from zipfile import ZipFile
 import json
 import os
+import re
 import shutil
 import subprocess as sp
 import tempfile
@@ -18,31 +19,75 @@ def output(*args):
     return sp.check_output(args, text=True, timeout=60).strip()
 
 
+REPO = "1111mp/nestix"
+REMOTE = f"https://github.com/{REPO}.git"
+
+
 def github(path):
-    return json.loads(output("gh", "api", "--hostname", "github.com", "repos/1111mp/nestix/" + path))
+    return json.loads(output("gh", "api", "--hostname", "github.com", f"repos/{REPO}/" + path))
 
 
-def verify_main(run_id):
-    """Read-only release preflight. Never accept a PR merge ref or an old main run."""
-    if (run_id <= 0 or output("git", "branch", "--show-current") != "main"
-            or output("git", "status", "--porcelain")):
-        raise SystemExit("Expected a positive run ID and a clean main checkout")
-    rev = output("git", "rev-parse", "HEAD")
+def remote_head(branch):
+    return github(f"git/ref/heads/{branch}")["object"]["sha"]
+
+
+def check_source(branch, rev):
+    subject = output("git", "--no-replace-objects", "show", "-s", "--format=%s", rev)
+    # GitHub may append a PR number to the squash title.
+    number = r"(?:0|[1-9][0-9]*)"
+    match = re.fullmatch(rf"chore\(release\): (v{number}\.{number}\.{number})(?: \(#[0-9]+\))?", subject)
+    if not match:
+        raise SystemExit("Expected chore(release): vX.Y.Z")
+    main = remote_head("main")
+    if main != rev:
+        if branch != "dev" or github(f"compare/{main}...{rev}")["status"] != "ahead":
+            raise SystemExit("Expected main to be an ancestor of the dev release")
+    if remote_head("dev") != rev:
+        raise SystemExit("Remote dev moved. Verify the new release HEAD")
+    return match[1]
+
+
+def check_dispatch():
+    ref = os.environ["GITHUB_REF"]
+    if (os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or os.environ["GITHUB_REPOSITORY"] != REPO
+            or ref not in ("refs/heads/dev", "refs/heads/main")
+            or output("git", "rev-parse", "HEAD") != os.environ["GITHUB_SHA"]):
+        raise SystemExit("Expected a manual dev or main checkout in " + REPO)
+    check_source(ref.removeprefix("refs/heads/"), os.environ["GITHUB_SHA"])
+
+
+def verify_run(branch, rev, run_id):
+    if run_id <= 0:
+        raise SystemExit("Expected a positive run ID")
     workflow = github(f"actions/runs/{run_id}")
     registered = github("actions/workflows/release-checks.yml")
     if registered["state"] != "active" or registered["path"] != ".github/workflows/release-checks.yml":
         raise SystemExit("Release checks must be active on the default branch")
-    expected = dict(path=registered["path"], workflow_id=registered["id"], head_branch="main", head_sha=rev,
+    expected = dict(path=registered["path"], workflow_id=registered["id"], head_branch=branch, head_sha=rev,
                     event="workflow_dispatch", status="completed", conclusion="success")
-    if any(workflow.get(key) != value for key, value in expected.items()):
-        raise SystemExit("Expected successful manual Release checks on this main commit")
+    if (workflow.get("head_repository", {}).get("full_name") != REPO
+            or any(workflow.get(key) != value for key, value in expected.items())):
+        raise SystemExit(f"Expected successful manual Release checks on {branch} at {rev}")
     # A skipped job alone must never count as a passing release gate.
     jobs = github(f"actions/runs/{run_id}/jobs?filter=latest&per_page=100")["jobs"]
     if not any(job["name"] == "Nestix release required" and job["conclusion"] == "success" for job in jobs):
         raise SystemExit("Missing successful Nestix release required check")
-    if github("git/ref/heads/main")["object"]["sha"] != rev:
-        raise SystemExit("Remote main moved. Verify the new HEAD before release")
-    print("Verified main", rev, "run", run_id, flush=True)
+
+
+def release(dev_run, main_run=None):
+    branch = "dev" if main_run is None else "main"
+    if output("git", "branch", "--show-current") != branch or output("git", "status", "--porcelain"):
+        raise SystemExit(f"Expected a clean {branch} checkout")
+    rev = output("git", "rev-parse", "HEAD")
+    verify_run("dev", rev, dev_run)
+    if main_run is not None:
+        verify_run("main", rev, main_run)
+    version = check_source(branch, rev)
+    if branch == "dev":
+        # Push the verified object only. Git also rejects concurrent non-fast-forwards.
+        run("git", "push", "--no-follow-tags", REMOTE, f"{rev}:refs/heads/main")
+        check_source("main", rev)
+    print("Verified main", rev, version, flush=True)
 
 
 def package(tmp):
@@ -152,18 +197,25 @@ def check(tmp):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify-main", type=int, metavar="RUN_ID",
-                        help="check the final manual CI run instead of rehearsing locally")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-source", action="store_true", help="validate the workflow dispatch")
+    mode.add_argument("--promote-dev", type=int, metavar="DEV_RUN", help="push verified dev to main")
+    mode.add_argument("--verify-main", type=int, nargs=2, metavar=("DEV_RUN", "MAIN_RUN"),
+                      help="verify both release runs before tagging (read only)")
     args = parser.parse_args()
     os.chdir(ROOT)
-    if args.verify_main is not None:
-        verify_main(args.verify_main)
-        raise SystemExit(0)
-    os.environ.update(GOWORK="off", GOFLAGS="")
-    run("go", "version")
-    with tempfile.TemporaryDirectory(prefix="nestix release ") as root:
-        try:
-            check(Path(root).resolve())
-        finally:
-            os.chdir(ROOT)
-    print("PASS local rehearsal", VERSION)
+    if args.check_source:
+        check_dispatch()
+    elif args.promote_dev is not None:
+        release(args.promote_dev)
+    elif args.verify_main is not None:
+        release(*args.verify_main)
+    else:
+        os.environ.update(GOWORK="off", GOFLAGS="")
+        run("go", "version")
+        with tempfile.TemporaryDirectory(prefix="nestix release ") as root:
+            try:
+                check(Path(root).resolve())
+            finally:
+                os.chdir(ROOT)
+        print("PASS local rehearsal", VERSION)
