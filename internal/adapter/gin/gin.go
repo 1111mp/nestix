@@ -69,6 +69,7 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			err = fmt.Errorf("register %s %s: %v", method, path, cause)
 		}
 	}()
+	var fields fieldPlan
 	group.Handle(method, path, func(c *gin.Context) {
 		in := r.NewInput()
 		if method == http.MethodPost || method == http.MethodPut {
@@ -77,7 +78,7 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 				return
 			}
 		}
-		if err := c.ShouldBindUri(in); err != nil {
+		if err := fields.bind(c, in); err != nil {
 			respondError(c, mapper, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"})
 			return
 		}

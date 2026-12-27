@@ -20,8 +20,9 @@ type taskID struct {
 }
 
 type updateInput struct {
-	ID    int    `uri:"id" json:"-" binding:"min=1"`
-	Title string `json:"title" binding:"required,max=120"`
+	DryRun *bool  `query:"dryRun" json:"-"`
+	ID     int    `uri:"id" json:"-" binding:"min=1"`
+	Title  string `json:"title" binding:"required,max=120"`
 }
 
 func missing() error { return &route.Error{Status: 404, Code: "TASK_NOT_FOUND"} }
@@ -47,6 +48,14 @@ func (c *Controller) Get(_ context.Context, in taskID) (Task, error) {
 
 // @PUT /tasks/:id
 func (c *Controller) Update(_ context.Context, in updateInput) (Task, error) {
+	if in.DryRun != nil && *in.DryRun {
+		task, ok := c.Store.Get(in.ID)
+		if !ok {
+			return Task{}, missing()
+		}
+		task.Title = in.Title
+		return task, nil
+	}
 	task, ok := c.Store.Update(in.ID, in.Title)
 	if !ok {
 		return Task{}, missing()

@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"iter"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -217,6 +218,9 @@ func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
 			}
 			for i := range routes {
 				r := &routes[i]
+				if err := checkBindingTags(g.entry.Fset, r); err != nil {
+					return nil, err
+				}
 				if prev := seen.add(r); prev != nil {
 					hint := "change one @" + r.verb + " path or @Controller prefix so the full paths differ"
 					if r.path != prev.path {
@@ -232,4 +236,26 @@ func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
 		g.checkWarnings(pkgs, result)
 	}
 	return result, nil
+}
+
+// Check both freshly discovered and snapshot-restored DTOs, independently
+// of optional warnings and the selected generation layout.
+func checkBindingTags(fs *token.FileSet, r *endpoint) error {
+	for i := range r.dto.NumFields() {
+		f := r.dto.Field(i)
+		if !f.Exported() {
+			continue
+		}
+		tag := reflect.StructTag(r.dto.Tag(i))
+		query, _, _ := strings.Cut(tag.Get("query"), ",")
+		uri, _, _ := strings.Cut(tag.Get("uri"), ",")
+		if query != "" && query != "-" && uri != "" && uri != "-" {
+			at := fs.Position(f.Pos())
+			if !at.IsValid() {
+				at = r.pos
+			}
+			return fmt.Errorf("%s: field %s has conflicting query %q and uri %q tags; choose one source", at, f.Name(), query, uri)
+		}
+	}
+	return nil
 }
