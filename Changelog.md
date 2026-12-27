@@ -2,7 +2,11 @@
 
 ## v0.1.2
 
-未发布。按 HTTP 方法和路径段索引路由，加快大项目装配代码的渲染。保留原有冲突提示和源码位置。默认仍为单文件，可在 `nestix.yaml` 设置 `generate.layout: modular` 启用按模块分包。生成时增加项目锁和失败恢复，支持双向切换。[配置示例](docs/guides/getting-started.md#选择生成布局)。详见[性能验证](docs/v0.1.2.md)。
+- 优化路由冲突检查，保留原有错误提示和源码位置。
+- 新增可选的按模块分包生成。在 `nestix.yaml` 中设置 `generate.layout: modular` 即可启用。默认仍为 `single`，现有项目无需修改。两种布局可双向切换，生成时增加项目锁和失败恢复。
+- 优化开发服务热更新。大型项目可对比两种布局的实际耗时，小项目建议保留默认配置。
+
+[配置参考](https://github.com/1111mp/nestix/blob/v0.1.2/docs/guides/configuration.md) · [性能验证](https://github.com/1111mp/nestix/blob/v0.1.2/docs/v0.1.2.md) · [完整变更](https://github.com/1111mp/nestix/compare/v0.1.1...v0.1.2)
 
 ## v0.1.1
 
