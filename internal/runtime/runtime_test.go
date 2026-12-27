@@ -6,10 +6,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/1111mp/nestix/internal/launch"
 	"go.uber.org/fx"
 )
 
@@ -159,5 +161,67 @@ func TestStartTimeoutRollsBack(t *testing.T) {
 		}
 	default:
 		t.Fatal("first resource was not released before Run returned")
+	}
+}
+
+type devHandler struct{ http.Handler }
+
+func (devHandler) DevLog() *launch.Development { return &launch.Development{} }
+
+func TestDevShutdownClosesPreconnectAndDrainsRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	release := make(chan struct{}, 1)
+	defer close(release)
+	s := New("127.0.0.1:0", devHandler{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+			io.WriteString(w, "finished")
+		case <-r.Context().Done():
+		}
+	})})
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	var addr string
+	select {
+	case a := <-s.listening:
+		addr = a.String()
+	case err := <-done:
+		t.Fatalf("exited before listening: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("listener timeout")
+	}
+	// Dial first so the subsequent request also confirms Serve accepted the spare.
+	spare, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spare.Close()
+	client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{}}
+	resp, err := client.Get("http://" + addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	cancel()
+	if err := spare.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := spare.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("expected preconnect to close promptly, got %v", err)
+	}
+	release <- struct{}{}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || string(body) != "finished" {
+		t.Fatalf("active request: %q, %v", body, err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("shutdown timeout")
 	}
 }
