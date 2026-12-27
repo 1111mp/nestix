@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -65,6 +66,9 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 		var dev *launch.Development
 		if h, ok := handler.(interface{ DevLog() *launch.Development }); ok {
 			dev = h.DevLog()
+			if dev != nil {
+				drainDevPreconnects(httpServer)
+			}
 		}
 		lc.Append(fx.Hook{
 			OnStart: func(ctx context.Context) error {
@@ -122,4 +126,35 @@ func (s *Server) Run(ctx context.Context) error {
 	stop, cancel := context.WithTimeout(base, s.app.StopTimeout())
 	defer cancel()
 	return errors.Join(err, s.app.Stop(stop))
+}
+
+// Browsers may open spare TCP connections without sending a request.
+// Shutdown otherwise waits for their header timeout on every dev restart.
+// Leave active requests and idle keep-alives to net/http.
+func drainDevPreconnects(s *http.Server) {
+	var mu sync.Mutex
+	pending := make(map[net.Conn]struct{})
+	s.ConnState = func(c net.Conn, state http.ConnState) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch state {
+		case http.StateNew:
+			if pending == nil {
+				// Accept may race the shutdown callback.
+				c.Close()
+				return
+			}
+			pending[c] = struct{}{}
+		case http.StateActive, http.StateClosed:
+			delete(pending, c)
+		}
+	}
+	s.RegisterOnShutdown(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for c := range pending {
+			c.Close()
+		}
+		pending = nil
+	})
 }
