@@ -196,6 +196,10 @@ type Controller struct {
 
 只需给字段赋值时，使用 `inject:""`。如果服务需要校验配置、初始化私有字段或设置非零默认值，可以在 `Providers` 中显式注册构造函数。此时不要再为同一个服务添加 `@Provider`，否则会重复注册。
 
+显式 Provider 构造函数可以返回 `T` 或 `(T, error)`。只有第一个结果参与依赖注入。第二个结果必须是内置 `error` 或它的类型别名。控制器构造函数仍只返回一个值。自动构造方式保持不变。
+
+构造失败时，应用不会启动 HTTP 监听，也不会调用依赖该服务的构造函数。可在入口用 `errors.Is` 或 `errors.As` 检查 `App.Listen` 返回的错误。启动错误不经过 HTTP 错误映射器，避免在错误中写入密钥等敏感信息。
+
 参见[字段注入与构造函数](../../examples/04-dependency-injection/README.md)。运行 `nestix dev` 时，保存后等热更新成功即可。未启动 dev 时，可单独运行 `nestix generate`。默认布局下，两种方式都能在 `.nestix/generated/assembly.go` 中查看装配结果。
 
 ## 常见诊断

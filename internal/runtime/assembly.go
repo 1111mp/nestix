@@ -25,8 +25,13 @@ func Assembly(nodes []Node, routes *[]route.Route) (fx.Option, error) {
 	views := make([][]reflect.Type, len(nodes))
 	for i, n := range nodes {
 		t := reflect.TypeOf(n.New)
-		if t == nil || t.Kind() != reflect.Func || t.NumOut() != 1 || t.NumIn() != len(n.Inputs) || t.IsVariadic() || reflect.ValueOf(n.New).IsNil() {
+		if t == nil || t.Kind() != reflect.Func || t.NumIn() != len(n.Inputs) || t.IsVariadic() || reflect.ValueOf(n.New).IsNil() {
 			return nil, fmt.Errorf("invalid constructor at node %d", i)
+		}
+		// Only providers may return an error. Fx handles it directly, so
+		// only the first result participates in dependency resolution.
+		if t.NumOut() != 1 && (n.Routes != nil || t.NumOut() != 2 || t.Out(1) != reflect.TypeFor[error]()) {
+			return nil, fmt.Errorf("invalid constructor results at node %d", i)
 		}
 		for j, k := range n.Inputs {
 			if k < 0 || k >= i {

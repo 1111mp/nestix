@@ -384,7 +384,7 @@ func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string) (*Modul
 				}
 				m.Exports = append(m.Exports, Export{Type: t, Pos: at})
 			case "Providers", "Controllers":
-				c, err := m.constructor(item)
+				c, err := m.constructor(item, name == "Providers")
 				if err != nil {
 					return nil, fmt.Errorf("%s: %s -> %s: %w", at, chain, name, err)
 				}
