@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/1111mp/nestix/internal/launch"
@@ -17,11 +19,17 @@ import (
 
 // Build checks registrations before any lifecycle hook starts.
 func Build(prefix string, routes []route.Route) (http.Handler, error) {
-	return BuildWithMapper(prefix, routes, nil)
+	return BuildWithMapper(prefix, routes, nil, Middleware{})
 }
 
-// BuildWithMapper captures the error policy for this engine only.
-func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *route.Error) (http.Handler, error) {
+type Endpoint struct{ Method, Path string }
+type Middleware struct {
+	Global gin.HandlersChain
+	Routes map[Endpoint]gin.HandlersChain
+}
+
+// BuildWithMapper captures middleware and the error policy for this engine only.
+func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *route.Error, mw Middleware) (http.Handler, error) {
 	if prefix != "" && !strings.HasPrefix(prefix, "/") {
 		return nil, fmt.Errorf("invalid global prefix %q: expected leading slash", prefix)
 	}
@@ -35,6 +43,12 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			c.Next()
 		})
 	}
+	if len(mw.Global) > 0 {
+		if err := useGlobal(engine, mw.Global); err != nil {
+			return nil, err
+		}
+	}
+	pending := maps.Clone(mw.Routes)
 	group := engine.Group(prefix)
 	for _, r := range routes {
 		method, path, ok := strings.Cut(r.Path, " ")
@@ -49,12 +63,22 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		if !strings.HasPrefix(path, "/") || r.NewInput == nil || r.Invoke == nil {
 			return nil, fmt.Errorf("invalid %s route %q", method, path)
 		}
-		if err := register(group, method, path, r, mapper); err != nil {
+		key := Endpoint{method, path}
+		if err := register(group, method, path, r, mapper, pending[key]); err != nil {
 			return nil, err
 		}
+		delete(pending, key)
 		if dev != nil {
 			dev.log.Routes[r.Path] = method + " " + group.Group(path).BasePath()
 		}
+	}
+	if len(pending) > 0 {
+		var missing []string
+		for key := range pending {
+			missing = append(missing, key.Method+" "+key.Path)
+		}
+		slices.Sort(missing)
+		return nil, fmt.Errorf("unknown middleware routes: %s", strings.Join(missing, ", "))
 	}
 	if dev != nil {
 		return dev, nil
@@ -62,7 +86,21 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	return engine, nil
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error) (err error) {
+func useGlobal(engine *gin.Engine, handlers gin.HandlersChain) (err error) {
+	// Gin rebuilds the 404/405 chains here and panics on excessive length.
+	defer func() {
+		if cause := recover(); cause != nil {
+			err = fmt.Errorf("register global middleware: %v", cause)
+		}
+	}()
+	if slices.ContainsFunc(handlers, func(h gin.HandlerFunc) bool { return h == nil }) {
+		return errors.New("nil global middleware")
+	}
+	engine.Use(handlers...)
+	return nil
+}
+
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -70,7 +108,14 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 		}
 	}()
 	var fields fieldPlan
-	group.Handle(method, path, func(c *gin.Context) {
+	if slices.ContainsFunc(handlers, func(h gin.HandlerFunc) bool { return h == nil }) {
+		return fmt.Errorf("nil middleware for %s %s", method, path)
+	}
+	endpoint := func(c *gin.Context) {
+		if c.Writer.Written() {
+			c.Abort()
+			return
+		}
 		in := r.NewInput()
 		if method == http.MethodPost || method == http.MethodPut {
 			if err := bindJSON(c, in); err != nil {
@@ -94,7 +139,8 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			return
 		}
 		c.Data(200, "application/json; charset=utf-8", data)
-	})
+	}
+	group.Handle(method, path, append(slices.Clip(handlers), endpoint)...)
 	return nil
 }
 
