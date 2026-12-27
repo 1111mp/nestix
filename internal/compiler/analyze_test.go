@@ -32,7 +32,7 @@ func TestStandaloneShop(t *testing.T) {
 	}
 }
 
-func write(t *testing.T, dir, file, src string) {
+func write(t testing.TB, dir, file, src string) {
 	t.Helper()
 	path := filepath.Join(dir, file)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -45,7 +45,7 @@ func write(t *testing.T, dir, file, src string) {
 
 // Batch-load the synthetic packages in one type universe. Only these compiler
 // unit tests use a temporary replacement to avoid a network or proxy dependency.
-func fixture(t *testing.T) string {
+func fixture(t testing.TB) string {
 	t.Helper()
 	t.Setenv("GOWORK", "off")
 	root, err := filepath.Abs("../..")

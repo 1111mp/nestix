@@ -70,16 +70,46 @@ func validPath(s string) bool {
 	return true
 }
 
-// Gin permits static siblings of a parameter but requires the same wildcard
-// name at a shared trie edge, even when later path segments differ.
-func conflict(a, b string) bool {
-	x, y := strings.Split(a, "/"), strings.Split(b, "/")
-	for i := 0; i < min(len(x), len(y)); i++ {
-		if x[i] != y[i] {
-			return strings.HasPrefix(x[i], ":") && strings.HasPrefix(y[i], ":")
-		}
+type routeIndex map[string]*routeNode // HTTP verb -> root
+
+type routeNode struct {
+	children   map[string]*routeNode
+	paramName  string
+	firstParam *endpoint
+	end        *endpoint
+}
+
+// add returns the earliest conflicting route in declaration order. Static
+// siblings can coexist with a parameter. All routes using that parameter
+// must agree on its name, even when their remaining segments differ.
+func (idx routeIndex) add(r *endpoint) *endpoint {
+	node := idx[r.verb]
+	if node == nil {
+		node = &routeNode{}
+		idx[r.verb] = node
 	}
-	return len(x) == len(y)
+	// Keep the final empty segment: /items and /items/ are distinct.
+	for part := range strings.SplitSeq(strings.TrimPrefix(r.path, "/"), "/") {
+		if strings.HasPrefix(part, ":") {
+			if node.firstParam == nil {
+				node.paramName, node.firstParam = part, r
+			} else if node.paramName != part {
+				return node.firstParam
+			}
+		}
+		if node.children == nil {
+			node.children = make(map[string]*routeNode)
+		}
+		if node.children[part] == nil {
+			node.children[part] = &routeNode{}
+		}
+		node = node.children[part]
+	}
+	if node.end != nil {
+		return node.end
+	}
+	node.end = r
+	return nil
 }
 
 func receiver(t types.Type) (*types.Named, bool) {
@@ -174,7 +204,7 @@ func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
 	pkgs := map[*types.Package]*packages.Package{}
 	packages.Visit([]*packages.Package{g.entry}, func(p *packages.Package) bool { pkgs[p.Types] = p; return true }, nil)
 	result := map[*Constructor][]endpoint{}
-	var seen []endpoint
+	seen := routeIndex{}
 	for _, m := range g.Modules {
 		for _, c := range m.Controllers {
 			t, ptr := receiver(c.Result)
@@ -185,17 +215,15 @@ func (g *Graph) endpoints() (map[*Constructor][]endpoint, error) {
 			if err != nil {
 				return nil, err
 			}
-			for _, r := range routes {
-				for _, prev := range seen {
-					if prev.verb == r.verb && conflict(prev.path, r.path) {
-						hint := "change one @" + r.verb + " path or @Controller prefix so the full paths differ"
-						if r.path != prev.path {
-							hint = "use the same parameter name at the shared path segment and keep full paths distinct"
-						}
-						return nil, fmt.Errorf("%s: %s %s conflicts with %s %s at %s\n  hint: %s", r.pos, r.verb, r.path, prev.verb, prev.path, prev.pos, hint)
+			for i := range routes {
+				r := &routes[i]
+				if prev := seen.add(r); prev != nil {
+					hint := "change one @" + r.verb + " path or @Controller prefix so the full paths differ"
+					if r.path != prev.path {
+						hint = "use the same parameter name at the shared path segment and keep full paths distinct"
 					}
+					return nil, fmt.Errorf("%s: %s %s conflicts with %s %s at %s\n  hint: %s", r.pos, r.verb, r.path, prev.verb, prev.path, prev.pos, hint)
 				}
-				seen = append(seen, r)
 			}
 			result[c] = routes
 		}
