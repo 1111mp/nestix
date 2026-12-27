@@ -23,13 +23,16 @@ func Run(args []string, version string) error {
 		if !launch.Forwarded() {
 			return usageError(newRoot(version), errors.New("unknown command"))
 		}
-		return withAssembly(context.Background(), version, func(_, overlay string) error {
-			path, err := build(overlay, filepath.Join(".nestix", "cache"), "app")
-			if err != nil {
-				return err
-			}
-			return launch.Exec(path, args[1:], os.Environ())
+		var path string
+		err := withAssembly(context.Background(), version, func(_, overlay string) error {
+			var err error
+			path, err = build(overlay, filepath.Join(".nestix", "cache"), "app")
+			return err
 		})
+		if err != nil {
+			return err
+		}
+		return launch.Exec(path, args[1:], os.Environ())
 	}
 	root := newRoot(version)
 	// A nil argument slice tells Cobra to read os.Args instead.
@@ -145,18 +148,15 @@ Quick Start:
 }
 
 func withAssembly(ctx context.Context, version string, run func(dir, overlay string) error) error {
-	if err := checkVersion(ctx, version); err != nil {
+	modular, err := projectLayout(ctx, version)
+	if err != nil {
 		return err
 	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	overlay, err := compiler.GenerateContext(ctx, dir, func(msg string) { printDiagnostics(msg + "\n") })
-	if err != nil {
-		return err
-	}
-	return run(dir, overlay)
+	return compiler.WithAssembly(ctx, dir, modular, func(msg string) { printDiagnostics(msg + "\n") }, run)
 }
 
 func goCommand(ctx context.Context, action, overlay string, args ...string) error {

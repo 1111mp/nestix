@@ -17,13 +17,23 @@ jobs:
     timeout-minutes: 5
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
+      layout: ${{ steps.classify.outputs.layout }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: classify
-        run: python3 -B scripts/ci_scope.py >> "$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -B scripts/ci_scope.py >> "$GITHUB_OUTPUT"
+          if git diff --quiet "$BASE...$HEAD" -- internal/compiler internal/cli scripts/platform_check.py .github/workflows/pr-checks.yml; then
+            echo "layout=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "layout=true" >> "$GITHUB_OUTPUT"
+          fi
 
   docs:
     needs: changes
@@ -51,9 +61,24 @@ jobs:
           go-version: '1.27.5'
       - run: bash scripts/linux_checks.sh
 
+  windows_layout:
+    needs: changes
+    if: needs.changes.outputs.scope != 'docs' && needs.changes.outputs.layout == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - run: go test -count=1 -run TestLayout ./internal/compiler ./internal/cli
+      - run: python -B scripts/platform_check.py --layout-only
+
   required:
     name: Nestix required
-    needs: [changes, docs, linux]
+    needs: [changes, docs, linux, windows_layout]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -61,12 +86,14 @@ jobs:
       SCOPE: ${{ needs.changes.outputs.scope }}
       CLASSIFY: ${{ needs.changes.result }}
       DOCS: ${{ needs.docs.result }}
+      LAYOUT: ${{ needs.changes.outputs.layout }}
+      WINDOWS: ${{ needs.windows_layout.result }}
       LINUX: ${{ needs.linux.result }}
     steps:
       - name: Require every expected PR job
         run: |
           test "$CLASSIFY:$DOCS" = success:success
-          case "$SCOPE:$LINUX" in
-            docs:skipped|code:success) ;;
+          case "$SCOPE:$LINUX:$LAYOUT:$WINDOWS" in
+            docs:skipped:*:skipped|code:success:false:skipped|code:success:true:success) ;;
             *) exit 1 ;;
           esac

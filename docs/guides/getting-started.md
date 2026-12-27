@@ -196,7 +196,7 @@ type Controller struct {
 
 只需给字段赋值时，使用 `inject:""`。如果服务需要校验配置、初始化私有字段或设置非零默认值，可以在 `Providers` 中显式注册构造函数。此时不要再为同一个服务添加 `@Provider`，否则会重复注册。
 
-参见[字段注入与构造函数](../../examples/04-dependency-injection/README.md)。运行 `nestix dev` 时，保存后等热更新成功即可。未启动 dev 时，可单独运行 `nestix generate`。两种方式都能在 `.nestix/generated/assembly.go` 中查看装配结果。
+参见[字段注入与构造函数](../../examples/04-dependency-injection/README.md)。运行 `nestix dev` 时，保存后等热更新成功即可。未启动 dev 时，可单独运行 `nestix generate`。默认布局下，两种方式都能在 `.nestix/generated/assembly.go` 中查看装配结果。
 
 ## 常见诊断
 
@@ -265,3 +265,18 @@ nestix build
 dev、test 和 build 都先检查版本并生成装配，可独立从干净检出运行。`nestix generate` 可单独校验和生成。原生 Go 测试和编译只检查普通源码，CI 应运行上述 CLI 测试、构建并对产物发起 HTTP 请求。部署只需复制 bin/shop。提交源码、测试、go.mod、go.sum、nestix.yaml 和 .gitignore，忽略 /.nestix/ 与 /bin/。可删除 .nestix 后重新生成。
 
 `go run .` 兼容启动需要 PATH 中有同版 CLI，init 和 main 可能执行两次。入口只声明配置，将资源初始化和清理放入应用生命周期。不要用原生 `go build .` 交付启动器。
+
+## 选择生成布局
+
+从 v0.1.2 起，可在项目根目录的 `nestix.yaml` 中保留原有 `cliVersion`，追加以下配置。先确保 CLI、框架依赖和版本锁定一致。旧版 CLI 会拒绝新字段。
+
+~~~yaml
+generate:
+  layout: modular
+~~~
+
+省略配置或填写 `single` 时，仍生成 `.nestix/generated/assembly.go`。多模块项目可以选用 `modular`，让 Go 复用未修改模块的编译缓存。入口包内的声明仍在入口装配，同一个入口包内的多个模块不会拆开。其他值会报错。
+
+直接运行 `nestix dev`。运行中修改配置并保存也会触发重建。`nestix generate`、`nestix test`、`nestix build` 和 `go run .` 使用同一配置。切回 `single` 后，下次成功构建会清理不再使用的分包文件。无需修改业务代码或手工导入生成包。
+
+分包时可通过 `.nestix/generated/overlay.json` 查看虚拟包路径和实际源码的对应关系。不要手动修改生成物或提交 `.nestix/`。同一项目同时发布时，后到的命令会提示锁冲突，待当前命令结束后重试。性能数据及适用范围见[版本说明](../v0.1.2.md)。

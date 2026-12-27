@@ -162,3 +162,23 @@ func TestDevGeneratorRejectsReplacedCLI(t *testing.T) {
 		t.Fatalf("expected version change before reading project files, got %v", err)
 	}
 }
+
+func TestLayoutConfig(t *testing.T) {
+	for _, value := range []string{"", "single", "modular", "null", "false", "[]", "{}", "''", "auto", "MODULAR"} {
+		cfg := "cliVersion: v1.2.3\n"
+		if value != "" {
+			cfg += "generate:\n  layout: " + value + "\n"
+		}
+		_, modular, err := parseConfig([]byte(cfg))
+		switch value {
+		case "", "single", "modular":
+			if err != nil || modular != (value == "modular") {
+				t.Errorf("%s: %t, %v", value, modular, err)
+			}
+		default:
+			if err == nil || !strings.Contains(err.Error(), "generate.layout") {
+				t.Errorf("%s: %v", value, err)
+			}
+		}
+	}
+}
