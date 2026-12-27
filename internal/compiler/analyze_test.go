@@ -22,7 +22,11 @@ func TestStandaloneShop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Modules) != 3 || len(g.Order) != 3 || g.Root.ID != "shop.test/store.AppModule" {
+	modules, nodes := 3, 3
+	if _, err := os.Stat(filepath.Join(dir, "internal/orders/secure.go")); err == nil {
+		modules, nodes = 4, 10
+	}
+	if len(g.Modules) != modules || len(g.Order) != nodes || g.Root.ID != "shop.test/store.AppModule" {
 		t.Fatalf("unexpected graph: %+v", g)
 	}
 	users, orders := g.Root.Imports[0], g.Root.Imports[1]

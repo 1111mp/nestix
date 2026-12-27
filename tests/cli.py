@@ -125,12 +125,12 @@ def rejected(case, path, old, new, diagnostic):
 orders = "internal/orders/module.go"
 users = "internal/users/module.go"
 rejected("no-import", orders, '"shop.test/store/internal/users"\n)\n\n// @Discover\nvar Module = nestix.Module{\n'
-         '\tImports: []nestix.Module{users.Module},', ')\n// @Discover\nvar Module = nestix.Module{', "missing provider")
+         '\tImports: []nestix.Module{users.Module, auth.Module},', ')\n// @Discover\nvar Module = nestix.Module{Imports: []nestix.Module{auth.Module},', "missing provider")
 rejected("no-export", users, "nestix.Export[Lookup]()", "", "missing provider")
 # Two modules in one package require explicit registration.
-rejected("indirect", orders, "// @Discover\nvar Module = nestix.Module{\n\tImports: []nestix.Module{users.Module}",
+rejected("indirect", orders, "// @Discover\nvar Module = nestix.Module{\n\tImports: []nestix.Module{users.Module, auth.Module}",
          "var Mid = nestix.Module{Imports: []nestix.Module{users.Module}}\n"
-         "var Module = nestix.Module{Controllers: []any{Controller{}}, Imports: []nestix.Module{Mid}", "missing provider")
+         "var Module = nestix.Module{Controllers: []any{Controller{}}, Imports: []nestix.Module{Mid, auth.Module}", "missing provider")
 service = "internal/users/service.go"
 rejected("ambiguous", service, "type Service struct{}",
          "type Service struct{}\n// @Provider\ntype Second struct{ *Service }", "ambiguous")
@@ -411,7 +411,7 @@ exec "$REAL_GO" "$@"
             try:
                 expect(b"Watching for file changes.")
                 main.write_text(original)
-                expect("3 modules · 2 routes".encode())
+                expect("4 modules · 6 routes".encode())
                 plain = re.sub(rb"\x1b\[[0-9;]*m", b"", data)
                 url = re.search(rb"\[Ready\] Recovered (http://127\.0\.0\.1:\d+)", plain)[1].decode()
                 client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -521,9 +521,9 @@ exec "$REAL_GO" "$@"
             assert ("[Routes]" in data) == (n in (1, 2, 9, 14, 16)), data
             if n == 1:
                 assert re.findall(r"\[Modules\] (.+)", data) == [
-                    "AppModule", "users.Module", "orders.Module"], data
+                    "AppModule", "users.Module", "auth.Module", "orders.Module"], data
                 assert "[Routes] GET /api/users/:id → users.Controller.Get" in data, data
-                assert "3 modules · 2 routes" in data, data
+                assert "4 modules · 6 routes" in data, data
             pid = int(re.search(r"TRACE (\d+) main", data)[1])
             assert os.getpgid(pid) == proc.pid
             pids.append(pid)

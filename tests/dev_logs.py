@@ -103,7 +103,7 @@ func (c *Controller) Duplicate(ctx context.Context, in getInput) (User, error) {
                     controller.write_text(source)
                     expect("[Ready] Recovered")
                     assert sum("[Ready]" in line for line in lines) == 3
-                    assert sum("[Routes]" in line for line in lines) == 2
+                    assert sum("[Routes]" in line for line in lines) == 6
                     # Removing both imports clears the complete route list.
                     module = Path("app.module.go")
                     before = module.read_text()
@@ -111,9 +111,9 @@ func (c *Controller) Duplicate(ctx context.Context, in getInput) (User, error) {
                     expect("[Routes] 0 routes · Create your first module: nestix g module users")
                     expect("1 module · 0 routes")
                     module.write_text(before)
-                    for name in ("AppModule", "users.Module", "orders.Module"):
+                    for name in ("AppModule", "users.Module", "auth.Module", "orders.Module"):
                         expect("[Modules] " + name + "\n")
-                    expect("3 modules · 2 routes")
+                    expect("4 modules · 6 routes")
         finally:
             signal.alarm(0)
             proc.send_signal(signal.SIGINT)

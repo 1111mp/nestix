@@ -1,4 +1,6 @@
 """Exercise clean copies of the examples with the local, versioned CLI."""
+from concurrent.futures import ThreadPoolExecutor
+import json
 from http.client import HTTPConnection
 from pathlib import Path
 import os
@@ -74,6 +76,90 @@ def check_middleware(cli, port):
         print("PASS middleware", layout, flush=True)
 
 
+def check_guards(cli, port):
+    config = Path("nestix.yaml")
+    original = config.read_text()
+    def call(method, path, status, headers=None, data=None):
+        conn = HTTPConnection(HOST, port, timeout=5)
+        try:
+            conn.request(method, "/api/" + path, data, headers or {})
+            res = conn.getresponse()
+            body = json.loads(res.read())
+            if res.status != status:
+                raise AssertionError((path, status, res.status))
+            if status in (401, 403):
+                assert body == {"code": "UNAUTHORIZED" if status == 401 else "FORBIDDEN"}
+            return body
+        finally:
+            conn.close()
+
+    def login(user, password="demo-only", status=200):
+        return call("POST", "sessions/login", status, {"Content-Type": "application/json"},
+                    json.dumps({"user": user, "password": password}))
+
+    for layout in ("single", "modular"):
+        config.write_text(original + f"\ngenerate:\n  layout: {layout}\n")
+        with server(port, cli, "dev", env=dict(os.environ, SHOP_DEMO_PASSWORD="demo-only")) as (expect, _):
+            ready = f"[Ready] http://{HOST}:{port}"
+            if ready not in expect((ready, "Compilation failed.", "Startup failed.")):
+                raise RuntimeError(f"guard startup failed: {layout}")
+            login("alice", "wrong", 401)
+            old = login("alice")
+            alice, reader = login("alice"), login("reader")
+            cookie = {"Cookie": "session=" + alice["session"]}
+            bearer = {"Authorization": "Bearer demo-bob"}
+            both = cookie | bearer
+            def check(case):
+                path, headers, status, user = case
+                body = call("GET", "orders/" + path, status, headers)
+                if status == 200 and body != {"user": user}:
+                    raise AssertionError((path, user, body))
+            cases = [
+                ("private", {}, 401, None), ("open", {}, 401, None),
+                ("private", cookie, 200, "alice"), ("open", bearer, 200, "bob"),
+                ("private", bearer, 401, None), ("open", cookie, 401, None),
+                ("private", bearer | {"Cookie": "session=alice"}, 401, None),
+                ("private", {"Cookie": "session=" + old["session"]}, 401, None),
+                ("open", cookie | {"Authorization": "Bearer invalid"}, 401, None),
+                ("private", both, 200, "alice"), ("open", both, 200, "bob"),
+                ("open", cookie | {"Authorization": "Bearer demo-guest"}, 403, None),
+                ("private", bearer | {"Cookie": "session=" + reader["session"]}, 200, "reader"),
+            ]
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(check, cases * 8))
+            for headers, status in [
+                (bearer, 401), (both, 403), (both | {"X-CSRF-Token": reader["csrf"]}, 403),
+                ({"Cookie": "session=" + reader["session"], "X-CSRF-Token": reader["csrf"]}, 403),
+                (both | {"X-CSRF-Token": alice["csrf"]}, 200),
+            ]:
+                body = call("DELETE", "orders/1", status, headers)
+                if status == 200:
+                    assert body == {"user": "alice", "deleted": "1"}
+        # In this disposable copy move Cookie + Tenant to the controller.
+        # Bearer on Open must now be additional, never an override.
+        source = Path("internal/orders/secure.go")
+        before = source.read_text()
+        common = "// @UseGuards CookieSessionGuard, TenantGuard"
+        source.write_text(before.replace(common + ", AdminGuard", "// @UseGuards AdminGuard")
+                          .replace(common + "\n", "")
+                          .replace("// @Controller /orders", "// @Controller /orders\n" + common))
+        with server(port, cli, "dev", env=dict(os.environ, SHOP_DEMO_PASSWORD="demo-only")) as (expect, _):
+            if ready not in expect((ready, "Compilation failed.", "Startup failed.")):
+                raise RuntimeError(f"controller guard startup failed: {layout}")
+            alice = login("alice")
+            cookie = {"Cookie": "session=" + alice["session"]}
+            check(("private", {}, 401, None))
+            check(("private", cookie, 200, "alice"))
+            check(("open", bearer, 401, None))
+            check(("open", cookie, 401, None))
+            check(("open", cookie | bearer, 200, "bob"))
+            call("DELETE", "orders/1", 401)
+            call("DELETE", "orders/1", 403, cookie)
+            call("DELETE", "orders/1", 200, cookie | {"X-CSRF-Token": alice["csrf"]})
+        source.write_text(before)
+        print("PASS concurrent guards and CSRF", layout, flush=True)
+
+
 def check(tmp):
     examples = example_dirs()
     # Simulate entering each example in a fresh shell before installing the
@@ -113,6 +199,10 @@ def check(tmp):
         if src.name == "02-controller":
             os.chdir(work)
             check_middleware(cli, port)
+            os.chdir(tmp)
+        if src.name == "08-shop":
+            os.chdir(work)
+            check_guards(cli, port)
             os.chdir(tmp)
         print("PASS", src.name, flush=True)
 

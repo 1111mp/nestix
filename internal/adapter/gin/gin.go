@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -24,6 +25,7 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 
 type Endpoint struct{ Method, Path string }
 type Middleware struct {
+	Guards []route.Guard
 	Global gin.HandlersChain
 	Routes map[Endpoint]gin.HandlersChain
 }
@@ -62,6 +64,9 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		}
 		if !strings.HasPrefix(path, "/") || r.NewInput == nil || r.Invoke == nil {
 			return nil, fmt.Errorf("invalid %s route %q", method, path)
+		}
+		if len(mw.Guards) > 0 {
+			r.Guards = slices.Concat(mw.Guards, r.Guards)
 		}
 		key := Endpoint{method, path}
 		if err := register(group, method, path, r, mapper, pending[key]); err != nil {
@@ -107,6 +112,18 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			err = fmt.Errorf("register %s %s: %v", method, path, cause)
 		}
 	}()
+	for _, guard := range r.Guards {
+		// A nil pointer stored in a Guard interface is non-nil.
+		v := reflect.ValueOf(guard)
+		switch v.Kind() {
+		case reflect.Invalid:
+			return fmt.Errorf("nil guard for %s %s", method, path)
+		case reflect.Pointer, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
+			if v.IsNil() {
+				return fmt.Errorf("nil guard for %s %s", method, path)
+			}
+		}
+	}
 	var fields fieldPlan
 	if slices.ContainsFunc(handlers, func(h gin.HandlerFunc) bool { return h == nil }) {
 		return fmt.Errorf("nil middleware for %s %s", method, path)
@@ -115,6 +132,19 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 		if c.Writer.Written() {
 			c.Abort()
 			return
+		}
+		ctx := c.Request.Context()
+		for _, guard := range r.Guards {
+			next, err := guard.CanActivate(ctx, c.Request.Header)
+			if err != nil {
+				respondError(c, mapper, err)
+				return
+			}
+			if next == nil {
+				respondError(c, nil, nil)
+				return
+			}
+			ctx = next
 		}
 		in := r.NewInput()
 		if method == http.MethodPost || method == http.MethodPut {
@@ -127,7 +157,7 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			respondError(c, mapper, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"})
 			return
 		}
-		out, err := r.Invoke(c.Request.Context(), in)
+		out, err := r.Invoke(ctx, in)
 		if err != nil {
 			respondError(c, mapper, err)
 			return

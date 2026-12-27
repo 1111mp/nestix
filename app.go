@@ -61,6 +61,12 @@ func New(root Module) *App { return &App{root: root} }
 // Passing nil restores os.LookupEnv. A custom lookup replaces it completely.
 func (a *App) SetConfigLookup(fn appconfig.Lookup) { a.lookup = fn }
 
+// UseGuards appends application-wide guards for all matched endpoints.
+// Configure before Listen. Guards run after middleware and before binding.
+func (a *App) UseGuards(guards ...route.Guard) {
+	a.middleware.Guards = append(a.middleware.Guards, guards...)
+}
+
 // Use appends global Gin middleware, including for unmatched requests.
 // Configure before Listen. Call c.Abort() and return to stop the chain.
 func (a *App) Use(handlers ...gin.HandlerFunc) {

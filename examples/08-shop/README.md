@@ -1,8 +1,8 @@
-# shop · 跨模块查询用户
+# Shop · 跨模块查询与订单鉴权
 
 沿用 06 的接口导出，把 users 和 orders 都接入根模块。orders 仍需直接导入 users 才能使用 Lookup。
 
-这是独立 Go 模块 `shop.test/store`。示例只有内存用户 u1。订单接口通过用户查询接口返回用户，演示依赖如何跨模块传递，不存储订单。
+这是独立 Go 模块 `shop.test/store`。公开查询接口沿用内存用户 u1。受保护的订单接口单独演示会话、Bearer 和权限检查，删除响应仅作演示，不持久化订单。
 
 ## 运行示例副本
 
@@ -13,9 +13,28 @@ cd examples/08-shop
 nestix dev
 ~~~
 
+## 验证订单鉴权
+
+[订单控制器](internal/orders/secure.go)对每个方法分别声明完整的 [Guard 链](../../docs/guides/guards.md)。以下命令在另一个终端执行，使用 Python 3 解析登录结果。
+
+~~~sh
+base=http://127.0.0.1:8080/api
+ticket=$(curl -fsS "$base/sessions/login" -H 'Content-Type: application/json' -d '{"user":"alice","password":"demo-only"}')
+session=$(printf '%s' "$ticket" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session"])')
+csrf=$(printf '%s' "$ticket" | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrf"])')
+curl -i "$base/orders/private" -b "session=$session"  # 200 alice
+curl -i "$base/orders/open" -H 'Authorization: Bearer demo-bob'  # 200 bob
+curl -i "$base/orders/open" -b "session=$session"  # 401
+curl -i "$base/orders/open" -b "session=$session" -H 'Authorization: Bearer demo-guest'  # 403
+curl -i -X DELETE "$base/orders/1" -b "session=$session"  # 403
+curl -i -X DELETE "$base/orders/1" -b "session=$session" -H "X-CSRF-Token: $csrf"  # 200
+~~~
+
+仅供本地学习。账号 alice 有管理员权限，reader 只有读取权限。两者共用演示密码，启动前可通过 `SHOP_DEMO_PASSWORD` 覆盖，显式空值会阻止启动。[会话服务](internal/orders/auth/session.go)为每次登录生成独立随机会话 ID 和 CSRF 令牌，保留每个账号最近一次登录，15 分钟过期，重启失效。Bearer 使用固定演示令牌。示例为方便 curl 手动传 Cookie，通过 JSON 返回会话 ID。生产应用应接入实际身份系统，使用 HTTPS 和带 Secure、HttpOnly、SameSite 属性的 Cookie，并妥善管理会话和密钥。
+
 ## 试用按模块分包（v0.1.2 起）
 
-使用当前源码构建的预览 CLI 或已对齐版本的 v0.1.2 及以上项目。在示例副本的 `nestix.yaml` 保留原有 `cliVersion` 并追加以下内容。
+本例的 Guard 需要配套的开发版 CLI 和框架。在示例副本的 `nestix.yaml` 保留原有 `cliVersion` 并追加以下内容。
 
 ~~~yaml
 generate:
@@ -40,7 +59,7 @@ cp -R "$repo/examples/08-shop/internal" . &&
 nestix dev
 ~~~
 
-`make try` 已生成与示例相同的 main.go，并为本次源码快照准备 CLI、go.mod 和 go.sum。v0.1.0 发布前请使用本地安装。另开终端验证以下请求。
+`make try` 已生成与示例相同的 main.go，并为本次源码快照准备 CLI、go.mod 和 go.sum。另开终端验证以下请求。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/users/u1       # 200 {"id":"u1"}

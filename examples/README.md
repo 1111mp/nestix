@@ -11,7 +11,7 @@
 | [05 · Module](05-module/README.md) | 模块内自动发现、显式导入 | [app.module.go](05-module/app.module.go) |
 | [06 · Multiple modules](06-multi-module/README.md) | 导出接口、直接导入与测试替身 | [names](06-multi-module/internal/names/module.go) |
 | [07 · REST API](07-rest-api/README.md) | 内存任务 CRUD、JSON 校验、错误响应 | [controller.go](07-rest-api/controller.go) |
-| [08 · Shop](08-shop/README.md) | 用户查询与订单模块联调 | [orders](08-shop/internal/orders/controller.go) |
+| [08 · Shop](08-shop/README.md) | 用户查询、订单鉴权与跨模块注入 | [orders](08-shop/internal/orders/secure.go) |
 
 ## 先跑单测 · Unit tests
 

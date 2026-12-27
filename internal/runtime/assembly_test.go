@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"context"
+	"net/http"
 	"testing"
 
 	"github.com/1111mp/nestix/route"
@@ -53,6 +55,38 @@ func TestInvalidAssembly(t *testing.T) {
 	} {
 		if _, err := Assembly(nodes, nil, nil); err == nil {
 			t.Fatal("accepted invalid node")
+		}
+	}
+}
+
+type guard struct{ id int }
+
+func (*guard) CanActivate(ctx context.Context, _ http.Header) (context.Context, error) {
+	return ctx, nil
+}
+
+func TestGuardNodes(t *testing.T) {
+	for _, id := range []int{1, -1, 0, 2} {
+		var routes []route.Route
+		calls := 0
+		g := &guard{id}
+		nodes := []Node{
+			{New: func() int { return 0 }, Routes: func(any) []route.Route { return []route.Route{{Path: "/test", GuardNodes: []int{id, id}}} }},
+			{New: func() *guard { calls++; return g }},
+		}
+		opt, err := Assembly(nodes, &routes, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = fx.New(fx.NopLogger, opt).Err()
+		if id != 1 {
+			if err == nil {
+				t.Fatalf("accepted %d", id)
+			}
+			continue
+		}
+		if err != nil || calls != 1 || len(routes) != 1 || len(routes[0].Guards) != 2 || routes[0].Guards[0] != g || routes[0].Guards[1] != g {
+			t.Fatal(err, calls, routes)
 		}
 	}
 }

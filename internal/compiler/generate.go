@@ -116,6 +116,19 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 	fmt.Fprintln(&root.body, "func init(){ nestix.InstallV1([]nestix.NodeV1{")
 	for i, c := range g.Order {
 		ids[c] = i
+	}
+	for _, c := range g.Order {
+		// Keep global provider indices in the root even in modular mode.
+		var guardIDs []int
+		for _, r := range routes[c] {
+			for _, ref := range r.guards {
+				dep, err := c.Module.guard(ref)
+				if err != nil {
+					return nil, err
+				}
+				guardIDs = append(guardIDs, ids[dep])
+			}
+		}
 		u := root
 		if modular && c.Module.Package != g.entry {
 			dir := modulePrefix + digest([]byte(c.Module.ID))[:24]
@@ -127,11 +140,20 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 			}
 			alias := root.use(g.entry.PkgPath + "/" + dir)
 			fmt.Fprintf(&root.body, "%s.N%d(", alias, u.count)
+			guardParam := ""
+			if len(guardIDs) > 0 {
+				guardParam = "guards []int,"
+				fmt.Fprint(&root.body, "[]int{")
+				for _, id := range guardIDs {
+					fmt.Fprintf(&root.body, "%d,", id)
+				}
+				fmt.Fprint(&root.body, "},")
+			}
 			for _, dep := range c.Inputs {
 				fmt.Fprintf(&root.body, "%d,", ids[dep])
 			}
 			fmt.Fprintln(&root.body, "),")
-			fmt.Fprintf(&u.body, "func N%d(inputs ...int)nestix.NodeV1{return nestix.NodeV1", u.count)
+			fmt.Fprintf(&u.body, "func N%d(%sinputs ...int)nestix.NodeV1{return nestix.NodeV1", u.count, guardParam)
 			u.count++
 		}
 		body := &u.body
@@ -162,6 +184,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 				typ = types.NewPointer(t)
 			}
 			fmt.Fprintf(body, "Routes:func(v any)[]route.Route{c:=v.(%s);return []route.Route{\n", types.TypeString(typ, qualifier))
+			guardOffset := 0
 			for _, r := range rs {
 				pattern := r.path
 				if r.verb != "GET" {
@@ -175,7 +198,21 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 						return p.Name()
 					}) + "." + r.method
 				}
-				fmt.Fprintf(body, "route.Of(%q,c.%s),\n", pattern, r.method)
+				fmt.Fprintf(body, "route.Of(%q,c.%s)", pattern, r.method)
+				if len(r.guards) > 0 {
+					end := guardOffset + len(r.guards)
+					if u == root {
+						fmt.Fprint(body, ".WithGuardNodes(")
+						for _, id := range guardIDs[guardOffset:end] {
+							fmt.Fprintf(body, "%d,", id)
+						}
+						fmt.Fprint(body, ")")
+					} else {
+						fmt.Fprintf(body, ".WithGuardNodes(guards[%d:%d]...)", guardOffset, end)
+					}
+					guardOffset = end
+				}
+				fmt.Fprintln(body, ",")
 			}
 			fmt.Fprint(body, "}},")
 		}

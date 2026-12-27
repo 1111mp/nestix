@@ -14,10 +14,16 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
+type guardRef struct {
+	Name string
+	Pos  token.Position
+}
+
 type endpoint struct {
 	path, method, verb string
 	pos                token.Position
 	dto                *types.Struct
+	guards             []guardRef
 }
 
 func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, token.Position] {
@@ -42,12 +48,22 @@ func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, t
 	}
 }
 
-// Allow ordinary Go documentation next to a single annotation.
-func annotation(p *packages.Package, doc *ast.CommentGroup, allowed ...string) (string, string, token.Position, error) {
+// Accept one path annotation plus ordered, repeatable Guard declarations.
+func annotation(p *packages.Package, doc *ast.CommentGroup, guards *[]guardRef, allowed ...string) (string, string, token.Position, error) {
 	var value, name string
 	var pos token.Position
 	for line, at := range annotations(p, doc) {
 		fields := strings.Fields(line)
+		if fields[0] == "@UseGuards" {
+			for name := range strings.SplitSeq(strings.TrimPrefix(line, fields[0]), ",") {
+				name = strings.TrimSpace(name)
+				if !token.IsIdentifier(name) || name == "_" {
+					return "", "", at, fmt.Errorf("%s: invalid @UseGuards reference %q", at, name)
+				}
+				*guards = append(*guards, guardRef{name, at})
+			}
+			continue
+		}
 		if len(fields) != 2 || !slices.Contains(allowed, fields[0]) || !validPath(fields[1]) {
 			return "", "", at, fmt.Errorf("%s: unsupported annotation %q, expected %s /path", at, line, strings.Join(allowed, " or "))
 		}
@@ -134,6 +150,7 @@ func signature(f *types.Func) bool {
 }
 
 func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error) {
+	var common []guardRef
 	var prefix string
 	var routes []endpoint
 	for _, file := range p.Syntax {
@@ -153,7 +170,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 						doc = d.Doc
 					}
 					var err error
-					_, prefix, _, err = annotation(p, doc, "@Controller")
+					_, prefix, _, err = annotation(p, doc, &common, "@Controller")
 					if err != nil {
 						return nil, err
 					}
@@ -170,9 +187,13 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 				if recv != t {
 					continue
 				}
-				tag, sub, at, err := annotation(p, d.Doc, "@GET", "@POST", "@PUT", "@DELETE")
+				var guards []guardRef
+				tag, sub, at, err := annotation(p, d.Doc, &guards, "@GET", "@POST", "@PUT", "@DELETE")
 				if err != nil {
 					return nil, err
+				}
+				if sub == "" && len(guards) > 0 {
+					return nil, fmt.Errorf("%s: @UseGuards requires HTTP annotation", guards[0].Pos)
 				}
 				if sub == "" {
 					continue
@@ -181,7 +202,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 					return nil, fmt.Errorf("%s: %s: expected accessible exported handler (context.Context, struct DTO) (result, error)", at, f.FullName())
 				}
 				dto := f.Signature().Params().At(1).Type().Underlying().(*types.Struct)
-				routes = append(routes, endpoint{dto: dto, path: sub, method: f.Name(), verb: tag[1:], pos: at})
+				routes = append(routes, endpoint{guards: guards, dto: dto, path: sub, method: f.Name(), verb: tag[1:], pos: at})
 			}
 		}
 	}
@@ -197,6 +218,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 			joined += "/"
 		}
 		routes[i].path = joined
+		routes[i].guards = slices.Concat(common, r.guards)
 	}
 	return routes, nil
 }

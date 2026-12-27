@@ -15,9 +15,11 @@ func (e *Error) Error() string { return e.Code }
 // or a method and path separated by a space (for example "PUT /items/:id").
 // NewInput returns a fresh DTO pointer for each request.
 type Route struct {
-	Path     string
-	NewInput func() any
-	Invoke   func(context.Context, any) (any, error)
+	GuardNodes []int
+	Guards     []Guard
+	Path       string
+	NewInput   func() any
+	Invoke     func(context.Context, any) (any, error)
 }
 
 // Of infers the controller's input type, including unexported DTOs.
