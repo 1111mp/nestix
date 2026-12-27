@@ -9,16 +9,22 @@ import (
 	"strings"
 )
 
-func (m *Module) constructor(item ast.Expr) (*Constructor, error) {
+func (m *Module) constructor(item ast.Expr, provider bool) (*Constructor, error) {
 	p := m.Package
 	c := &Constructor{Module: m, Pos: p.Fset.Position(item.Pos())}
 	if f, ok := object(p, item).(*types.Func); ok && f.Pkg() != nil && f.Parent() == f.Pkg().Scope() {
 		sig := f.Signature()
-		if sig.Results().Len() != 1 || sig.Variadic() || sig.TypeParams().Len() != 0 {
-			return nil, fmt.Errorf("%s: expected non-variadic constructor with one result", f.FullName())
+		results := sig.Results()
+		fallible := provider && results.Len() == 2 && types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())
+		if (results.Len() != 1 && !fallible) || sig.Variadic() || sig.TypeParams().Len() != 0 {
+			want := "one result"
+			if provider {
+				want += " or (T, error)"
+			}
+			return nil, fmt.Errorf("%s: expected non-variadic constructor with %s", f.FullName(), want)
 		}
 		c.Func = f
-		c.Result = sig.Results().At(0).Type()
+		c.Result = results.At(0).Type()
 		c.Params = slices.Collect(sig.Params().Variables())
 		return c, nil
 	}

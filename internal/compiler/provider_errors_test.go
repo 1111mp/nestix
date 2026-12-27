@@ -1,0 +1,100 @@
+package compiler
+
+import (
+	"encoding/json"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Exercise the generated entrypoint and a cross-module interface view. Trace
+// launch.Listen only in the child build, without introducing a production hook.
+func TestProviderErrors(t *testing.T) {
+	dir := fixture(t)
+	write(t, dir, "users/module.go", `package users
+import (
+	"errors"
+	"fmt"
+	app "github.com/1111mp/nestix"
+)
+type Config struct{}
+type Lookup interface{ Name() string }
+type service struct{}
+func (*service) Name() string { return "Ada" }
+var ErrStartup = errors.New("startup failed")
+var Fail bool
+func NewService(c *Config) (*service, error) {
+	if c == nil { panic("missing config") }
+	if Fail { return nil, fmt.Errorf("users: %w", ErrStartup) }
+	return &service{}, nil
+}
+var Module = app.Module{
+	Providers: []any{Config{}, NewService},
+	Exports: []any{app.Export[Lookup]()},
+}`)
+	write(t, dir, "main.go", `package main
+import (
+	app "github.com/1111mp/nestix"
+	"shop.test/store/users"
+)
+var calls int
+type Consumer struct{}
+func NewConsumer(s users.Lookup) *Consumer {
+	if s.Name() != "Ada" { panic("bad service") }
+	calls++
+	return &Consumer{}
+}
+var Root = app.Module{Imports: []app.Module{users.Module}, Providers: []any{NewConsumer}}
+func main() { app.New(Root) }`)
+	write(t, dir, "main_test.go", `package main
+import (
+	"errors"
+	"net"
+	"testing"
+	app "github.com/1111mp/nestix"
+	"shop.test/store/users"
+)
+func TestStartup(t *testing.T) {
+	users.Fail = true
+	if err := app.New(Root).Listen("failure"); !errors.Is(err, users.ErrStartup) || calls != 0 {
+		t.Fatalf("failure: %v, calls %d", err, calls)
+	}
+	users.Fail = false
+	// Invalid address stops the successful graph at the real listen call.
+	var addr *net.AddrError
+	if err := app.New(Root).Listen("success"); !errors.As(err, &addr) || calls != 1 {
+		t.Fatalf("success: %v, calls %d", err, calls)
+	}
+}`)
+	listener, err := filepath.Abs("../launch/listen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const start = "var cfg net.ListenConfig"
+	src := strings.Replace(readSource(t, listener), start, `println("listen-attempt", addr)
+	`+start, 1)
+	write(t, dir, ".probe/listen.go", src)
+	for _, layout := range []string{"single", "modular"} {
+		t.Run(layout, func(t *testing.T) {
+			err := WithAssembly(t.Context(), dir, layout == "modular", nil, func(dir, overlay string) error {
+				var m manifest
+				if err := json.Unmarshal([]byte(readSource(t, overlay)), &m); err != nil {
+					return err
+				}
+				m.Replace[listener] = filepath.Join(dir, ".probe/listen.go")
+				write(t, dir, "probe.json", string(m.bytes()))
+				cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-timeout=30s", "-overlay=probe.json", "-mod=readonly", "-v", ".")
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				if err != nil || strings.Count(string(out), "listen-attempt") != 1 || !strings.Contains(string(out), "listen-attempt success") {
+					t.Fatalf("expected only the successful graph to attempt listening: %v\n%s", err, out)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

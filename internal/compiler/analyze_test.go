@@ -122,8 +122,15 @@ func TestMatrix(t *testing.T) {
 		{"clear", `var Root=app.Module{Imports:[]app.Module{Users}}
  func init(){clear(Users.Providers)}`, "Users|dynamic module modification"},
 		{"badexport", `var Root=app.Module{Exports:[]any{app.Export[*service]()}}`, "Root|Export[Interface]"},
-		{"signature", `func Bad()(*service,error){return nil,nil}
- var Root=app.Module{Providers:[]any{Bad}}`, "Root|Bad|one result"},
+		{"signature", `func Bad()(*service,bool){return nil,false}
+ var Root=app.Module{Providers:[]any{Bad}}`, "Root|Bad|(T, error)"},
+		{"controllererror", `func Bad()(*service,error){return nil,nil}
+ var Root=app.Module{Controllers:[]any{Bad}}`, "Root|Controllers|Bad|one result"},
+		{"extraresult", `func Bad()(*service,int,error){return nil,0,nil}
+ var Root=app.Module{Providers:[]any{Bad}}`, "Root|Providers|Bad|(T, error)"},
+		{"erroralias", `type Err = error
+ func Good()(*service,Err){return nil,nil}
+ var Root=app.Module{Providers:[]any{Good},Controllers:[]any{Controller}}`, ""},
 		{"nonfunc", `var Root=app.Module{Controllers:[]any{42}}`, "Root|Controllers|package function"},
 	}
 	for _, tc := range cases {

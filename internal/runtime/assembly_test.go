@@ -1,8 +1,10 @@
 package runtime
 
 import (
-	"go.uber.org/fx"
 	"testing"
+
+	"github.com/1111mp/nestix/route"
+	"go.uber.org/fx"
 )
 
 type first interface{ First() }
@@ -43,6 +45,10 @@ func TestInvalidAssembly(t *testing.T) {
 	for _, nodes := range [][]Node{
 		{{New: func(int) int { return 0 }, Inputs: []int{0}}},
 		{{New: 123}},
+		{{New: func() {}}},
+		{{New: func() (int, bool) { return 0, false }}},
+		{{New: func() (int, int, error) { return 0, 0, nil }}},
+		{{New: func() (int, error) { return 0, nil }, Routes: func(any) []route.Route { return nil }}},
 		{{New: func() int { return 0 }}, {New: func(first) int { return 0 }, Inputs: []int{0}}},
 	} {
 		if _, err := Assembly(nodes, nil); err == nil {

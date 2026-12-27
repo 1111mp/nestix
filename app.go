@@ -63,6 +63,8 @@ func (a *App) SetErrorMapper(fn func(error) *route.Error) { a.mapper = fn }
 func (a *App) SetGlobalPrefix(prefix string) { a.prefix = prefix }
 
 // Listen serves until an interrupt, SIGTERM or a server error.
+// Provider construction errors are returned before listening and can be
+// inspected with errors.Is or errors.As.
 func (a *App) Listen(addr string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
