@@ -1,4 +1,4 @@
-"""Rehearse locally, validate release checks, or explicitly fast-forward main."""
+"""Rehearse installation or verify a tagged Nestix release."""
 import argparse
 from difflib import unified_diff
 from pathlib import Path
@@ -20,140 +20,73 @@ def output(*args):
 
 
 REPO = "1111mp/nestix"
-REMOTE = f"https://github.com/{REPO}.git"
 
 
-def github(path):
-    return json.loads(output("gh", "api", "--hostname", "github.com", f"repos/{REPO}/" + path))
-
-
-def remote_head(branch):
-    return github(f"git/ref/heads/{branch}")["object"]["sha"]
-
-
-EVENTS = {"dev": "push", "main": "workflow_dispatch"}
-GATES = {"dev": "Nestix release required", "main": "Nestix main recheck"}
-ACTIONS_APP = 15368
-
-
-def release_version(rev):
-    subject = output("git", "--no-replace-objects", "show", "-s", "--format=%s", rev)
-    # GitHub may append a PR number to the squash title.
+def release_notes(version, changelog):
     number = r"(?:0|[1-9][0-9]*)"
-    match = re.fullmatch(rf"chore\(release\): (v{number}\.{number}\.{number})(?: \(#[0-9]+\))?", subject)
-    return match[1] if match else None
+    if not re.fullmatch(rf"v{number}\.{number}\.{number}", version):
+        raise SystemExit("Expected a stable vX.Y.Z tag")
+    sections = re.split(r"(?m)^##[ \t]+(.*)$", changelog)
+    matches = [body.strip() for title, body in zip(sections[1::2], sections[2::2])
+               if title.strip() == version]
+    if len(matches) != 1 or not matches[0]:
+        raise SystemExit(f"Expected one nonempty ## {version} section in Changelog.md")
+    return matches[0]
 
 
-def check_source(branch, rev, classify=False):
-    version = release_version(rev)
-    if not version:
-        if classify and branch == "dev":
-            return None
-        raise SystemExit("Expected chore(release): vX.Y.Z")
-    main = remote_head("main")
-    if main != rev:
-        if branch != "dev" or github(f"compare/{main}...{rev}")["status"] != "ahead":
-            raise SystemExit("Expected main to be an ancestor of the dev release")
-    if remote_head("dev") != rev:
-        raise SystemExit("Remote dev moved. Verify the new release HEAD")
-    return version
-
-
-def check_event(classify=False):
-    ref = os.environ["GITHUB_REF"]
-    branch = ref.removeprefix("refs/heads/")
+def verify_tag():
+    version = os.environ["GITHUB_REF_NAME"]
+    notes = release_notes(version, (ROOT / "Changelog.md").read_text(encoding="utf-8"))
     rev = os.environ["GITHUB_SHA"]
-    if (not ref.startswith("refs/heads/") or branch not in EVENTS
-            or os.environ["GITHUB_EVENT_NAME"] != EVENTS[branch] or os.environ["GITHUB_REPOSITORY"] != REPO
-            or output("git", "rev-parse", "HEAD") != rev):
-        raise SystemExit("Expected dev push or manual main checkout in " + REPO)
-    version = check_source(branch, rev, classify)
-    if classify:
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
-            print("gate=" + (GATES[branch] if version else ""), file=stream)
+    if output("git", "rev-parse", "HEAD") != rev:
+        raise SystemExit("Checkout differs from the tag push")
+    for ref in ("heads/main", "tags/" + version):
+        if output("gh", "api", f"repos/{REPO}/commits/refs/{ref}", "--jq", ".sha") != rev:
+            raise SystemExit(f"{ref} no longer points to {rev}")
+    (Path(os.environ["RUNNER_TEMP"]) / "notes.md").write_text(notes + "\n", encoding="utf-8")
 
 
-def rollup_checks(rev):
-    # Manual runs may be green in Actions but absent from the commit's required checks.
-    query = """
-    query($sha: GitObjectID!) {
-      repository(owner: "1111mp", name: "nestix") {
-        object(oid: $sha) {
-          ... on Commit {
-            statusCheckRollup {
-              contexts(first: 100) {
-                nodes { ... on CheckRun { databaseId name conclusion checkSuite { app { databaseId } } } }
-              }
-            }
-          }
-        }
-      }
-    }"""
-    result = json.loads(output("gh", "api", "--hostname", "github.com", "graphql",
-                               "-f", "query=" + query, "-f", "sha=" + rev))
-    rollup = result["data"]["repository"]["object"]["statusCheckRollup"]
-    return rollup["contexts"]["nodes"] if rollup else []
-
-
-def verify_run(branch, rev, run_id):
-    if run_id <= 0:
-        raise SystemExit("Expected a positive run ID")
-    workflow = github(f"actions/runs/{run_id}")
-    registered = github("actions/workflows/release-checks.yml")
-    if registered["state"] != "active" or registered["path"] != ".github/workflows/release-checks.yml":
-        raise SystemExit("Release checks must be active on the default branch")
-    expected = dict(path=registered["path"], workflow_id=registered["id"], head_branch=branch, head_sha=rev,
-                    event=EVENTS[branch], status="completed", conclusion="success")
-    if (workflow.get("head_repository", {}).get("full_name") != REPO
-            or any(workflow.get(key) != value for key, value in expected.items())):
-        raise SystemExit(f"Expected successful {EVENTS[branch]} Release checks on {branch} at {rev}")
-    # A skipped job alone must never count as a passing release gate.
-    jobs = github(f"actions/runs/{run_id}/jobs?filter=latest&per_page=100")["jobs"]
-    matches = [job for job in jobs if job["name"] == GATES[branch]]
-    if (len(matches) != 1 or matches[0]["conclusion"] != "success" or matches[0]["head_sha"] != rev):
-        raise SystemExit("Missing unique successful " + GATES[branch])
-    job_id = matches[0]["id"]
-    if branch == "dev":
-        if not any(check.get("name") == GATES[branch] and check.get("databaseId") == job_id
-                   and check.get("conclusion") == "SUCCESS"
-                   and check["checkSuite"]["app"]["databaseId"] == ACTIONS_APP for check in rollup_checks(rev)):
-            raise SystemExit("Missing successful GitHub Actions release job in commit checks")
-    else:
-        check = github(f"check-runs/{job_id}")
-        if (check["app"]["id"] != ACTIONS_APP or check["head_sha"] != rev
-                or check["name"] != GATES[branch] or check["conclusion"] != "success"):
-            raise SystemExit("Invalid GitHub Actions main recheck")
-
-
-def release(dev_run, main_run=None):
-    branch = "dev" if main_run is None else "main"
-    if output("git", "branch", "--show-current") != branch or output("git", "status", "--porcelain"):
-        raise SystemExit(f"Expected a clean {branch} checkout")
-    rev = output("git", "rev-parse", "HEAD")
-    verify_run("dev", rev, dev_run)
-    if main_run is not None:
-        verify_run("main", rev, main_run)
-    version = check_source(branch, rev)
-    if branch == "dev":
-        # Push the verified object only. Git also rejects concurrent non-fast-forwards.
-        run("git", "push", "--no-follow-tags", REMOTE, f"{rev}:refs/heads/main")
-        check_source("main", rev)
-    print("Verified main", rev, version, flush=True)
-
-
-def package(tmp):
+def package(tmp, version):
     rev = output("git", "rev-parse", "HEAD")
     timestamp = output("git", "show", "-s", "--format=%cI", rev)
-    print("Local rehearsal only:", rev, VERSION, flush=True)
+    print("Packaging commit:", rev, version, flush=True)
     proxy = tmp / "proxy" / MODULE / "@v"
     proxy.mkdir(parents=True)
-    archive = proxy / (VERSION + ".zip")
-    run("go", "run", "-mod=readonly", "./scripts/testdata/release", MODULE, VERSION, rev, archive)
+    archive = proxy / (version + ".zip")
+    run("go", "run", "-mod=readonly", "./scripts/testdata/release", MODULE, version, rev, archive)
     with ZipFile(archive) as z:
-        (proxy / (VERSION + ".mod")).write_bytes(z.read(f"{MODULE}@{VERSION}/go.mod"))
-    (proxy / (VERSION + ".info")).write_text(json.dumps({"Version": VERSION, "Time": timestamp}))
-    (proxy / "list").write_bytes((VERSION + "\n").encode())
+        (proxy / (version + ".mod")).write_bytes(z.read(f"{MODULE}@{version}/go.mod"))
+    (proxy / (version + ".info")).write_text(json.dumps({"Version": version, "Time": timestamp}))
+    (proxy / "list").write_bytes((version + "\n").encode())
     return archive
+
+
+def public_install(tmp, version):
+    # Preview pins use a fixed example version. Go zip hashes include the actual version.
+    os.environ.update(GOWORK="off", GOFLAGS="", GOENV="off", GOPRIVATE="", GONOPROXY="none",
+                      GONOSUMDB="none", GOSUMDB="sum.golang.org", GOPROXY="https://proxy.golang.org")
+    package(tmp, version)
+    target = MODULE + "@" + version
+
+    def download(cache, **settings):
+        env = dict(os.environ, GOMODCACHE=str(tmp / cache), **settings)
+        return json.loads(sp.check_output(["go", "mod", "download", "-json", target],
+                                          cwd=tmp, env=env, text=True, timeout=180))
+
+    candidate = download("candidate", GOPROXY=(tmp / "proxy").as_uri(), GONOSUMDB=MODULE)
+    tools = tmp / "bin"
+    os.environ.update(GOBIN=str(tools), GOMODCACHE=str(tmp / "public"))
+    public = download("public")
+    for key in ("Version", "Sum", "GoModSum"):
+        if not candidate[key] or public[key] != candidate[key]:
+            raise SystemExit("Public module mismatch: " + key)
+    print("Verified", version, public["Sum"], public["GoModSum"], flush=True)
+    sp.run(["go", "install", MODULE + "/cmd/nestix@" + version], cwd=tmp, check=True, timeout=600)
+    cli = tools / ("nestix" + EXE)
+    metadata = output("go", "version", "-m", cli)
+    if (output(cli, "--version") != "nestix version " + version
+            or ["mod", MODULE, version, public["Sum"]] not in [line.split() for line in metadata.splitlines()]):
+        raise SystemExit("Public CLI metadata mismatch")
 
 
 def check_examples(tmp, cli, info):
@@ -194,7 +127,7 @@ def check_examples(tmp, cli, info):
 
 
 def check(tmp):
-    archive = package(tmp)
+    archive = package(tmp, VERSION)
     downloads = Path(output("go", "env", "GOMODCACHE")) / "cache/download"
     tools = tmp / "tools"
     cache = tmp / "cache"
@@ -249,19 +182,15 @@ def check(tmp):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--classify", action="store_true", help="select the release gate for this event")
-    mode.add_argument("--check-source", action="store_true", help="revalidate the release source")
-    mode.add_argument("--promote-dev", type=int, metavar="DEV_RUN", help="push verified dev to main")
-    mode.add_argument("--verify-main", type=int, nargs=2, metavar=("DEV_RUN", "MAIN_RUN"),
-                      help="verify both release runs before tagging (read only)")
+    mode.add_argument("--verify-tag", action="store_true", help="check the release tag event")
+    mode.add_argument("--public", action="store_true", help="verify public installation against HEAD")
     args = parser.parse_args()
     os.chdir(ROOT)
-    if args.classify or args.check_source:
-        check_event(args.classify)
-    elif args.promote_dev is not None:
-        release(args.promote_dev)
-    elif args.verify_main is not None:
-        release(*args.verify_main)
+    if args.verify_tag:
+        verify_tag()
+    elif args.public:
+        with tempfile.TemporaryDirectory(prefix="nestix-public-") as root:
+            public_install(Path(root).resolve(), os.environ["GITHUB_REF_NAME"])
     else:
         os.environ.update(GOWORK="off", GOFLAGS="")
         run("go", "version")
