@@ -29,7 +29,7 @@ app.SetErrorMapper(func(err error) *route.Error {
 
 | 默认场景 | HTTP 状态 | code |
 | --- | --- | --- |
-| JSON、路径参数或校验失败 | 400 | INVALID_ARGUMENT |
+| JSON、查询参数、路径参数或校验失败 | 400 | INVALID_ARGUMENT |
 | POST / PUT 请求体超过 1 MiB | 413 | BODY_TOO_LARGE |
 | POST / PUT 未使用 application/json | 415 | UNSUPPORTED_MEDIA_TYPE |
 | 业务错误 | 400–599 | 非空的公开错误码 |

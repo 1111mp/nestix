@@ -2,7 +2,7 @@
 
 回到单模块。[根模块](app.module.go) 使用 05 的 `@Discover` 注册本包的 Controller 和 Store，无需跨模块导出。用同一个资源练习新增、列表、详情、更新和删除，无需数据库。热更新和重启都会清空数据。
 
-[控制器](controller.go) 在相同路径上按 HTTP 方法分发。POST 和 PUT 接收 JSON 对象，标题必填且最多 120 个字符。PUT 从 URL 取 ID，`json:"-"` 防止正文设置 ID。路径参数格式错误返回 400，资源不存在返回 404。[Store](store.go) 通过字段注入共享，用读写锁保护 map，列表按 ID 排序。示例没有认证，仅供本地练习。
+[控制器](controller.go) 在相同路径上按 HTTP 方法分发。POST 和 PUT 接收 JSON 对象，标题必填且最多 120 个字符。PUT 从路径取 ID，从查询参数取可选的 `dryRun`，两者均用 `json:"-"` 排除正文赋值。传入 `dryRun=true` 只预览新标题，省略或传入 `false` 时保存。详见[混合绑定](../../docs/guides/binding.md)。路径参数格式错误返回 400，资源不存在返回 404。[Store](store.go) 通过字段注入共享，用读写锁保护 map，列表按 ID 排序。示例没有认证，仅供本地练习。
 
 ## 运行
 
@@ -21,6 +21,10 @@ curl -i -H 'Content-Type: application/json' -d '{"title":"read"}' "$url"
 # 200 {"id":1,"title":"read"}
 curl -i "$url"
 # 200 [{"id":1,"title":"read"}]
+curl -i "$url/1"
+# 200 {"id":1,"title":"read"}
+curl -i -X PUT -H 'Content-Type: application/json' -d '{"title":"preview"}' "$url/1?dryRun=true"
+# 200 {"id":1,"title":"preview"}
 curl -i "$url/1"
 # 200 {"id":1,"title":"read"}
 curl -i -X PUT -H 'Content-Type: application/json' -d '{"title":"write"}' "$url/1"
