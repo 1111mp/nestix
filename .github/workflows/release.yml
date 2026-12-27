@@ -1,34 +1,31 @@
-name: Release checks
+name: Release
 on:
   push:
-    branches: [dev]
-  workflow_dispatch:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 concurrency:
-  group: release-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
+
 jobs:
   source:
-    outputs:
-      gate: ${{ steps.source.outputs.gate }}
+    if: github.repository == '1111mp/nestix' && github.event.created && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Identify a dev release or require its main recheck
-        id: source
+      - name: Verify main HEAD, version and Changelog.md
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/release_check.py --classify
+        run: python3 -B scripts/release_check.py --verify-tag
 
   docs:
     needs: source
-    if: needs.source.outputs.gate != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -39,7 +36,6 @@ jobs:
 
   linux:
     needs: source
-    if: needs.source.outputs.gate != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -55,7 +51,6 @@ jobs:
 
   regression:
     needs: source
-    if: needs.source.outputs.gate != ''
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -83,7 +78,6 @@ jobs:
 
   native:
     needs: source
-    if: needs.source.outputs.gate != ''
     strategy:
       fail-fast: false
       matrix:
@@ -122,27 +116,42 @@ jobs:
       - name: CLI, atomic saves, incremental reload, recovery, cleanup and Delve
         run: python -B scripts/platform_check.py --cycles 2
 
-  required:
-    # A skipped job can satisfy branch protection. Reserve the protected name for verified releases.
-    name: ${{ needs.source.outputs.gate || 'Not a release' }}
-    needs: [source, docs, linux, regression, native]
-    if: always() && needs.source.outputs.gate != ''
+  public:
+    needs: [docs, linux, regression, native]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      SOURCE: ${{ needs.source.result }}
-      DOCS: ${{ needs.docs.result }}
-      LINUX: ${{ needs.linux.result }}
-      REGRESSION: ${{ needs.regression.result }}
-      NATIVE: ${{ needs.native.result }}
+    timeout-minutes: 15
     steps:
-      - name: Require every release job
-        run: |
-          test "$SOURCE:$DOCS:$LINUX:$REGRESSION:$NATIVE" = success:success:success:success:success
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Reject superseded or divergent release commits
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Verify public Go installation and module checksums
+        run: python3 -B scripts/release_check.py --public
+
+  publish:
+    needs: public
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Recheck refs and extract release notes from the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/release_check.py --check-source
+        run: python3 -B scripts/release_check.py --verify-tag
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease' | grep -qx false; then
+            echo "Already published $GITHUB_REF_NAME"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Nestix $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

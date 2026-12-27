@@ -1,65 +1,54 @@
-# Nestix 发布检查清单
+# Nestix 发布指南
 
-以下安装演练沿用 v0.1.0 的固定样例版本，不代表发布目标。候选包通过后仍需完成原生验证，取得发布授权，再验证公开安装。每轮记录完整提交 SHA、Go 版本、目标平台、测试日志和模块校验值。
+日常向 dev 提交 PR，或由有权限的维护者直接推送。[PR checks](../.github/workflows/pr-checks.yml) 只检查目标为 dev 的非草稿 PR。纯 Markdown 变更检查文档，其他变更再跑 Linux 检查。合并、直推 dev 和同步 main 均不启动发布。
 
-## 分支与合并检查
+## 准备版本
 
-日常从最新 dev 分出 feat/*、fix/* 或 ci/*，通过 PR 使用 Squash and merge 合回 dev。准备发布时另开指向 dev 的 PR，包含本轮变更说明及版本准备。Squash 合并时将提交标题设为 `chore(release): vX.Y.Z`，允许 GitHub 追加 PR 编号，如 `chore(release): v0.1.1 (#12)`。从此时到发布结束暂停合入 dev，确保 main 和 dev 最终指向同一提交。dev 到 main 只做普通快进推送，不开发布 PR，无需回合 dev。
+在 dev 更新根目录 [Changelog.md](../Changelog.md)，新版本放在最上面。二级标题只写版本号，正文可使用三级标题。示例如下。
 
-| 工作流 | 触发条件 | 分支保护必过检查 |
-| --- | --- | --- |
-| [PR checks](../.github/workflows/pr-checks.yml) | 目标为 dev 的非草稿 PR | dev 选择 GitHub Actions 的 `Nestix required` |
-| [Release checks](../.github/workflows/release-checks.yml) | dev 收到 push 后识别发布标题，快进后手动选择 main | main 选择 GitHub Actions 的 `Nestix release required` |
+~~~markdown
+## v0.1.2
 
-- 两个工作流均使用只读权限，均不响应标签推送。同一 PR 或同一事件和分支的新运行取消旧运行。PR 转回草稿时取消，转为可审查时启动。
-- 日常 PR 按整个 PR 与公共祖先的差异分类。仅 Markdown 变更检查文档编码、冲突标记、围栏及本地链接。其他变更或无法确认范围时，额外在 Linux 执行 gofmt、go vet、框架和示例单测及 CI 策略测试。
-- dev 的普通提交只运行来源识别，跳过的汇总作业使用备用名称。仅精确匹配上述发布标题且来源校验通过时才运行完整验证并生成 `Nestix release required`。main 的手动复验使用 `Nestix main recheck`。手动运行无法满足 [GitHub 分支必过检查](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)，不要手动选择 dev。
-- 两次发布检查均执行全部日常检查、race、示例与安装演练、交叉编译和五平台原生回归。开始和结束时检查仓库、分支、发布标题和最新 dev SHA。dev 必须包含 main 的全部历史，main 复验要求两者 SHA 相同。失败、取消、异常跳过都不能放行。
-
-dev 保持 PR 和同步要求。main 允许发布负责人在必过检查成功后直接快进，限制可推送身份。两条分支均禁止强推、删除和绕过检查。必过检查本身不限制推送来源，仍需审查工作流与发布脚本、保护发布凭据、限制 v* 标签创建权限并禁止修改或删除已发布标签。
-
-## 快进与最终提交复验
-
-使用干净的独立克隆，确认 origin 指向 1111mp/nestix，Git 和 GitHub CLI 已登录，默认分支已注册并启用 release-checks.yml。以下命令分阶段执行，每阶段失败立即停止。先同步 dev，核对发布标题、版本和 SHA，查找本次 push 自动启动的完整验证。如果版本说明已在 dev 上，修复 PR 可直接用相同的发布标题 Squash，无需再次修改版本文件。必须使用新 SHA 对应的运行。
-
-~~~sh
-set -e
-git switch dev
-git pull --ff-only origin dev
-git log -1 --format='%H %s'
-gh run list --repo 1111mp/nestix --workflow release-checks.yml --branch dev --event push --commit "$(git rev-parse HEAD)"
+### 修复
+- 修复开发服务热更新时等待空闲连接的问题。
 ~~~
 
-记录运行链接和编号。成功后将 DEV_RUN_ID 替换为该次数字编号。仅在获准同步后执行。脚本核对干净 dev、工作流路径和 ID、运行来源、事件、SHA、结论和必过作业，并在提交检查汇总中核对同一 GitHub Actions 作业的 ID、名称和成功结论。若汇总缺失，停止并核查，不能用手动验证代替。脚本检查远端 dev 及 main 祖先关系，只将验证过的完整 SHA 普通推送到指定仓库的 main，随即复查两分支。若检查或推送失败，核对远端状态，禁止强推或关闭保护。两分支之间没有原子锁，若 dev 在推送期间变化，main 可能已前进，必须暂停发布并重新验证新候选。
+稳定版本使用 `vX.Y.Z`，各段不带多余前导零。CLI 从 Go 模块构建信息读取版本，无需手动改写本地演练使用的示例版本。核对版本尚未占用，审查变更、依赖和安装说明。
+
+## 同步 main 并推送标签
+
+确认 origin 指向 1111mp/nestix。在干净克隆中将示例版本替换为本次版本。同步时只允许快进，失败即停止。发布完成前保持 main 不变。
 
 ~~~sh
 set -e
-python3 -B scripts/release_check.py --promote-dev DEV_RUN_ID
+VERSION=v0.1.2
+git fetch origin dev main
 git switch main
-git pull --ff-only origin main
-test "$(git rev-parse HEAD)" = "$(git rev-parse dev)"
-gh workflow run release-checks.yml --ref main --repo 1111mp/nestix
-~~~
-
-main 复验成功后，在干净 main 上将两个编号分别替换为本轮 dev 和 main 的运行编号。只读预检要求dev 的 push 与 main 的 workflow_dispatch 均成功，且两次运行和远端两个分支都对应当前 SHA。任何分支移动都要停止并重新核验。
-
-~~~sh
-python3 -B scripts/release_check.py --verify-main DEV_RUN_ID MAIN_RUN_ID
-~~~
-
-完成下文所有发布前检查并取得正式发布授权后，按实际版本替换示例 v0.1.1。核对版本未占用，重新执行预检，锁定输出的 SHA 和版本，再打标签并创建 GitHub Release。
-
-~~~sh
-set -e
-VERSION=v0.1.1
-SHA=$(git rev-parse HEAD)
-test "$(python3 -B scripts/release_check.py --verify-main DEV_RUN_ID MAIN_RUN_ID)" = "Verified main $SHA $VERSION"
-git tag -a "$VERSION" "$SHA" -m "$VERSION"
+git merge --ff-only origin/dev
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/dev)"
+git push --no-follow-tags origin main
+git tag -a "$VERSION" -m "$VERSION"
 git push --no-follow-tags origin "refs/tags/$VERSION"
-gh release create "$VERSION" --repo 1111mp/nestix --verify-tag --title "$VERSION" --generate-notes
 ~~~
 
-## 本地演练
+## 自动检查与发布
+
+[Release](../.github/workflows/release.yml) 只响应新建的版本标签。
+
+1. 核对标签提交与远端 main HEAD 一致。精确匹配 Changelog 中唯一的版本标题，提取到下一个二级标题或文件末尾，缺失、重复或正文为空立即失败。
+2. 执行文档和 Linux 检查、race、示例、安装演练、交叉编译及五平台原生回归（Linux amd64/arm64、macOS amd64/arm64、Windows amd64）。
+3. 全部通过后，从公开 Go 代理安装实际标签版本，检查 CLI 版本，并比对公开模块与该提交打包的 Sum、GoModSum。
+4. 发布作业再次核对 main 和标签，直接用该提交的版本正文创建 GitHub Release。只有该作业有仓库内容写权限。
+
+推送标签后 Go 代理就可能缓存该版本，即使后续检查失败也不要覆盖或移动标签。网络或代理同步延迟可在 Actions 中重跑失败作业。已发布的正式版本不会重复创建。代码或说明需要修改时，准备新版本并重新发布。
+
+## 仓库保护
+
+dev 的 PR 必过检查为 GitHub Actions 的 `Nestix required`。分支必过检查也会限制直推，需为有权直推的维护者配置例外。main 允许快进推送，无需依赖标签发布作业。建议禁止分支强推和删除，限制版本标签创建权限并禁止修改或删除已发布标签。只有受信任的维护者可以打标签，因为 GitHub 会执行标签所指提交里的工作流。
+
+## 本地演练（可选）
+
+以下固定使用 v0.1.0 测试安装流程，与正式发布版本无关。
 
 使用干净的独立克隆运行。当前 x/mod 打包器要求 .git 为目录，关联工作树中的 .git 文件无法识别。需要 Git、Go 1.26.4+、Python 3.10+、Make、POSIX shell 和回环网络。先准备第三方依赖，校验数据库可能需要联网。CI 的 regression 作业也执行演练。
 
@@ -89,15 +78,7 @@ sh scripts/cross_check.sh
 
 上面的发布脚本将每个示例复制到仓库外，跳过 bin 和 .nestix，临时使用回环随机端口。全程 `GOWORK=off`，拒绝 go.mod 中的任何 replace。核对副本中 go.mod 和 nestix.yaml 的版本，运行 tidy、二次 tidy -diff、verify、只读单测、CLI 测试和构建。脚本核对所选模块与二进制中的版本和校验值，再清空 PATH、禁用代理，验证 24 个 HTTP 响应和 8 次端口释放。演练不会改写仓库示例，也不能证明公共代理可用。
 
-## 发布前必须通过
-
-- [ ] 在新克隆中从 01 目录直接运行 `GOWORK=auto go test ./...`，无需安装预览 CLI 或修改 go.mod。按示例索引运行 01 并核对 HTTP。检查显式注册删除后路由消失，复核独立产物的启动和 HTTP 响应。
-- [ ] [八个示例](../examples/README.md) 使用本地预览 CLI 逐个直接运行 `nestix dev` 并验证 HTTP 响应，停止服务后再分别验证测试、构建和独立程序的 HTTP 响应，确认 07 增删改查及错误响应、08 跨模块查询，检查未提交生成物。示例预览版本与下述正式版本安装分开核对。
-- [ ] 候选 SHA 的上述检查全部通过，审查依赖、许可证、变更说明、首次安装步骤及已知限制。核对版本没有被占用，冻结候选 SHA。任何变更都应重新验证。
-- [ ] [五平台原生 CI](../.github/workflows/release-checks.yml) 在同一 SHA 上通过，留存日志。在 Windows amd64 验证 CLI、双监听、失败恢复、进程清理和 Delve，并在 macOS Intel 与 Linux amd64 验证原生调试。转译或模拟结果不能替代原生验证。
-- [ ] 负责人确认以上证据并授权正式发布。只给已验证的提交打版本标签。本地演练不会创建标签、推送或发布。
-
-## 正式发布后的公开验证
+## 发布后手动复核（可选）
 
 在仓库外用全新环境，使用公开 Go 模块代理和默认校验数据库，确保没有本地代理、私有模块例外、工作区或 replace。以下步骤仅在授权发布后执行。
 
@@ -117,7 +98,7 @@ go list -m github.com/1111mp/nestix
 go mod verify
 ~~~
 
-- [ ] 比对公开的 Sum、GoModSum 与相同 SHA 的演练记录，核对 CLI、项目和实际依赖版本。按[上手指南](guides/getting-started.md#显式接入-users)接入 users，再执行 nestix test、nestix build，单独启动 bin/shop 并验证上述 HTTP 响应。
+- [ ] 核对 Release 工作流 public 作业中同版本的 Sum、GoModSum，核对 CLI、项目和实际依赖版本。按[上手指南](guides/getting-started.md#显式接入-users)接入 users，再执行 nestix test、nestix build，单独启动 bin/shop 并验证上述 HTTP 响应。
 
 ### 正式切换示例
 

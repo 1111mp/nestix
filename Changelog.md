@@ -1,0 +1,33 @@
+# Nestix 更新日志
+
+## v0.1.1
+
+新增 nestix new 项目创建命令，优化 CLI 彩色输出、开发服务启动日志和 HTTP 访问日志。
+
+### What's Changed
+* ci: 拆分 PR 和发布检查，清理过期报告 by @1111mp in https://github.com/1111mp/nestix/pull/1
+* fix: 开发日志按行显示模块 by @1111mp in https://github.com/1111mp/nestix/pull/2
+* fix(ci): preserve UTF-8 route logs in Windows platform checks by @1111mp in https://github.com/1111mp/nestix/pull/4
+* ci: validate dev releases and fast-forward main at the verified SHA by @1111mp in https://github.com/1111mp/nestix/pull/5
+* chore(release): v0.1.1 by @1111mp in https://github.com/1111mp/nestix/pull/6
+* fix(ci): satisfy main protection with dev push release checks by @1111mp in https://github.com/1111mp/nestix/pull/7
+* chore(release): v0.1.1 by @1111mp in https://github.com/1111mp/nestix/pull/8
+
+
+**Full Changelog**: https://github.com/1111mp/nestix/compare/v0.1.0...v0.1.1
+
+## v0.1.0
+
+Nestix 首个框架版本，基于 Gin 和 Fx，提供显式模块导入导出、自动发现、字段注入、注解路由与集中生成。CLI 支持项目和模块创建、开发监听、测试与构建。
+
+### 安装（Go 1.26.4+）
+```sh
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.0
+nestix new shop
+cd shop
+nestix dev
+```
+
+[上手指南](https://github.com/1111mp/nestix/blob/v0.1.0/docs/guides/getting-started.md) · [八个示例](https://github.com/1111mp/nestix/tree/v0.1.0/examples) · [五平台 CI](https://github.com/1111mp/nestix/actions/runs/51928070134)
+
+增量分析无法确定影响范围时回退全量，开发模式仍会重新编译并重启。默认使用事件监听，可显式指定 `--watch=poll`。短时回归未覆盖长期内存稳定性。本次通过 Go 模块分发，采用 MIT 许可。
