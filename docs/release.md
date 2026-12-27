@@ -1,6 +1,6 @@
 # Nestix 发布指南
 
-日常向 dev 提交 PR，或由有权限的维护者直接推送。[PR checks](../.github/workflows/pr-checks.yml) 只检查目标为 dev 的非草稿 PR。纯 Markdown 变更检查文档，其他变更再跑 Linux 检查。合并、直推 dev 和同步 main 均不启动发布。
+日常向 dev 提交 PR，或由有权限的维护者直接推送。[PR checks](../.github/workflows/pr-checks.yml) 只检查目标为 dev 的非草稿 PR。纯 Markdown 变更检查文档，其他变更再跑 Linux 检查。涉及编译器、CLI、平台验证脚本或 PR 工作流的代码变更还会在 Windows 原生环境验证生成布局。合并、直推 dev 和同步 main 均不启动发布。
 
 ## 准备版本
 

@@ -13,6 +13,17 @@ cd examples/08-shop
 nestix dev
 ~~~
 
+## 试用按模块分包（v0.1.2 起）
+
+使用当前源码构建的预览 CLI 或已对齐版本的 v0.1.2 及以上项目。在示例副本的 `nestix.yaml` 保留原有 `cliVersion` 并追加以下内容。
+
+~~~yaml
+generate:
+  layout: modular
+~~~
+
+直接运行 `nestix dev`，分别访问下方 users 和 orders 接口。两个模块共享同一个用户服务，生成的装配代码分属不同 Go 包。把 `modular` 改为 `single` 并保存，热更新后再请求两个接口，响应应保持一致。
+
 ## 在新项目中接入两个模块（可选）
 
 从框架仓库根目录打开新终端，按[上手指南](../../docs/guides/getting-started.md)准备 macOS 或 Linux 环境。下面在全新目录中创建带版本的项目，再复制示例源码。若创建失败请停止，换一个不存在的目标目录。不要在已有业务项目中覆盖文件。

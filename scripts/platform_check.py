@@ -305,10 +305,56 @@ func (*Lost) Get(context.Context, struct{}) (string,error) { return "",nil }
     print("Hyphenated project, direct dev, help and CLI stream checks passed", flush=True)
 
 
-def check(tmp, skip_debug, cycles=0):
+def check_layout(cli, port):
+    config = Path("nestix.yaml")
+    pin = config.read_text().rstrip()
+    out = Path(".nestix/generated")
+    spec = out / "overlay.json"
+
+    def select(layout):
+        config.write_text(f"{pin}\ngenerate:\n  layout: {layout}\n")
+
+    def verify(layout):
+        files = json.loads(spec.read_text())["Replace"]
+        if layout == "single":
+            assert files == {"zz_nestix_generated.go": ".nestix/generated/assembly.go"}
+            assert not list(out.glob("node-*.go"))
+        else:
+            assert len(files) == 2 and not (out / "assembly.go").exists()
+            assert set(map(Path, files.values())) == set(out.glob("node-*.go"))
+        http(port)
+
+    select("modular")
+    run(cli, "generate")
+    run(cli, "test")
+    run(cli, "build")
+    with server(port, "go", "run", "."):
+        check_http(port)
+    with server(port, cli, "dev") as (expect, _):
+        expect("[Ready]")
+        verify("modular")
+        baseline = spec.read_bytes()
+        select("unknown")
+        expect("generate.layout")
+        expect("Watching for file changes.")
+        assert baseline == spec.read_bytes()
+        verify("modular")
+        for layout in ("single", "modular"):
+            select(layout)
+            expect("[Ready]")
+            verify(layout)
+    config.write_text(pin + "\n")
+    run(cli, "generate")
+
+
+def check(tmp, skip_debug, cycles=0, layout_only=False):
     cli = create(tmp)
-    check_cli_output(cli, tmp)
+    if not layout_only:
+        check_cli_output(cli, tmp)
     port, main, original = prepare_shop(cli)
+    check_layout(cli, port)
+    if layout_only:
+        return
     controller = Path("internal/users/controller.go")
     src = controller.read_text()
     shim = tmp / "trace" / ("go" + EXE)
@@ -547,6 +593,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--create", type=Path, help="keep an initial shop in a new external directory")
     parser.add_argument("--skip-debug", action="store_true", help="omit Delve in restricted containers")
+    parser.add_argument("--layout-only", action="store_true")
     parser.add_argument("--cycles", type=int, default=0, help="atomic edit/error/recovery cycles per watcher")
     args = parser.parse_args()
     if args.cycles < 0:
@@ -567,6 +614,6 @@ if __name__ == "__main__":
     cwd = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="nestix platform ") as root:
         try:
-            check(Path(root).resolve(), args.skip_debug, args.cycles)
+            check(Path(root).resolve(), args.skip_debug, args.cycles, args.layout_only)
         finally:
             os.chdir(cwd)

@@ -9,7 +9,6 @@ import (
 	"go/format"
 	"go/types"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -56,6 +55,40 @@ func (g *Graph) moduleNames() []string {
 }
 
 func (g *Graph) renderDev(display *Display) ([]byte, error) {
+	files, err := g.renderFiles(display, false)
+	return files[virtual], err
+}
+
+type assembly map[string][]byte
+
+type unit struct {
+	imports, body bytes.Buffer
+	aliases       map[string]string
+	count         int
+}
+
+func newUnit(name string, routes bool) *unit {
+	u := &unit{aliases: map[string]string{framework: "nestix"}}
+	fmt.Fprintf(&u.imports, "%spackage %s\nimport (\nnestix %q\n", header, name, framework)
+	if routes {
+		fmt.Fprintf(&u.imports, "route %q\n", framework+"/route")
+	}
+	return u
+}
+
+func (u *unit) use(path string) string {
+	if name := u.aliases[path]; name != "" {
+		return name
+	}
+	name := fmt.Sprintf("pkg%d", len(u.aliases))
+	u.aliases[path] = name
+	fmt.Fprintf(&u.imports, "%s %q\n", name, path)
+	return name
+}
+
+// Only the root knows global dependency indices. Number leaf constructors
+// locally so an insertion in another module does not invalidate their package.
+func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 	routes, err := g.endpoints()
 	if err != nil {
 		return nil, err
@@ -63,39 +96,64 @@ func (g *Graph) renderDev(display *Display) ([]byte, error) {
 	if display != nil {
 		*display = Display{Modules: g.moduleNames(), Handlers: map[string]string{}}
 	}
-	var imports, body bytes.Buffer
-	fmt.Fprintf(&imports, "%spackage main\nimport (\nnestix %q\n", header, framework)
-	if len(routes) > 0 {
-		fmt.Fprintf(&imports, "route %q\n", framework+"/route")
-	}
-	aliases := map[string]string{framework: "nestix"}
-	qualifier := func(p *types.Package) string {
-		if p == g.entry.Types {
-			return ""
+	rootRoutes := len(routes) > 0 && !modular
+	hasRoutes := map[string]bool{}
+	if modular {
+		for c, rs := range routes {
+			if len(rs) == 0 {
+				continue
+			}
+			if c.Module.Package == g.entry {
+				rootRoutes = true
+			} else {
+				hasRoutes[c.Module.ID] = true
+			}
 		}
-		if name := aliases[p.Path()]; name != "" {
-			return name
-		}
-		name := fmt.Sprintf("pkg%d", len(aliases))
-		aliases[p.Path()] = name
-		fmt.Fprintf(&imports, "%s %q\n", name, p.Path())
-		return name
 	}
+	root := newUnit("main", rootRoutes)
+	units := map[string]*unit{virtual: root}
 	ids := map[*Constructor]int{}
-	fmt.Fprintln(&body, "func init(){ nestix.InstallV1([]nestix.NodeV1{")
+	fmt.Fprintln(&root.body, "func init(){ nestix.InstallV1([]nestix.NodeV1{")
 	for i, c := range g.Order {
 		ids[c] = i
+		u := root
+		if modular && c.Module.Package != g.entry {
+			dir := modulePrefix + digest([]byte(c.Module.ID))[:24]
+			path := dir + "/assembly.go"
+			u = units[path]
+			if u == nil {
+				u = newUnit("nodes", hasRoutes[c.Module.ID])
+				units[path] = u
+			}
+			alias := root.use(g.entry.PkgPath + "/" + dir)
+			fmt.Fprintf(&root.body, "%s.N%d(", alias, u.count)
+			for _, dep := range c.Inputs {
+				fmt.Fprintf(&root.body, "%d,", ids[dep])
+			}
+			fmt.Fprintln(&root.body, "),")
+			fmt.Fprintf(&u.body, "func N%d(inputs ...int)nestix.NodeV1{return nestix.NodeV1", u.count)
+			u.count++
+		}
+		body := &u.body
+		qualifier := func(p *types.Package) string {
+			if p == g.entry.Types {
+				return ""
+			}
+			return u.use(p.Path())
+		}
 		expr, err := c.expression(qualifier)
 		if err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(&body, "{New:%s,", expr)
-		if len(c.Inputs) > 0 {
-			fmt.Fprint(&body, "Inputs:[]int{")
+		fmt.Fprintf(body, "{New:%s,", expr)
+		if u != root {
+			fmt.Fprint(body, "Inputs:inputs,")
+		} else if len(c.Inputs) > 0 {
+			fmt.Fprint(body, "Inputs:[]int{")
 			for _, dep := range c.Inputs {
-				fmt.Fprintf(&body, "%d,", ids[dep])
+				fmt.Fprintf(body, "%d,", ids[dep])
 			}
-			fmt.Fprint(&body, "},")
+			fmt.Fprint(body, "},")
 		}
 		if rs := routes[c]; len(rs) > 0 {
 			t, ptr := receiver(c.Result)
@@ -103,7 +161,7 @@ func (g *Graph) renderDev(display *Display) ([]byte, error) {
 			if ptr {
 				typ = types.NewPointer(t)
 			}
-			fmt.Fprintf(&body, "Routes:func(v any)[]route.Route{c:=v.(%s);return []route.Route{\n", types.TypeString(typ, qualifier))
+			fmt.Fprintf(body, "Routes:func(v any)[]route.Route{c:=v.(%s);return []route.Route{\n", types.TypeString(typ, qualifier))
 			for _, r := range rs {
 				pattern := r.path
 				if r.verb != "GET" {
@@ -117,15 +175,27 @@ func (g *Graph) renderDev(display *Display) ([]byte, error) {
 						return p.Name()
 					}) + "." + r.method
 				}
-				fmt.Fprintf(&body, "route.Of(%q,c.%s),\n", pattern, r.method)
+				fmt.Fprintf(body, "route.Of(%q,c.%s),\n", pattern, r.method)
 			}
-			fmt.Fprint(&body, "}},")
+			fmt.Fprint(body, "}},")
 		}
-		fmt.Fprintln(&body, "},")
+		if u == root {
+			fmt.Fprintln(body, "},")
+		} else {
+			fmt.Fprintln(body, "}}")
+		}
 	}
-	fmt.Fprintln(&body, "})}")
-	fmt.Fprintln(&imports, ")")
-	return format.Source(append(imports.Bytes(), body.Bytes()...))
+	fmt.Fprintln(&root.body, "})}")
+	files := assembly{}
+	for path, u := range units {
+		fmt.Fprintln(&u.imports, ")")
+		src, err := format.Source(append(u.imports.Bytes(), u.body.Bytes()...))
+		if err != nil {
+			return nil, err
+		}
+		files[path] = src
+	}
+	return files, nil
 }
 
 // Generate validates the staged entry without executing it and returns the
@@ -136,11 +206,9 @@ func Generate(dir string) (string, error) {
 
 // GenerateContext allows dev shutdown to interrupt Go commands.
 func GenerateContext(ctx context.Context, dir string, warn func(string)) (string, error) {
-	src, err := generate(ctx, dir, warn)
-	if err != nil {
-		return "", err
-	}
-	return publish(ctx, dir, src, os.DevNull)
+	var path string
+	err := WithAssembly(ctx, dir, false, warn, func(_, overlay string) error { path = overlay; return nil })
+	return path, err
 }
 
 // BuildDev retains the validation binary in the supervisor's private directory.
@@ -156,6 +224,7 @@ type Revision struct {
 	Snapshot Snapshot
 	Edits    []string
 	Business bool
+	Modular  bool
 }
 
 func (r Revision) Build(ctx context.Context, dir, output string) (Snapshot, error) {
@@ -165,14 +234,23 @@ func (r Revision) Build(ctx context.Context, dir, output string) (Snapshot, erro
 	if _, err := os.Lstat(output); !errors.Is(err, os.ErrNotExist) {
 		return Snapshot{}, fmt.Errorf("expected unused dev output path %s", output)
 	}
+	lock, err := lockProject(dir)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer lock.Close()
+	return r.build(ctx, dir, output)
+}
+
+func (r Revision) build(ctx context.Context, dir, output string) (Snapshot, error) {
 	eligible := isolated(ctx, dir)
 	s := &r.Snapshot
 	var g *Graph
 	var err error
 	if eligible && s.Digest != "" && len(r.Edits) > 0 {
-		if src := cachedAssembly(dir, s.Digest); src != nil {
+		if src := readCache(dir, s.Digest, r.Modular); src != nil {
 			if r.Business {
-				if _, err = publish(ctx, dir, src, output); err == nil {
+				if _, err = publishFiles(ctx, dir, src, output, r.Modular); err == nil {
 					return *s, nil
 				}
 				if err = discard(ctx, output); err != nil {
@@ -211,25 +289,25 @@ func (r Revision) Build(ctx context.Context, dir, output string) (Snapshot, erro
 		}
 		defaultWarning(msg)
 	}
-	src, err := g.renderDev(&next.Display)
+	src, err := g.renderFiles(&next.Display, r.Modular)
 	// Source positions in export data and parsed declarations can differ.
 	if g.dirty != nil && (err != nil || uncertain) {
-		return (Revision{}).Build(ctx, dir, output)
+		return (Revision{Modular: r.Modular}).build(ctx, dir, output)
 	}
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if _, err = publish(ctx, dir, src, output); err != nil {
+	if _, err = publishFiles(ctx, dir, src, output, r.Modular); err != nil {
 		if _, validation := err.(buildFailure); g.dirty == nil || !validation {
 			return Snapshot{}, err
 		}
 		if err = discard(ctx, output); err != nil {
 			return Snapshot{}, err
 		}
-		return (Revision{}).Build(ctx, dir, output)
+		return (Revision{Modular: r.Modular}).build(ctx, dir, output)
 	}
 	if eligible {
-		next.Digest = digest(src)
+		next.Digest = src.key(r.Modular)
 	}
 	return next, nil
 }
@@ -265,79 +343,5 @@ func overlay(file string) []byte {
 type buildFailure struct{ error }
 
 func publish(ctx context.Context, dir string, src []byte, output string) (string, error) {
-	if _, err := os.Lstat(filepath.Join(dir, virtual)); !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("cannot overlay existing %s", virtual)
-	}
-	base := filepath.Join(dir, ".nestix")
-	out := filepath.Join(base, "generated")
-	for _, d := range []string{base, out} {
-		if err := os.Mkdir(d, 0755); err != nil && !errors.Is(err, os.ErrExist) {
-			return "", err
-		}
-		info, err := os.Lstat(d)
-		if err != nil || !info.IsDir() {
-			return "", fmt.Errorf("expected directory %s", d)
-		}
-	}
-	dst := filepath.Join(out, "assembly.go")
-	manifest := filepath.Join(out, "overlay.json")
-	spec := overlay(".nestix/generated/assembly.go")
-	old, err := os.ReadFile(dst)
-	if err == nil && !bytes.HasPrefix(old, []byte(header)) {
-		return "", fmt.Errorf("refusing to overwrite %s", dst)
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	prior, err := os.ReadFile(manifest)
-	if err == nil && !bytes.Equal(prior, spec) {
-		return "", fmt.Errorf("refusing to overwrite %s", manifest)
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	stage, err := os.MkdirTemp(base, "stage-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(stage)
-	file := filepath.Join(stage, "assembly.go")
-	check := filepath.Join(stage, "overlay.json")
-	if err = os.WriteFile(file, src, 0644); err != nil {
-		return "", err
-	}
-	rel := filepath.Join(".nestix", filepath.Base(stage))
-	if err = os.WriteFile(check, overlay(filepath.Join(rel, "assembly.go")), 0644); err != nil {
-		return "", err
-	}
-	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-mod=readonly", "-overlay="+filepath.Join(rel, "overlay.json"), "-o", output, ".")
-	cmd.Dir = dir
-	if log, err := cmd.CombinedOutput(); err != nil {
-		detail := strings.TrimSpace(string(log))
-		if detail == "" {
-			return "", fmt.Errorf("validate assembly: %w", err)
-		}
-		if output != os.DevNull {
-			return "", buildFailure{errors.New(detail)}
-		}
-		return "", fmt.Errorf("validate assembly: %w: %s", err, detail)
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	// The overlay is constant. Only the single source file changes between builds.
-	if prior == nil {
-		if err = os.WriteFile(check, spec, 0644); err != nil {
-			return "", err
-		}
-		if err = os.Rename(check, manifest); err != nil {
-			return "", err
-		}
-	}
-	if !bytes.Equal(old, src) {
-		if err = os.Rename(file, dst); err != nil {
-			return "", err
-		}
-	}
-	return filepath.Abs(manifest)
+	return publishFiles(ctx, dir, assembly{virtual: src}, output, false)
 }

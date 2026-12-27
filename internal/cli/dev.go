@@ -89,13 +89,15 @@ func generateForDev(version, expected string) error {
 		os.Stdin.Read(b[:])
 		cancel()
 	}()
-	if err := checkVersion(ctx, version); err != nil {
+	modular, err := projectLayout(ctx, version)
+	if err != nil {
 		return err
 	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
 	}
+	input.Modular = modular
 	next, err := input.Build(ctx, dir, os.Getenv(devOutput))
 	if err == nil {
 		return json.NewEncoder(os.Stdout).Encode(next)
