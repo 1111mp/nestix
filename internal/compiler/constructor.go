@@ -26,6 +26,13 @@ func (m *Module) constructor(item ast.Expr, provider bool) (*Constructor, error)
 		c.Func = f
 		c.Result = results.At(0).Type()
 		c.Params = slices.Collect(sig.Params().Variables())
+		// The application supplies appconfig.Lookup directly through Fx. It
+		// has no module edge or generated index in either layout.
+		if provider && len(c.Params) > 0 {
+			if n, ok := types.Unalias(c.Params[0].Type()).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == framework+"/appconfig" && n.Obj().Name() == "Lookup" {
+				c.Params = c.Params[1:]
+			}
+		}
 		return c, nil
 	}
 

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
+	"github.com/1111mp/nestix/appconfig"
 	"github.com/1111mp/nestix/internal/adapter/gin"
 	"github.com/1111mp/nestix/internal/launch"
 	"github.com/1111mp/nestix/internal/runtime"
@@ -44,6 +45,7 @@ func InstallV1(nodes []NodeV1) {
 
 // App is a single application instance. Configure it before calling Listen.
 type App struct {
+	lookup appconfig.Lookup
 	mapper func(error) *route.Error
 	root   Module
 	prefix string
@@ -52,6 +54,10 @@ type App struct {
 
 // New records the root declaration without running constructors or opening sockets.
 func New(root Module) *App { return &App{root: root} }
+
+// SetConfigLookup sets the configuration source before Listen.
+// Passing nil restores os.LookupEnv. A custom lookup replaces it completely.
+func (a *App) SetConfigLookup(fn appconfig.Lookup) { a.lookup = fn }
 
 // SetErrorMapper configures this app before Listen. The mapper receives
 // binding and handler errors concurrently. Return nil for the default
@@ -86,12 +92,27 @@ func (a *App) run(ctx context.Context, addr string) error {
 		}
 	}
 	var routes []route.Route
-	options, err := runtime.Assembly(assembly, &routes)
+	options, err := runtime.Assembly(assembly, &routes, a.lookup)
 	if err != nil {
 		return err
 	}
-	return runtime.NewHTTP(addr, func() (http.Handler, error) { return a.handler(routes) }, options).Run(ctx)
+	err = runtime.NewHTTP(addr, func() (http.Handler, error) { return a.handler(routes) }, options).Run(ctx)
+	var configErr *appconfig.Error
+	if errors.As(err, &configErr) && configErr != nil {
+		return &configStartupError{configErr, err}
+	}
+	return err
 }
+
+// Hide Fx diagnostics and any text added by provider wrappers, while
+// preserving the original chain for errors.Is and errors.As.
+type configStartupError struct {
+	diagnostic *appconfig.Error
+	cause      error
+}
+
+func (e *configStartupError) Error() string { return e.diagnostic.Error() }
+func (e *configStartupError) Unwrap() error { return e.cause }
 
 func (a *App) handler(routes []route.Route) (http.Handler, error) {
 	return gin.BuildWithMapper(a.prefix, routes, a.mapper)

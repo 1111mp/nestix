@@ -2,9 +2,11 @@ package runtime
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"slices"
 
+	"github.com/1111mp/nestix/appconfig"
 	"github.com/1111mp/nestix/route"
 	"go.uber.org/fx"
 )
@@ -21,12 +23,22 @@ func tag(i int) string { return fmt.Sprintf(`name:"nestix%d"`, i) }
 
 // Assembly exposes each value under its own name and all requested interface
 // views. Fx.As and Self share a single constructor call, even for private types.
-func Assembly(nodes []Node, routes *[]route.Route) (fx.Option, error) {
+func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup) (fx.Option, error) {
+	if lookup == nil {
+		lookup = os.LookupEnv
+	}
+	var needsLookup bool
 	views := make([][]reflect.Type, len(nodes))
 	for i, n := range nodes {
 		t := reflect.TypeOf(n.New)
-		if t == nil || t.Kind() != reflect.Func || t.NumIn() != len(n.Inputs) || t.IsVariadic() || reflect.ValueOf(n.New).IsNil() {
+		if t == nil || t.Kind() != reflect.Func || t.IsVariadic() || reflect.ValueOf(n.New).IsNil() {
 			return nil, fmt.Errorf("invalid constructor at node %d", i)
+		}
+		offset := t.NumIn() - len(n.Inputs)
+		if offset == 1 && n.Routes == nil && t.In(0) == reflect.TypeFor[appconfig.Lookup]() {
+			needsLookup = true
+		} else if offset != 0 {
+			return nil, fmt.Errorf("invalid constructor inputs at node %d", i)
 		}
 		// Only providers may return an error. Fx handles it directly, so
 		// only the first result participates in dependency resolution.
@@ -37,7 +49,7 @@ func Assembly(nodes []Node, routes *[]route.Route) (fx.Option, error) {
 			if k < 0 || k >= i {
 				return nil, fmt.Errorf("invalid dependency %d at node %d", k, i)
 			}
-			from, to := reflect.TypeOf(nodes[k].New).Out(0), t.In(j)
+			from, to := reflect.TypeOf(nodes[k].New).Out(0), t.In(j+offset)
 			if from == to {
 				continue
 			}
@@ -50,8 +62,14 @@ func Assembly(nodes []Node, routes *[]route.Route) (fx.Option, error) {
 		}
 	}
 	var opts []fx.Option
+	if needsLookup {
+		opts = append(opts, fx.Supply(lookup))
+	}
 	for i, n := range nodes {
 		var tags []string
+		if needsLookup && reflect.TypeOf(n.New).NumIn() > len(n.Inputs) {
+			tags = append(tags, "")
+		}
 		for _, k := range n.Inputs {
 			tags = append(tags, tag(k))
 		}

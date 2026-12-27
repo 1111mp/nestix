@@ -1,5 +1,7 @@
 # nestix.yaml 配置参考
 
+业务环境变量、默认值和启动校验见[应用配置](app-config.md)。
+
 在项目根目录编辑 `nestix.yaml`，将它和 `go.mod` 一起提交。开发时直接运行 `nestix dev`。
 
 | 字段 | 必填 | 作用 |

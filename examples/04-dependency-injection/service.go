@@ -3,19 +3,23 @@ package main
 import (
 	"errors"
 	"strings"
+
+	"github.com/1111mp/nestix/appconfig"
 )
 
-type Prefix string
+type Settings struct {
+	Prefix string `env:"NESTIX_EXAMPLE_PREFIX" default:"Welcome, " validate:"required"`
+}
 
-func NewPrefix() Prefix { return "Welcome, " }
+func NewSettings(lookup appconfig.Lookup) (*Settings, error) { return appconfig.Load[Settings](lookup) }
 
 type Service struct{ prefix string }
 
-func NewService(prefix Prefix) (*Service, error) {
-	if strings.TrimSpace(string(prefix)) == "" {
+func NewService(cfg *Settings) (*Service, error) {
+	if strings.TrimSpace(cfg.Prefix) == "" {
 		return nil, errors.New("greeting prefix is required")
 	}
-	return &Service{prefix: string(prefix)}, nil
+	return &Service{prefix: cfg.Prefix}, nil
 }
 
 func (s *Service) Greet(name string) string { return s.prefix + name + "!" }

@@ -27,7 +27,7 @@ func TestAssembly(t *testing.T) {
 		}, Inputs: []int{0, 0, 0, 0, 1}},
 	}
 	for i := 1; i <= 2; i++ {
-		opt, err := Assembly(nodes, nil)
+		opt, err := Assembly(nodes, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func TestInvalidAssembly(t *testing.T) {
 		{{New: func() (int, error) { return 0, nil }, Routes: func(any) []route.Route { return nil }}},
 		{{New: func() int { return 0 }}, {New: func(first) int { return 0 }, Inputs: []int{0}}},
 	} {
-		if _, err := Assembly(nodes, nil); err == nil {
+		if _, err := Assembly(nodes, nil, nil); err == nil {
 			t.Fatal("accepted invalid node")
 		}
 	}

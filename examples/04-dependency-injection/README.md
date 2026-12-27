@@ -4,7 +4,7 @@
 
 比较[根模块](app.module.go) 的两行注册。
 
-- `Providers: []any{NewPrefix, NewService}` 注册两个函数。NewPrefix 返回 Prefix，NewService 接收它并返回 `(*Service, error)`。只有构造成功才会注入服务。不要同时注册 `Service{}`。
+- `Providers: []any{NewSettings, NewService}` 注册两个函数。[NewSettings](service.go) 接收当前应用的环境读取函数并返回 (*Settings, error)，NewService 接收它并返回 `(*Service, error)`。只有构造成功才会注入服务。不要同时注册 `Service{}`。
 - `Controllers: []any{Controller{}}` 仍由生成器构造。[控制器](controller.go) 保留 `inject:""`，得到上面创建的服务。
 
 ## 运行
@@ -25,7 +25,15 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 ## 验证启动失败
 
-停止 dev，把 [NewPrefix](service.go) 的返回值改成空字符串，再运行 `nestix dev`。应用会在监听前退出，错误中包含 `greeting prefix is required`。生成阶段不执行构造函数，因此单独运行 `nestix generate` 无法发现空前缀。恢复原值后再试。
+停止 dev，在 macOS 或 Linux 下任选一条命令单独运行。环境变量只对该命令生效，详见[应用配置](../../docs/guides/app-config.md)。
+
+~~~sh
+NESTIX_EXAMPLE_PREFIX='Hi, ' nestix dev
+NESTIX_EXAMPLE_PREFIX='' nestix dev
+NESTIX_EXAMPLE_PREFIX=' ' nestix dev
+~~~
+
+第一条返回 `"Hi, Ada!"`。第二条显式传入空值，NewSettings 在监听前报告 `config Prefix: required`。第三条传入空格，在 NewService 中触发 `greeting prefix is required`。生成阶段不执行构造函数。
 
 ## 动手验证
 
