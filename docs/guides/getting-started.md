@@ -268,15 +268,4 @@ dev、test 和 build 都先检查版本并生成装配，可独立从干净检�
 
 ## 选择生成布局
 
-从 v0.1.2 起，可在项目根目录的 `nestix.yaml` 中保留原有 `cliVersion`，追加以下配置。先确保 CLI、框架依赖和版本锁定一致。旧版 CLI 会拒绝新字段。
-
-~~~yaml
-generate:
-  layout: modular
-~~~
-
-省略配置或填写 `single` 时，仍生成 `.nestix/generated/assembly.go`。多模块项目可以选用 `modular`，让 Go 复用未修改模块的编译缓存。入口包内的声明仍在入口装配，同一个入口包内的多个模块不会拆开。其他值会报错。
-
-直接运行 `nestix dev`。运行中修改配置并保存也会触发重建。`nestix generate`、`nestix test`、`nestix build` 和 `go run .` 使用同一配置。切回 `single` 后，下次成功构建会清理不再使用的分包文件。无需修改业务代码或手工导入生成包。
-
-分包时可通过 `.nestix/generated/overlay.json` 查看虚拟包路径和实际源码的对应关系。不要手动修改生成物或提交 `.nestix/`。同一项目同时发布时，后到的命令会提示锁冲突，待当前命令结束后重试。性能数据及适用范围见[版本说明](../v0.1.2.md)。
+默认使用单文件生成。业务模块分布在多个 Go 包时，可以试用分包生成，比较修改一个模块后服务重新就绪的耗时。参见 [nestix.yaml 配置参考](configuration.md)，了解如何启用、验证和切回默认布局。
