@@ -44,6 +44,7 @@ func InstallV1(nodes []NodeV1) {
 
 // App is a single application instance. Configure it before calling Listen.
 type App struct {
+	mapper func(error) *route.Error
 	root   Module
 	prefix string
 	used   atomic.Bool
@@ -51,6 +52,12 @@ type App struct {
 
 // New records the root declaration without running constructors or opening sockets.
 func New(root Module) *App { return &App{root: root} }
+
+// SetErrorMapper configures this app before Listen. The mapper receives
+// binding and handler errors concurrently. Return nil for the default
+// errors.As lookup, or a client-safe code and status in [400, 599].
+// Passing nil removes the mapper.
+func (a *App) SetErrorMapper(fn func(error) *route.Error) { a.mapper = fn }
 
 // SetGlobalPrefix sets the common path prefix for all controllers.
 func (a *App) SetGlobalPrefix(prefix string) { a.prefix = prefix }
@@ -81,5 +88,9 @@ func (a *App) run(ctx context.Context, addr string) error {
 	if err != nil {
 		return err
 	}
-	return runtime.NewHTTP(addr, func() (http.Handler, error) { return gin.Build(a.prefix, routes) }, options).Run(ctx)
+	return runtime.NewHTTP(addr, func() (http.Handler, error) { return a.handler(routes) }, options).Run(ctx)
+}
+
+func (a *App) handler(routes []route.Route) (http.Handler, error) {
+	return gin.BuildWithMapper(a.prefix, routes, a.mapper)
 }

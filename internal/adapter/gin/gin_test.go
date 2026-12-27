@@ -20,6 +20,10 @@ type input struct {
 
 func get(ctx context.Context, in input) (any, error) {
 	switch in.ID {
+	case "anonymous":
+		return nil, &route.Error{Status: 401, Code: "UNAUTHORIZED"}
+	case "denied":
+		return nil, &route.Error{Status: 403, Code: "FORBIDDEN"}
 	case "missing":
 		return nil, fmt.Errorf("private detail: %w", &route.Error{Status: 404, Code: "USER_NOT_FOUND"})
 	case "error":
@@ -28,6 +32,8 @@ func get(ctx context.Context, in input) (any, error) {
 		return nil, &route.Error{Status: 200, Code: "private detail"}
 	case "panic":
 		panic("private detail")
+	case "typed-nil":
+		return nil, (*route.Error)(nil)
 	case "badjson":
 		return make(chan int), nil
 	}
@@ -52,6 +58,9 @@ func TestGET(t *testing.T) {
 	}{
 		{"/api/users/search", 200, `"static"`},
 		{"/api/users/u1", 200, `{"id":"u1"}`},
+		{"/api/users/anonymous", 401, `{"code":"UNAUTHORIZED"}`},
+		{"/api/users/denied", 403, `{"code":"FORBIDDEN"}`},
+		{"/api/users/typed-nil", 500, `{"code":"INTERNAL"}`},
 		{"/api/users/missing", 404, `{"code":"USER_NOT_FOUND"}`},
 		{"/users/u1", 404, "404 page not found"},
 		{"/api/no-id", 400, `{"code":"INVALID_ARGUMENT"}`},
@@ -67,6 +76,13 @@ func TestGET(t *testing.T) {
 			}
 			defer resp.Body.Close()
 			body, err := io.ReadAll(resp.Body)
+			contentType := "application/json; charset=utf-8"
+			if tc.path == "/users/u1" {
+				contentType = "text/plain"
+			}
+			if got := resp.Header.Get("Content-Type"); got != contentType {
+				t.Errorf("Content-Type = %q, want %q", got, contentType)
+			}
 			if err != nil || resp.StatusCode != tc.status || string(body) != tc.body {
 				t.Fatalf("HTTP %d %s %v", resp.StatusCode, body, err)
 			}
@@ -169,6 +185,9 @@ func TestWriteRoutes(t *testing.T) {
 		req.Header.Set("Content-Type", tc.content)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
+		if got := w.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
+			t.Errorf("%s %d: Content-Type = %q", tc.method, tc.status, got)
+		}
 		if w.Code != tc.status || w.Body.String() != tc.want {
 			t.Errorf("%s: %d %s", tc.method, w.Code, w.Body)
 		}

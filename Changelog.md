@@ -1,5 +1,9 @@
 # Nestix 更新日志
 
+## 未发布
+
+- 新增 [App.SetErrorMapper](docs/guides/errors.md)，可按应用将业务错误转换为 HTTP 状态和公开错误码。保留原有 `route.Error` 响应格式，统一处理绑定失败、控制器错误、序列化失败和请求链 panic。
+
 ## v0.1.2
 
 - 优化路由冲突检查，保留原有错误提示和源码位置。
