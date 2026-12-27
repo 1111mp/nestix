@@ -15,19 +15,26 @@ TITLE = "chore(release): v0.1.1 (#12)"
 
 class ReleaseGate(unittest.TestCase):
     def check(self, branch="main", dirty="", remote="a", dev="a", gate_result="success",
-              name="Nestix release required", state="active", title=TITLE, **overrides):
+              name="Nestix release required", state="active", title=TITLE, dev_event="push",
+              rollup=None, main_app=15368, job_sha="a", **overrides):
         path = ".github/workflows/release-checks.yml"
         run = dict(path=path, workflow_id=123, head_branch="main", head_sha="a",
                    head_repository={"full_name": gate.REPO}, event="workflow_dispatch",
                    status="completed", conclusion="success")
-        jobs = {"jobs": [{"name": name, "conclusion": gate_result}]}
+        job = dict(id=11, name=name, conclusion=gate_result, head_sha=job_sha)
+        main = dict(id=12, name="Nestix main recheck", conclusion="success", head_sha="a")
+        if rollup is None:
+            rollup = [dict(databaseId=11, name="Nestix release required", conclusion="SUCCESS",
+                           checkSuite={"app": {"databaseId": 15368}})]
         responses = {"actions/workflows/release-checks.yml": dict(path=path, id=123, state=state),
-                     "actions/runs/41": dict(run, head_branch="dev"), "actions/runs/42": dict(run, **overrides),
-                     "actions/runs/41/jobs?filter=latest&per_page=100": jobs,
-                     "actions/runs/42/jobs?filter=latest&per_page=100": jobs,
+                     "actions/runs/41": dict(run, head_branch="dev", event=dev_event), "actions/runs/42": dict(run, **overrides),
+                     "actions/runs/41/jobs?filter=latest&per_page=100": {"jobs": [job]},
+                     "actions/runs/42/jobs?filter=latest&per_page=100": {"jobs": [main]},
+                     "check-runs/12": dict(main, app={"id": main_app}),
                      "git/ref/heads/main": {"object": {"sha": remote}},
                      "git/ref/heads/dev": {"object": {"sha": dev}}}
-        with patch.object(gate, "output", side_effect=[branch, dirty, "a", title]), \
+        with patch.object(gate, "rollup_checks", return_value=rollup), \
+                patch.object(gate, "output", side_effect=[branch, dirty, "a", title]), \
                 patch.object(gate, "github", side_effect=responses.__getitem__), patch.object(gate, "run") as push:
             gate.release(41, 42)
             push.assert_not_called()
@@ -43,25 +50,68 @@ class ReleaseGate(unittest.TestCase):
                      dict(head_repository={"full_name": "fork/nestix"}), dict(workflow_id=999),
                      dict(state="disabled_manually"), dict(name="Nestix required"),
                      dict(gate_result="cancelled"), dict(gate_result="failure"), dict(gate_result="skipped"),
-                     dict(conclusion="failure"),
+                     dict(conclusion="failure"), dict(event="push"), dict(dev_event="workflow_dispatch"),
+                     dict(dev_event="pull_request"), dict(main_app=123), dict(job_sha="b"), dict(rollup=[]),
                      dict(remote="b"), dict(dev="b"), dict(title="feat: v1.0.0"),
                      dict(title="chore(release): v01.1.1"), dict(title=TITLE + " extra")):
             with self.subTest(case=case), self.assertRaises(SystemExit):
                 self.check(**case)
 
-    def test_dispatch(self):
-        env = dict(GITHUB_REF="refs/heads/dev", GITHUB_EVENT_NAME="workflow_dispatch",
+    def test_wrong_rollup(self):
+        check = dict(databaseId=11, name="Nestix release required", conclusion="SUCCESS",
+                     checkSuite={"app": {"databaseId": 15368}})
+        for change in (dict(databaseId=999), dict(name="Not a release"), dict(conclusion="SKIPPED"),
+                       dict(checkSuite={"app": {"databaseId": 123}})):
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                self.check(rollup=[dict(check, **change)])
+
+    def test_event(self):
+        env = dict(GITHUB_REF="refs/heads/dev", GITHUB_EVENT_NAME="push",
                    GITHUB_REPOSITORY=gate.REPO, GITHUB_SHA="a")
         with patch.object(gate, "output", return_value="a"), patch.object(gate, "check_source") as check:
-            for branch in ("dev", "main"):
-                with patch.dict(os.environ, dict(env, GITHUB_REF="refs/heads/" + branch)):
-                    gate.check_dispatch()
-                    check.assert_called_with(branch, "a")
+            for branch, event in (("dev", "push"), ("main", "workflow_dispatch")):
+                with patch.dict(os.environ, dict(env, GITHUB_REF="refs/heads/" + branch, GITHUB_EVENT_NAME=event)):
+                    gate.check_event()
+                    check.assert_called_with(branch, "a", False)
             for case in (dict(GITHUB_REF="refs/tags/dev"), dict(GITHUB_REF="refs/heads/feat"),
-                         dict(GITHUB_REPOSITORY="fork/nestix"), dict(GITHUB_SHA="b"),
+                         dict(GITHUB_REPOSITORY="fork/nestix"), dict(GITHUB_SHA="b"), dict(GITHUB_REF="dev"),
+                         dict(GITHUB_REF="refs/heads/main"), dict(GITHUB_EVENT_NAME="workflow_dispatch"),
                          dict(GITHUB_EVENT_NAME="pull_request")):
                 with self.subTest(case=case), patch.dict(os.environ, dict(env, **case)), self.assertRaises(SystemExit):
-                    gate.check_dispatch()
+                    gate.check_event()
+
+    def test_workflow(self):
+        workflow = (gate.ROOT / ".github/workflows/release-checks.yml").read_text()
+        self.assertIn("  push:\n    branches: [dev]\n  workflow_dispatch:", workflow)
+        self.assertIn("gate: ${{ steps.source.outputs.gate }}", workflow)
+        self.assertIn("name: ${{ needs.source.outputs.gate || 'Not a release' }}", workflow)
+        self.assertNotIn("name: Nestix release required", workflow)
+        for job in ("docs", "linux", "regression", "native"):
+            self.assertIn(f"  {job}:\n    needs: source\n    if: needs.source.outputs.gate != ''", workflow)
+        self.assertIn("if: always() && needs.source.outputs.gate != ''", workflow)
+
+    def test_classify(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "output"
+            env = dict(GITHUB_REF="refs/heads/dev", GITHUB_EVENT_NAME="push", GITHUB_OUTPUT=str(target),
+                       GITHUB_REPOSITORY=gate.REPO, GITHUB_SHA="a")
+            for title in ("fix: ordinary", TITLE + " extra", "chore(release): v01.1.1", TITLE,
+                          "chore(release): v0.1.1"):
+                with self.subTest(title=title), patch.dict(os.environ, env), \
+                        patch.object(gate, "output", side_effect=["a", title]), \
+                        patch.object(gate, "remote_head", return_value="a") as remote:
+                    gate.check_event(True)
+                    if title in (TITLE, "chore(release): v0.1.1"):
+                        self.assertEqual(target.read_text(), "gate=Nestix release required\n")
+                    else:
+                        remote.assert_not_called()
+                        self.assertEqual(target.read_text(), "gate=\n")
+                    target.unlink()
+            env.update(GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="workflow_dispatch")
+            with patch.dict(os.environ, env), patch.object(gate, "output", side_effect=["a", TITLE]), \
+                    patch.object(gate, "remote_head", return_value="a"):
+                gate.check_event(True)
+                self.assertEqual(target.read_text(), "gate=Nestix main recheck\n")
 
     def test_no_push(self):
         for status in ("behind", "diverged", "identical"):

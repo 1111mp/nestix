@@ -31,12 +31,24 @@ def remote_head(branch):
     return github(f"git/ref/heads/{branch}")["object"]["sha"]
 
 
-def check_source(branch, rev):
+EVENTS = {"dev": "push", "main": "workflow_dispatch"}
+GATES = {"dev": "Nestix release required", "main": "Nestix main recheck"}
+ACTIONS_APP = 15368
+
+
+def release_version(rev):
     subject = output("git", "--no-replace-objects", "show", "-s", "--format=%s", rev)
     # GitHub may append a PR number to the squash title.
     number = r"(?:0|[1-9][0-9]*)"
     match = re.fullmatch(rf"chore\(release\): (v{number}\.{number}\.{number})(?: \(#[0-9]+\))?", subject)
-    if not match:
+    return match[1] if match else None
+
+
+def check_source(branch, rev, classify=False):
+    version = release_version(rev)
+    if not version:
+        if classify and branch == "dev":
+            return None
         raise SystemExit("Expected chore(release): vX.Y.Z")
     main = remote_head("main")
     if main != rev:
@@ -44,16 +56,43 @@ def check_source(branch, rev):
             raise SystemExit("Expected main to be an ancestor of the dev release")
     if remote_head("dev") != rev:
         raise SystemExit("Remote dev moved. Verify the new release HEAD")
-    return match[1]
+    return version
 
 
-def check_dispatch():
+def check_event(classify=False):
     ref = os.environ["GITHUB_REF"]
-    if (os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or os.environ["GITHUB_REPOSITORY"] != REPO
-            or ref not in ("refs/heads/dev", "refs/heads/main")
-            or output("git", "rev-parse", "HEAD") != os.environ["GITHUB_SHA"]):
-        raise SystemExit("Expected a manual dev or main checkout in " + REPO)
-    check_source(ref.removeprefix("refs/heads/"), os.environ["GITHUB_SHA"])
+    branch = ref.removeprefix("refs/heads/")
+    rev = os.environ["GITHUB_SHA"]
+    if (not ref.startswith("refs/heads/") or branch not in EVENTS
+            or os.environ["GITHUB_EVENT_NAME"] != EVENTS[branch] or os.environ["GITHUB_REPOSITORY"] != REPO
+            or output("git", "rev-parse", "HEAD") != rev):
+        raise SystemExit("Expected dev push or manual main checkout in " + REPO)
+    version = check_source(branch, rev, classify)
+    if classify:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+            print("gate=" + (GATES[branch] if version else ""), file=stream)
+
+
+def rollup_checks(rev):
+    # Manual runs may be green in Actions but absent from the commit's required checks.
+    query = """
+    query($sha: GitObjectID!) {
+      repository(owner: "1111mp", name: "nestix") {
+        object(oid: $sha) {
+          ... on Commit {
+            statusCheckRollup {
+              contexts(first: 100) {
+                nodes { ... on CheckRun { databaseId name conclusion checkSuite { app { databaseId } } } }
+              }
+            }
+          }
+        }
+      }
+    }"""
+    result = json.loads(output("gh", "api", "--hostname", "github.com", "graphql",
+                               "-f", "query=" + query, "-f", "sha=" + rev))
+    rollup = result["data"]["repository"]["object"]["statusCheckRollup"]
+    return rollup["contexts"]["nodes"] if rollup else []
 
 
 def verify_run(branch, rev, run_id):
@@ -64,14 +103,26 @@ def verify_run(branch, rev, run_id):
     if registered["state"] != "active" or registered["path"] != ".github/workflows/release-checks.yml":
         raise SystemExit("Release checks must be active on the default branch")
     expected = dict(path=registered["path"], workflow_id=registered["id"], head_branch=branch, head_sha=rev,
-                    event="workflow_dispatch", status="completed", conclusion="success")
+                    event=EVENTS[branch], status="completed", conclusion="success")
     if (workflow.get("head_repository", {}).get("full_name") != REPO
             or any(workflow.get(key) != value for key, value in expected.items())):
-        raise SystemExit(f"Expected successful manual Release checks on {branch} at {rev}")
+        raise SystemExit(f"Expected successful {EVENTS[branch]} Release checks on {branch} at {rev}")
     # A skipped job alone must never count as a passing release gate.
     jobs = github(f"actions/runs/{run_id}/jobs?filter=latest&per_page=100")["jobs"]
-    if not any(job["name"] == "Nestix release required" and job["conclusion"] == "success" for job in jobs):
-        raise SystemExit("Missing successful Nestix release required check")
+    matches = [job for job in jobs if job["name"] == GATES[branch]]
+    if (len(matches) != 1 or matches[0]["conclusion"] != "success" or matches[0]["head_sha"] != rev):
+        raise SystemExit("Missing unique successful " + GATES[branch])
+    job_id = matches[0]["id"]
+    if branch == "dev":
+        if not any(check.get("name") == GATES[branch] and check.get("databaseId") == job_id
+                   and check.get("conclusion") == "SUCCESS"
+                   and check["checkSuite"]["app"]["databaseId"] == ACTIONS_APP for check in rollup_checks(rev)):
+            raise SystemExit("Missing successful GitHub Actions release job in commit checks")
+    else:
+        check = github(f"check-runs/{job_id}")
+        if (check["app"]["id"] != ACTIONS_APP or check["head_sha"] != rev
+                or check["name"] != GATES[branch] or check["conclusion"] != "success"):
+            raise SystemExit("Invalid GitHub Actions main recheck")
 
 
 def release(dev_run, main_run=None):
@@ -198,14 +249,15 @@ def check(tmp):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check-source", action="store_true", help="validate the workflow dispatch")
+    mode.add_argument("--classify", action="store_true", help="select the release gate for this event")
+    mode.add_argument("--check-source", action="store_true", help="revalidate the release source")
     mode.add_argument("--promote-dev", type=int, metavar="DEV_RUN", help="push verified dev to main")
     mode.add_argument("--verify-main", type=int, nargs=2, metavar=("DEV_RUN", "MAIN_RUN"),
                       help="verify both release runs before tagging (read only)")
     args = parser.parse_args()
     os.chdir(ROOT)
-    if args.check_source:
-        check_dispatch()
+    if args.classify or args.check_source:
+        check_event(args.classify)
     elif args.promote_dev is not None:
         release(args.promote_dev)
     elif args.verify_main is not None:
