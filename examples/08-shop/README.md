@@ -34,7 +34,7 @@ curl -i -X DELETE "$base/orders/1" -b "session=$session" -H "X-CSRF-Token: $csrf
 
 ## 试用按模块分包（v0.1.2 起）
 
-本例的 Guard 需要配套的开发版 CLI 和框架。在示例副本的 `nestix.yaml` 保留原有 `cliVersion` 并追加以下内容。
+本例的 Guard 需要配套的 CLI 和框架。在示例副本的 `nestix.yaml` 保留原有 `cliVersion` 并追加以下内容。
 
 ~~~yaml
 generate:

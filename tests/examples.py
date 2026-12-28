@@ -51,7 +51,8 @@ def check_middleware(cli, port):
     # Exercise the optional guide in the disposable 02 copy only.
     snippet = Path("README.md").read_text(encoding="utf-8").split("~~~go\n")[1].split("~~~")[0]
     main = Path("main.go")
-    source = main.read_text().replace('"log"', '"log"\n    "github.com/gin-gonic/gin"')
+    before = main.read_text()
+    source = before.replace('"log"', '"log"\n    "github.com/gin-gonic/gin"')
     main.write_text(source.replace("if err := app.Listen", snippet + "if err := app.Listen"))
     config = Path("nestix.yaml")
     original = config.read_text()
@@ -74,6 +75,70 @@ def check_middleware(cli, port):
                 finally:
                     conn.close()
         print("PASS middleware", layout, flush=True)
+
+    main.write_text(before)
+    check_interceptors(cli, port, config, original)
+
+
+def check_interceptors(cli, port, config, original):
+    main = Path("main.go")
+    source = main.read_text()
+    snippet = Path("README.md").read_text(encoding="utf-8").split("~~~go\n")[2].split("~~~")[0]
+    main.write_text(source.replace('"log"', '"log"\n "context"\n "github.com/1111mp/nestix/route"')
+                    .replace("if err := app.Listen", snippet + "if err := app.Listen"))
+    config.write_text(original)
+    ready = f"[Ready] http://{HOST}:{port}"
+
+    def request(name, mode, status, body, payload=None):
+        conn = HTTPConnection(HOST, port, timeout=5)
+        try:
+            conn.request("GET" if payload is None else "POST", "/api/hello/" + name,
+                         payload, {"Mode": mode, "Content-Type": "application/json"})
+            reply = conn.getresponse()
+            actual = reply.status, reply.read()
+            if actual != (status, body):
+                raise AssertionError((mode, actual))
+        finally:
+            conn.close()
+
+    with server(port, cli, "dev") as (expect, _):
+        if ready not in expect((ready, "Compilation failed.", "Startup failed.")):
+            raise RuntimeError("interceptor example startup failed")
+        request("Ada", "", 200, b'{"data":"Hello, Ada!"}')
+
+    main.write_text(source.replace("if err := app.Listen", "configure(app)\n if err := app.Listen"))
+    Path("controller.go").write_bytes((ROOT / "tests/testdata/lifecycle.go").read_bytes())
+    module = Path("app.module.go")
+    module.write_text(module.read_text().replace("Controllers:",
+        "Providers: []any{ControllerGuard{}, MethodGuard{}}, Controllers:"))
+    guards = "guard controllerGuard methodGuard"
+    short = guards + " outer inner /inner /outer"
+    full = guards + " outer inner read invoke /inner /outer"
+    invalid = guards + " outer inner read inner:INVALID_ARGUMENT /inner outer:INVALID_ARGUMENT /outer"
+    conflict = guards + " outer inner read invoke inner:CONFLICT /inner outer:CONFLICT /outer"
+    for layout in ("single", "modular"):
+        config.write_text(original + f"\ngenerate:\n  layout: {layout}\n")
+        with server(port, cli, "dev") as (expect, _):
+            if ready not in expect((ready, "Compilation failed.", "Startup failed.")):
+                raise RuntimeError(f"lifecycle startup failed: {layout}")
+            for mode, name, status, body, events in [
+                ("deny", "bad", 403, b'{"code":"DENIED"}', "guard"),
+                ("invalid", "bad", 400, b'{"code":"INVALID_ARGUMENT"}', invalid),
+                ("required", "0", 400, b'{"code":"INVALID_ARGUMENT"}', invalid),
+                ("malformed", "7", 400, b'{"code":"INVALID_ARGUMENT"}', invalid),
+                ("convert", "bad", 422, b'{"code":"BAD_INPUT"}', invalid),
+                ("convert", "0", 422, b'{"code":"BAD_INPUT"}', invalid),
+                ("normal", "7", 200, b'[7]', full),
+                ("short", "bad", 200, b'["cached"]', short),
+                ("error", "9", 409, b'{"code":"CONFLICT"}', conflict),
+                ("cancel", "10", 200, b'[10]', full),
+                ("panic", "11", 500, b'{"code":"INTERNAL"}', full),
+            ]:
+                request(name, mode, status, body, b"{" if mode == "malformed" else b"{}")
+                trace = expect("TRACE [")
+                if f"TRACE [mw route {events} /route /mw]" not in trace:
+                    raise AssertionError((layout, mode, trace))
+        print("PASS interceptor lifecycle", layout, flush=True)
 
 
 def check_guards(cli, port):

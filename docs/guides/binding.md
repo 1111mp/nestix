@@ -1,4 +1,4 @@
-# 混合参数绑定（v0.2.0 开发版）
+# 混合参数绑定
 
 在[任务示例](../../examples/07-rest-api/README.md)目录直接运行 `nestix dev`，另开终端执行以下命令。用新启动的服务创建第一条任务，再预览修改。
 
@@ -27,3 +27,9 @@ type updateInput struct {
 4. 全部绑定成功后，Gin 按 `binding` 标签校验一次。绑定或校验失败时不会调用控制器，默认响应见[错误处理](errors.md)。
 
 查询字段支持基础类型、指针和切片。省略 `dryRun` 时指针为 `nil`，显式传入 `false` 时指针指向 `false`。对于 `Tags []string`，声明 `query:"tag" json:"-"` 后，`?tag=a&tag=b` 按顺序得到 `[]string{"a", "b"}`。嵌套对象不在首版支持范围。
+
+## 与 [NestJS Pipes](https://docs.nestjs.com/pipes) 对照
+
+Nestix 在 DTO 上声明来源和约束，没有逐参数注册自定义 Pipe 的步骤。把上例改成 `?dryRun=abc`，应得到 400 INVALID_ARGUMENT。此时控制器不会执行，已进入的拦截器能从 `next()` 收到错误，先检查字段类型和原始输入。
+
+返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)
