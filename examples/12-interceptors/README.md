@@ -23,6 +23,10 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 # 200 {"data":"Hello, Ada!"}
 ~~~
 
+## 比较注册方式
+
+沿用这个示例，在临时副本中按[三个接口的对照练习](../../docs/guides/interceptors.md#用三个接口看作用范围)添加 Ping 和 Live，分别试方法、控制器和全局注册。接着练习[模块注入](../../docs/guides/interceptors.md#用模块提供的配置包装响应)。
+
 ## 动手改一次
 
 暂时删除注册行，响应会变回 "Hello, Ada!"。恢复后将 data 改为 result，确认控制器无需改动。

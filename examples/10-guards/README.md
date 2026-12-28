@@ -25,6 +25,10 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 # 200 "Hello, Ada!"
 ~~~
 
+## 比较注册方式
+
+沿用这个示例，在临时副本中按[三个接口的对照练习](../../docs/guides/guards.md#用三个接口看作用范围)添加 Ping 和 Live，分别试方法、控制器和全局注册。接着练习[模块注入](../../docs/guides/guards.md#用模块注入配置并保护所有接口)。
+
 ## 动手改一次
 
 把 demo 改为 guest，应收到 401。若无凭据也能成功，先检查注解是否紧贴方法，以及保存后开发服务是否成功重启。
