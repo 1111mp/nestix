@@ -27,17 +27,23 @@ type Graph struct {
 	entry       *packages.Package
 	warn        func(string)
 	hints       sourceHints
-	Root        *Module
-	Modules     []*Module
-	Order       []*Constructor
+	config      *Constructor
+
+	Root    *Module
+	Modules []*Module
+	Order   []*Constructor
 }
 
 type Module struct {
 	ID                     string
+	Global                 bool
+	scope                  []*Module // direct imports plus reachable global modules
+	dynamic                *registration
 	Package                *packages.Package
 	Pos                    token.Position
 	Imports                []*Module
 	Providers, Controllers []*Constructor
+	globalGuards           []*Constructor
 	Exports                []Export
 }
 
@@ -55,7 +61,11 @@ type Constructor struct {
 	// Params holds function parameters or, when Func is nil, tagged fields.
 	Params []*types.Var
 	// Inputs maps each parameter to its resolved provider.
-	Inputs []*Constructor
+	Inputs      []*Constructor
+	globalGuard bool
+	// A dynamic factory uses its original slot even when mixed with markers.
+	slot     int
+	fromSlot bool
 }
 
 // Analyze loads the active build of the entry package, including dependencies
@@ -224,8 +234,11 @@ func analyzeRevision(entry *packages.Package, s *Snapshot, dirty map[string]bool
 		return nil, fmt.Errorf("%s: missing nestix.New in main, %s", entry.PkgPath, direct)
 	}
 	var err error
-	a.graph.Root, err = a.module(entry, root.Args[0], "main -> nestix.New")
+	a.graph.Root, err = a.module(entry, root.Args[0], "main -> nestix.New", true)
 	if err != nil {
+		return nil, err
+	}
+	if err := a.graph.visibility(); err != nil {
 		return nil, err
 	}
 	if s != nil {
@@ -330,8 +343,11 @@ func (a *analyzer) write(p *packages.Package, e ast.Expr) {
 	}
 }
 
-func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string) (*Module, error) {
+func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string, root bool) (*Module, error) {
 	pos := p.Fset.Position(e.Pos())
+	if err := modulePlacement(p, e, false); err != nil {
+		return nil, err
+	}
 	v, _ := object(p, e).(*types.Var)
 	d, ok := a.decls[v]
 	if !ok {
@@ -343,6 +359,9 @@ func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string) (*Modul
 		return m, nil
 	}
 	p = d.pkg
+	if err := modulePlacement(p, d.expr, false); err != nil {
+		return nil, err
+	}
 	lit, ok := ast.Unparen(d.expr).(*ast.CompositeLit)
 	if !ok {
 		return nil, fmt.Errorf("%s: %s: %s", p.Fset.Position(d.expr.Pos()), chain, direct)
@@ -351,48 +370,8 @@ func (a *analyzer) module(p *packages.Package, e ast.Expr, chain string) (*Modul
 		return nil, fmt.Errorf("%s: %s: dynamic module modification, %s", at, chain, direct)
 	}
 	m := &Module{ID: id, Package: p, Pos: p.Fset.Position(v.Pos())}
-	for _, field := range lit.Elts {
-		kv, ok := field.(*ast.KeyValueExpr)
-		if !ok {
-			return nil, fmt.Errorf("%s: %s: use named module fields", p.Fset.Position(field.Pos()), chain)
-		}
-		list, ok := ast.Unparen(kv.Value).(*ast.CompositeLit)
-		if !ok {
-			return nil, fmt.Errorf("%s: %s: expected a slice literal, %s", p.Fset.Position(kv.Pos()), chain, direct)
-		}
-		name := kv.Key.(*ast.Ident).Name
-		for _, item := range list.Elts {
-			at := p.Fset.Position(item.Pos())
-			switch name {
-			case "Imports":
-				child, err := a.module(p, item, chain)
-				if err != nil {
-					return nil, err
-				}
-				if !slices.Contains(m.Imports, child) {
-					m.Imports = append(m.Imports, child)
-				}
-			case "Exports":
-				t := exportType(p, item)
-				if t == nil || !types.IsInterface(t) {
-					return nil, fmt.Errorf("%s: %s: expected nestix.Export[Interface]()", at, chain)
-				}
-				for _, prev := range m.Exports {
-					if types.Identical(prev.Type, t) {
-						return nil, fmt.Errorf("%s: %s: duplicate export %s at %s\n  hint: keep one entry for this interface in Exports", at, chain, t, prev.Pos)
-					}
-				}
-				m.Exports = append(m.Exports, Export{Type: t, Pos: at})
-			case "Providers", "Controllers":
-				c, err := m.constructor(item, name == "Providers")
-				if err != nil {
-					return nil, fmt.Errorf("%s: %s -> %s: %w", at, chain, name, err)
-				}
-				if err := m.register(c, name, chain, false); err != nil {
-					return nil, err
-				}
-			}
-		}
+	if err := a.readModule(m, lit, chain, root, nil); err != nil {
+		return nil, err
 	}
 	if err := m.discoverTypes(v, d.doc); err != nil {
 		return nil, err
@@ -406,6 +385,116 @@ func exportType(p *packages.Package, e ast.Expr) types.Type {
 	if call, ok := ast.Unparen(e).(*ast.CallExpr); ok {
 		if x, ok := ast.Unparen(call.Fun).(*ast.IndexExpr); ok && frameworkFunc(p, x.X, "Export") {
 			return p.TypesInfo.TypeOf(x.Index)
+		}
+	}
+	return nil
+}
+
+// Resolve the actual generic function, including aliased imports.
+func rootConfigType(p *packages.Package, e ast.Expr) types.Type {
+	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	x, ok := ast.Unparen(call.Fun).(*ast.IndexExpr)
+	if !ok {
+		return nil
+	}
+	f, ok := object(p, x.X).(*types.Func)
+	if !ok || f.Pkg() == nil || f.Pkg().Path() != framework+"/appconfig" || f.Name() != "ForRoot" {
+		return nil
+	}
+	return p.TypesInfo.TypeOf(x.Index)
+}
+
+// Static and dynamic modules share the same visibility and registration rules.
+func (a *analyzer) readModule(m *Module, lit *ast.CompositeLit, chain string, root bool, factory func(ast.Expr) (*Constructor, error)) error {
+	p := m.Package
+	for _, field := range lit.Elts {
+		kv, ok := field.(*ast.KeyValueExpr)
+		if !ok {
+			return fmt.Errorf("%s: %s: use named module fields", p.Fset.Position(field.Pos()), chain)
+		}
+		name := kv.Key.(*ast.Ident).Name
+		if name == "Global" {
+			global, err := globalFlag(p, kv.Value)
+			if err != nil {
+				return err
+			}
+			m.Global = global
+			continue
+		}
+		list, ok := ast.Unparen(kv.Value).(*ast.CompositeLit)
+		if !ok {
+			return fmt.Errorf("%s: %s: expected a slice literal, %s", p.Fset.Position(kv.Pos()), chain, direct)
+		}
+		if factory != nil && name != "Providers" && name != "Exports" {
+			return fmt.Errorf("%s: unsupported dynamic field %s", m.Pos, name)
+		}
+		for index, item := range list.Elts {
+			at := p.Fset.Position(item.Pos())
+			if name != "Imports" && rootConfigType(p, item) != nil {
+				return fmt.Errorf("%s: appconfig.ForRoot must appear directly in the root module Imports", at)
+			}
+			switch name {
+			case "Imports":
+				var child *Module
+				var err error
+				if call, ok := ast.Unparen(item).(*ast.CallExpr); ok && root {
+					child, err = a.dynamicModule(m, call, index, chain)
+				} else {
+					child, err = a.module(p, item, chain, false)
+				}
+				if err != nil {
+					return err
+				}
+				if !slices.Contains(m.Imports, child) {
+					m.Imports = append(m.Imports, child)
+				}
+			case "Exports":
+				t := exportType(p, item)
+				if !exportable(t) {
+					return fmt.Errorf("%s: %s: expected nestix.Export[Interface]() or nestix.Export[*PublicType]()", at, chain)
+				}
+				for _, prev := range m.Exports {
+					if types.Identical(prev.Type, t) {
+						return fmt.Errorf("%s: %s: duplicate export %s at %s\n  hint: keep one entry for this type in Exports", at, chain, t, prev.Pos)
+					}
+				}
+				m.Exports = append(m.Exports, Export{Type: t, Pos: at})
+			case "Providers", "Controllers":
+				var c *Constructor
+				var err error
+				call, isCall := ast.Unparen(item).(*ast.CallExpr)
+				global := name == "Providers" && isCall && frameworkFunc(p, call.Fun, "GlobalGuard")
+				if global {
+					item = call.Args[0]
+				}
+				_, marker := ast.Unparen(item).(*ast.CompositeLit)
+				if factory != nil && !(global && marker) {
+					c, err = factory(item)
+					if err == nil {
+						c.fromSlot = true
+						c.slot = index
+					}
+				} else {
+					c, err = m.constructor(item, name == "Providers")
+				}
+				if err != nil {
+					return fmt.Errorf("%s: %s -> %s: %w", at, chain, name, err)
+				}
+				if global {
+					if !implementsGuard(c.Result) {
+						return fmt.Errorf("%s: %s -> GlobalGuard: %s does not implement route.Guard", at, chain, c.Result)
+					}
+					c.globalGuard = true
+					m.globalGuards = append(m.globalGuards, c)
+					continue
+				}
+				if err := m.register(c, name, chain, false); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil

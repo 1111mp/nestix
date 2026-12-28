@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -26,7 +27,7 @@ func (e *Error) Error() string {
 	return "config " + e.Field + ": " + e.Reason
 }
 
-// Load fills a fresh flat struct from explicit env tags, falling back to
+// Load fills a fresh struct, including nested value structs, from explicit env tags, falling back to
 // default tags only for missing keys. Validation uses validator's validate
 // tags. Errors never include values, environment keys or raw parser errors.
 func Load[T any](lookup Lookup) (result *T, err error) {
@@ -47,23 +48,8 @@ func Load[T any](lookup Lookup) (result *T, err error) {
 			err = &Error{field, "invalid lookup or validation rule"}
 		}
 	}()
-	for i := 0; i < v.NumField(); i++ {
-		f := v.Type().Field(i)
-		key, ok := f.Tag.Lookup("env")
-		if !ok || key == "-" {
-			continue
-		}
-		field = f.Name
-		if key == "" || !f.IsExported() || f.Anonymous {
-			return nil, &Error{field, "invalid env field"}
-		}
-		value, found := lookup(key)
-		if !found {
-			value, found = f.Tag.Lookup("default")
-		}
-		if err := assign(v.Field(i), value, found); err != "" {
-			return nil, &Error{field, err}
-		}
+	if err := fill(v, "", lookup, &field); err != nil {
+		return nil, err
 	}
 	field = v.Type().Name()
 	if err := validator.New().Struct(dst); err != nil {
@@ -73,11 +59,39 @@ func Load[T any](lookup Lookup) (result *T, err error) {
 			if failure.Tag() == "required" {
 				reason = "required"
 			}
-			return nil, &Error{failure.StructField(), reason}
+			return nil, &Error{strings.TrimPrefix(failure.StructNamespace(), field+"."), reason}
 		}
 		return nil, &Error{field, "validation failed"}
 	}
 	return dst, nil
+}
+
+func fill(v reflect.Value, prefix string, lookup Lookup, field *string) error {
+	for i := 0; i < v.NumField(); i++ {
+		f := v.Type().Field(i)
+		key, ok := f.Tag.Lookup("env")
+		if !ok && f.IsExported() && !f.Anonymous && f.Type.Kind() == reflect.Struct {
+			if err := fill(v.Field(i), prefix+f.Name+".", lookup, field); err != nil {
+				return err
+			}
+			continue
+		}
+		if !ok || key == "-" {
+			continue
+		}
+		*field = prefix + f.Name
+		if key == "" || !f.IsExported() || f.Anonymous {
+			return &Error{*field, "invalid env field"}
+		}
+		value, found := lookup(key)
+		if !found {
+			value, found = f.Tag.Lookup("default")
+		}
+		if err := assign(v.Field(i), value, found); err != "" {
+			return &Error{*field, err}
+		}
+	}
+	return nil
 }
 
 func assign(v reflect.Value, raw string, found bool) string {

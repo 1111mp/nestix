@@ -11,8 +11,8 @@ from platform_check import HOST, ROOT
 
 def example_dirs():
     examples = sorted(p.parent for p in (ROOT / "examples").glob("*/go.mod"))
-    if [p.name[:2] for p in examples] != [f"{i:02}" for i in range(1, 17)]:
-        raise RuntimeError("expected examples 01 through 16")
+    if [p.name[:2] for p in examples] != [f"{i:02}" for i in range(1, 18)]:
+        raise RuntimeError("expected examples 01 through 17")
     return examples
 
 
@@ -49,7 +49,10 @@ def exercise(name, port):
             conn.close()
 
     hello = "/api/hello/Ada"
-    if name == "09-middleware":
+    if name == "14-app-config":
+        for group in ("users", "orders"):
+            request("GET", f"/api/{group}/Ada", f"Hello, Ada! ({group})")
+    elif name == "09-middleware":
         request("GET", hello, {"code": "PREVIEW_ONLY"}, 403)
         request("GET", hello, "Hello, Ada!", extra={"X-Preview": "yes"})
     elif name in ("10-guards", "16-request-lifecycle"):

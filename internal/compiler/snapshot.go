@@ -268,6 +268,10 @@ func passiveBodies(files []*ast.File) bool {
 		for node := range ast.Preorder(f) {
 			switch n := node.(type) {
 			case *ast.FuncDecl:
+				// Module factories contain declarations needed even on a clean reload.
+				if n.Recv == nil && (n.Name.Name == "ForRoot" || n.Name.Name == "ForRootAsync") {
+					return false
+				}
 				if n.Body != nil && !ordinary(n.Body) {
 					return false
 				}

@@ -3,6 +3,6 @@ package main
 import "github.com/1111mp/nestix"
 
 var AppModule = nestix.Module{
-	Providers:   []any{NewSettings, NewService},
+	Providers:   []any{Formatter{}, Service{}},
 	Controllers: []any{Controller{}},
 }

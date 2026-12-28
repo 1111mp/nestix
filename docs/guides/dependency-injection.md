@@ -1,10 +1,8 @@
 # 依赖注入
 
-## 把可配置的问候语交给服务
+让 Service 负责问候，让 Formatter 负责排版。控制器只调用 Service，无需知道排版规则。依赖注入就是让使用方声明需要谁，由 Nestix 创建并填好这些字段。
 
-空结构体适合无状态服务。如果服务在第一次调用之前必须拿到配置，就用构造函数说明它需要什么。这里控制器只要一个 `*Service`。Nestix 先调用 `NewSettings` 读取前缀，再把返回值传给 `NewService`，最终填好控制器字段。
-
-[完整项目](../../examples/04-dependency-injection/README.md) · [接入已有项目](#接入已有项目)
+[完整示例](../../examples/04-dependency-injection/README.md) · [接入已有项目](#接入已有项目)
 
 ## 创建练习项目
 
@@ -18,60 +16,29 @@ cd lesson04
 
 下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
 
-## 1. 用函数创建一个可用的服务
+## 1. 给服务注入另一个服务
 
-当零值无法工作时，写一个构造函数。NewSettings 提供配置，NewService 用配置初始化私有字段。构造失败时返回错误，避免调用方拿到半初始化的服务。
+先看 Greet 方法。它直接使用 s.Formatter。字段必须导出，类型写成指针，inject 空标签告诉 Nestix 按类型寻找提供者。
 
 ### 新建 `service.go`
 
 ~~~go
 package main
 
-import (
-	"errors"
-	"strings"
+type Formatter struct{}
 
-	"github.com/1111mp/nestix/appconfig"
-)
+func (*Formatter) Welcome(name string) string { return "Welcome, " + name + "!" }
 
-type Settings struct {
-	Prefix string `env:"NESTIX_EXAMPLE_PREFIX" default:"Welcome, " validate:"required"`
+type Service struct {
+	Formatter *Formatter `inject:""`
 }
 
-func NewSettings(lookup appconfig.Lookup) (*Settings, error) { return appconfig.Load[Settings](lookup) }
-
-type Service struct{ prefix string }
-
-func NewService(cfg *Settings) (*Service, error) {
-	if strings.TrimSpace(cfg.Prefix) == "" {
-		return nil, errors.New("greeting prefix is required")
-	}
-	return &Service{prefix: cfg.Prefix}, nil
-}
-
-func (s *Service) Greet(name string) string { return s.prefix + name + "!" }
+func (s *Service) Greet(name string) string { return s.Formatter.Welcome(name) }
 ~~~
 
-## 2. 注册构造函数
+## 2. 让控制器只依赖 Service
 
-把函数本身放入 Providers，不加调用括号。Nestix 根据参数类型传入依赖。不要再为同一个类型注册 Service{}。
-
-### 替换 `app.module.go`
-
-~~~go
-package main
-
-import "github.com/1111mp/nestix"
-
-var AppModule = nestix.Module{
-	Providers:   []any{NewSettings, NewService},
-	Controllers: []any{Controller{}},
-}
-~~~
-
-## 3. 使用构造结果
-
-注入字段写返回值类型 *Service，不写构造函数类型。这样修改服务初始化方式时，控制器仍然只负责调用 Greet。
+访问 /hello/Ada 时，控制器取出路径中的 Ada，再把它交给 Greet。即使以后增加新的排版规则，控制器也不用改。
 
 ### 新建 `controller.go`
 
@@ -94,11 +61,28 @@ func (c *Controller) Hello(_ context.Context, in input) (string, error) {
 }
 ~~~
 
-## 启动入口
+## 3. 登记两个服务
+
+将 Formatter 和 Service 都放进 Providers。字段标签说明谁需要它，模块登记说明从哪里获得它。Controller 单独放进 Controllers。
+
+### 替换 `app.module.go`
+
+~~~go
+package main
+
+import "github.com/1111mp/nestix"
+
+var AppModule = nestix.Module{
+	Providers:   []any{Formatter{}, Service{}},
+	Controllers: []any{Controller{}},
+}
+~~~
+
+## 4. 启动应用
+
+全局前缀 /api 会加到每条路由前面。已有入口可以保留，下面给出练习项目的完整入口。
 
 ### 替换 `main.go`
-
-保留 /api 前缀并监听 8080 端口。
 
 ~~~go
 package main
@@ -120,28 +104,24 @@ func main() {
 
 ## 运行并验证
 
-在项目根目录启动服务。如果上一章还在运行，先在原终端按 Ctrl+C 释放 8080 端口。
+在项目根目录运行。保存 Go 源码后 dev 会自动热更新。未运行 dev 时，可以单独执行 `nestix generate`，它只生成代码，不启动服务。
 
 ~~~sh
 nestix dev
 ~~~
 
-看到 Ready 后保留这个终端，在第二个终端执行以下请求。注释给出预期状态码和正文。
+看到 Ready 后，在另一个终端执行请求。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/hello/Ada
 # 200 "Welcome, Ada!"
 ~~~
 
-## 动手改一次
-
-把 Prefix 的默认值改为 Hi, 加一个空格。重新请求应得到 "Hi, Ada!"。如果没有变化，检查 NESTIX_EXAMPLE_PREFIX 是否覆盖了默认值。
-
-运行中的 `nestix dev` 会在保存源码后自动热更新。未运行 dev 时，可在项目根目录单独执行 `nestix generate` 检查生成结果，它不会启动 HTTP 服务。
+把 Formatter.Welcome 中的 Welcome 改为 Hi，保存后再请求，预期得到 "Hi, Ada!"。如果生成时报缺少依赖，检查 Providers 是否遗漏 Formatter{}。
 
 ## 接入已有项目
 
-在原模块中注册 `NewSettings` 和 `NewService` 两个函数，保留函数名，不加括号。若已有 `Service{}`，用构造函数替换这项，避免同一个类型有两个来源。服务的私有字段由构造函数赋值，控制器只声明对服务的依赖。
+复制 service.go 到业务包并调整 package。把 Formatter{}、Service{} 追加到该模块的 Providers，在原控制器中加入上面带标签的 Service 字段，调用 c.Service.Greet(name)。已有同类型注册时只保留一份。手写单测时直接用 `&Service{Formatter: &Formatter{}}` 创建服务。
 
 ---
 

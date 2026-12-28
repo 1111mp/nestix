@@ -1,75 +1,57 @@
-# 应用配置
+# 应用配置（Configuration）
 
-## 部署时切换问候语，不改代码
+用户和订单两个接口要使用同一句问候语。你只需定义一个 Config，在根模块注册一次，两边的服务就能直接读取 Config.Greeting.Prefix。每个应用启动时加载一次，同一应用内共享同一个指针，请把它当作只读数据。
 
-同一个程序在不同环境里可能使用不同的前缀。把这项差异放在环境变量里，在启动时读取一次。没有设置时使用 Hello，显式设置为空时阻止启动。这样部署配置出错会立即暴露，控制器也不必在每次请求时查询系统环境。
-
-[完整项目](../../examples/14-app-config/README.md) · [接入已有项目](#接入已有项目)
+[完整示例](../../examples/14-app-config/README.md) · [接入已有项目](#接入已有项目)
 
 ## 创建练习项目
 
-准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
+已有支持 `ForRoot` 的配套 CLI 时，在空目录执行以下命令。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
-nestix new lesson14
-cd lesson14
+nestix new shop
+cd shop
 ~~~
 
-下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
+跟随仓库源码练习时，改用下面这一组命令。它会在独立目录安装与源码匹配的 CLI 并创建同名空项目。需要 Go 1.26.4+、Python 3.10+ 和 macOS 或 Linux。在仓库根目录执行，忽略脚本打印的用户模块练习。
 
-## 声明变量名、默认值和约束
+~~~sh
+TRY_DIR="$HOME/nestix-config-demo" sh scripts/try.sh
+cd "$HOME/nestix-config-demo/shop"
+. ../activate
+~~~
 
-### 新建 `settings.go`
+两条路径任选其一。保留 go.mod、go.sum 和 nestix.yaml。下面的路径均相对于 shop，缺少的目录直接新建。若提示 undefined: appconfig.ForRoot，先检查项目和 CLI 是否来自同一份支持该 API 的源码。
 
-字段名 Prefix 给 Go 代码用，env 标签给部署者用。只有变量不存在时才会采用 default。读取到空字符串时，required 会拒绝这个值。NewSettings 把加载结果和错误一起交回应用。
+## 1. 先给本地开发设置一个值
+
+新建 `.env`，与 go.mod 放在一起。文件中只放下面这一行。
+
+~~~dotenv
+HELLO_PREFIX=Hola
+~~~
+
+把 `.env` 加入 .gitignore，团队只提交不含密钥的 .env.example。nestix.yaml 管理 CLI 选项，应用不会从它读取问候语。
+
+## 2. 定义配置的形状
+
+把结构体放在独立的 settings 包，业务包就能直接引用它。Greeting 是分组，叶字段 Prefix 的 env 标签指定完整变量名，不会自动拼接分组名。变量缺失时使用 Hello，显式空值会被 required 拒绝。
+
+### 新建 `settings/config.go`
 
 ~~~go
-package main
+package settings
 
-import (
-	"github.com/1111mp/nestix/appconfig"
-)
-
-type Settings struct {
-	Prefix string `env:"HELLO_PREFIX" default:"Hello" validate:"required"`
-}
-
-func NewSettings(lookup appconfig.Lookup) (*Settings, error) {
-	return appconfig.Load[Settings](lookup)
+type Config struct {
+	Greeting struct {
+		Prefix string `env:"HELLO_PREFIX" default:"Hello" validate:"required"`
+	}
 }
 ~~~
 
-## 定义接收请求的方法
+## 3. 只在根模块注册一次
 
-### 新建 `controller.go`
-
-给控制器增加导出的 Settings 指针字段。空的 inject 标签要求框架按类型填入配置。在方法中访问 Prefix 时，读取的是启动时通过校验的配置。
-
-~~~go
-package main
-
-import (
-	"context"
-)
-
-// @Controller /hello
-type Controller struct {
-	Settings *Settings `inject:""`
-}
-type Input struct {
-	Name string `uri:"name" binding:"required"`
-}
-
-// @GET /:name
-func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
-	return c.Settings.Prefix + ", " + in.Name + "!", nil
-}
-~~~
-
-## 把功能接到应用里
-
-把函数本身放进 Providers。框架提供 lookup 并调用它，不需要自己构造 Lookup，也不用同时注册 Settings{}。
+把 appconfig.ForRoot 放在根模块的 Imports 中，与两个业务模块并列。它负责读取和校验配置。下面两个包将在接下来的步骤创建，全部文件写完再启动。
 
 ### 替换 `app.module.go`
 
@@ -77,14 +59,111 @@ func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
 package main
 
 import (
+	"shop/orders"
+	"shop/settings"
+	"shop/users"
 	"github.com/1111mp/nestix"
+	"github.com/1111mp/nestix/appconfig"
 )
 
 var AppModule = nestix.Module{
-	Providers:   []any{NewSettings},
-	Controllers: []any{Controller{}},
+	Imports: []nestix.Module{
+		appconfig.ForRoot[settings.Config](),
+		users.Module,
+		orders.Module,
+	},
 }
 ~~~
+
+## 4. 在用户服务读取配置
+
+关注 Service.Config 字段。它的类型是 *settings.Config，带有 inject 空标签。这里只登记业务服务和控制器，配置已由根模块提供。
+
+### 新建 `users/module.go`
+
+~~~go
+package users
+
+import (
+	"context"
+	"shop/settings"
+	"github.com/1111mp/nestix"
+)
+
+var Module = nestix.Module{
+	Providers:   []any{Service{}},
+	Controllers: []any{Controller{}},
+}
+
+type Service struct {
+	Config *settings.Config `inject:""`
+}
+
+func (s *Service) Greet(name string) string {
+	return s.Config.Greeting.Prefix + ", " + name + "! (users)"
+}
+
+// @Controller /users
+type Controller struct {
+	Service *Service `inject:""`
+}
+
+type Input struct {
+	Name string `uri:"name" binding:"required"`
+}
+
+// @GET /:name
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	return c.Service.Greet(in.Name), nil
+}
+~~~
+
+## 5. 在订单模块复用同一份配置
+
+订单模块无需导入用户模块，也不用再次注册配置。两个模块分别在响应末尾标出来源，方便确认配置对两边都生效。
+
+### 新建 `orders/module.go`
+
+~~~go
+package orders
+
+import (
+	"context"
+	"shop/settings"
+	"github.com/1111mp/nestix"
+)
+
+var Module = nestix.Module{
+	Providers:   []any{Service{}},
+	Controllers: []any{Controller{}},
+}
+
+type Service struct {
+	Config *settings.Config `inject:""`
+}
+
+func (s *Service) Greet(name string) string {
+	return s.Config.Greeting.Prefix + ", " + name + "! (orders)"
+}
+
+// @Controller /orders
+type Controller struct {
+	Service *Service `inject:""`
+}
+
+type Input struct {
+	Name string `uri:"name" binding:"required"`
+}
+
+// @GET /:name
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	return c.Service.Greet(in.Name), nil
+}
+~~~
+
+## 6. 启动应用
+
+全局前缀 /api 会加到每条路由前面。已有入口可以保留，下面给出练习项目的完整入口。
 
 ### 替换 `main.go`
 
@@ -109,73 +188,50 @@ func main() {
 
 ## 运行并验证
 
-在项目根目录启动服务。如果上一章还在运行，先在原终端按 Ctrl+C 释放 8080 端口。
+在项目根目录运行。保存 Go 源码后 dev 会自动热更新。未运行 dev 时，可以单独执行 `nestix generate`，它只生成代码，不启动服务。
 
 ~~~sh
 nestix dev
 ~~~
 
-看到 Ready 后保留这个终端，在第二个终端执行以下请求。注释给出预期状态码和正文。
+看到 Ready 后，在另一个终端执行请求。
 
 ~~~sh
-curl -i http://127.0.0.1:8080/api/hello/Ada
-# 200 "Hello, Ada!"
+curl -i http://127.0.0.1:8080/api/users/Ada
+# 200 "Hola, Ada! (users)"
+curl -i http://127.0.0.1:8080/api/orders/Ada
+# 200 "Hola, Ada! (orders)"
 ~~~
 
-## 动手改一次
+## 覆盖配置和验证失败
 
-停止后用 HELLO_PREFIX=Hola 重新启动，预期 "Hola, Ada!"。显式传空值会触发 required，删除变量可恢复默认值。修改环境变量后需要重启进程。
+在第一个终端按 Ctrl+C，再执行下面的命令。重复两个请求，问候语都会变成 Hi，文件内容仍为 Hola。
 
-每次先按 Ctrl+C 停止前一个进程。第一条演示启动失败，第二条用于恢复后重试上面的请求。
+~~~sh
+HELLO_PREFIX=Hi nestix dev
+~~~
+
+再次停止，故意提供空值。
 
 ~~~sh
 HELLO_PREFIX='' nestix dev
-HELLO_PREFIX=Hola nestix dev
 ~~~
 
-运行中的 `nestix dev` 会在保存源码后自动热更新。未运行 dev 时，可在项目根目录单独执行 `nestix generate` 检查生成结果，它不会启动 HTTP 服务。
+启动会在监听前失败，诊断包含 Greeting.Prefix 和 required。按 Ctrl+C 后去掉命令前的赋值重新启动即可恢复。修改 .env 后也要重启。删除练习用的 .env 并确保系统未设置 HELLO_PREFIX，两边会使用 Hello。
+
+## 加载规则和文件位置
+
+1. 默认先查系统环境。若设置了 App.SetConfigLookup，自定义函数替代系统查询。返回空字符串且存在时，仍以空字符串为准。
+2. 未找到时，读取启动工作目录下的 .env。默认文件可以缺失，格式错误会阻止启动。
+3. 仍未找到才使用字段 default，最后执行校验。不要把整个配置返回给客户端或写入日志。
+
+要指定必需的文件，将根模块那一项改为 `appconfig.ForRoot[settings.Config](appconfig.WithEnvFile("config.env"))`。路径相对于启动目录，文件缺失会报错。容器只使用环境变量时可改为 `appconfig.ForRoot[settings.Config](appconfig.WithoutEnvFile())`。
 
 ## 接入已有项目
 
-把 `settings.go` 放入业务模块所在包，在该模块的 `Providers` 追加 `NewSettings`。把示例中的 Settings 字段连同标签复制给需要配置的控制器或服务。环境变量由启动进程提供，不用写进 nestix.yaml。
+复制 settings/config.go，把导入路径中的 shop 换成自己 go.mod 第一行的模块名。根模块导入 appconfig 和 settings，向原 Imports 追加 `appconfig.ForRoot[settings.Config]()`。向已有服务复制用户服务中带有 `inject:""` 标签的 Config 字段，方法里读取 s.Config.Greeting.Prefix。保留原有控制器、模块和入口。
 
-## 声明配置
-
-下面是独立的订单配置示例，可整体替换 settings.go，同时将控制器中返回问候语的整行改为 `return "Hello, " + in.Name + "!", nil`。不要返回 Token。在业务模块中声明结构体和构造函数，把 NewSettings 放入模块的 Providers。配置读取函数 `appconfig.Lookup` 由当前 App 提供，放在显式 Provider 的第一个参数，其他参数仍按模块依赖解析。无需额外注册 Lookup。
-
-~~~go
-package main
-
-import "github.com/1111mp/nestix/appconfig"
-
-type Settings struct {
-    Token string `env:"ORDERS_TOKEN" validate:"required"`
-    Port  int    `env:"ORDERS_BACKEND_PORT" default:"8080" validate:"min=1,max=65535"`
-    Debug bool   `env:"ORDERS_DEBUG" default:"false"`
-}
-
-func NewSettings(lookup appconfig.Lookup) (*Settings, error) {
-    return appconfig.Load[Settings](lookup)
-}
-~~~
-
-- 只读取显式声明 env 的顶层导出字段。支持字符串、布尔、有符号和无符号十进制整数。无标签和 `env:"-"` 跳过读取。整数按字段位宽检查溢出。
-- 键缺失时使用 default，再缺失则保留零值。显式空字符串会覆盖默认值。空字符串可用于普通字符串字段，无法转换成数字或布尔值。
-- 赋值后用 validator 的 validate 标签校验整个结构体。required 拒绝零值，包括 false 和 0。端口范围由字段标签声明，上例配置的是后端服务端口，HTTP 监听地址仍由 App.Listen 指定。
-- 读取和校验发生在启动时。失败时 Load 返回 nil 和只含字段名、原因的错误，App.Listen 仅显示配置诊断，可通过 errors.As 追溯 *appconfig.Error。请直接返回该错误，避免自行记录密钥或整个配置。更改环境变量后重新启动应用。
-
-## 测试独立配置
-
-默认使用 os.LookupEnv。在上面的订单配置练习中，把 main.go 中的 `app := nestix.New(AppModule)` 这一行替换为下方整段，保留后面的前缀设置和 Listen 调用。自定义函数返回缺失时直接走字段默认值，不会继续读取进程环境。传入 nil 可恢复默认读取方式。
-
-~~~go
-app := nestix.New(AppModule)
-values := map[string]string{"ORDERS_TOKEN": "test-only"}
-app.SetConfigLookup(func(key string) (string, bool) {
-    value, ok := values[key]
-    return value, ok
-})
-~~~
+原有 appconfig.Load 和 Lookup 可继续使用。迁移时移除提供同一类型的旧构造函数注册，避免重复。普通服务跨模块使用仍需显式导出和导入。
 
 ---
 

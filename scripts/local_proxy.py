@@ -16,7 +16,7 @@ def snapshot(tmp):
     prefix = MODULE + "@" + VERSION
     src = tmp / "src" / prefix
     files = [ROOT / f for f in ("go.mod", "go.sum", "LICENSE")]
-    for folder in (".", "appconfig", "route", "internal/runtime", "internal/adapter/gin", "internal/launch",
+    for folder in (".", "appconfig", "route", "internal/declaration", "internal/runtime", "internal/adapter/gin", "internal/launch",
                    "internal/cli", "internal/watcher", "internal/compiler", "cmd/nestix"):
         files.extend(p for p in (ROOT / folder).glob("*.go") if not p.name.endswith("_test.go"))
     files.extend((ROOT / "internal/cli/templates").glob("*/*.tmpl"))

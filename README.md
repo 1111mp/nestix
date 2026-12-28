@@ -102,7 +102,7 @@ var Module = nestix.Module{
 }
 ~~~
 
-`@Discover` finds components in the current package. Imports and exports stay explicit. You can also [register types and constructors directly](examples/04-dependency-injection/app.module.go). Nestix reports inaccessible dependencies during generation.
+`@Discover` finds components in the current package. Imports and exports stay explicit. You can also [register provider types directly](examples/04-dependency-injection/app.module.go). Nestix reports inaccessible dependencies during generation.
 
 ## Quick start
 

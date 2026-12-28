@@ -8,12 +8,19 @@
 
 ## 创建练习项目
 
-准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
+使用支持 Guard 自动构造的配套 CLI 和框架，在空目录执行以下命令。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
 nestix new lesson16
 cd lesson16
+~~~
+
+跟随源码练习时，可改在仓库根目录执行下面这组命令，使用与当前源码一致的 CLI 和框架。需要 Go 1.26.4+、Python 3.10+ 和 macOS 或 Linux。跳过脚本打印的 users 练习。
+
+~~~sh
+TRY_DIR="$HOME/nestix-lesson16" sh scripts/try.sh
+cd "$HOME/nestix-lesson16/shop"
+. ../activate
 ~~~
 
 下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
@@ -88,7 +95,7 @@ func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
 
 ## 把功能接到应用里
 
-模块为方法提供 TokenGuard，入口把 trace 和 observe 注册到所有接口。注册行的前后位置不能把拦截器移到 Guard 之前。
+方法注解自动创建同包的 TokenGuard，入口把 trace 和 observe 注册到所有接口。注册行的前后位置不能把拦截器移到 Guard 之前。
 
 ### 替换 `app.module.go`
 
@@ -100,7 +107,6 @@ import (
 )
 
 var AppModule = nestix.Module{
-	Providers:   []any{TokenGuard{}},
 	Controllers: []any{Controller{}},
 }
 ~~~

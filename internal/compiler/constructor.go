@@ -13,27 +13,8 @@ func (m *Module) constructor(item ast.Expr, provider bool) (*Constructor, error)
 	p := m.Package
 	c := &Constructor{Module: m, Pos: p.Fset.Position(item.Pos())}
 	if f, ok := object(p, item).(*types.Func); ok && f.Pkg() != nil && f.Parent() == f.Pkg().Scope() {
-		sig := f.Signature()
-		results := sig.Results()
-		fallible := provider && results.Len() == 2 && types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())
-		if (results.Len() != 1 && !fallible) || sig.Variadic() || sig.TypeParams().Len() != 0 {
-			want := "one result"
-			if provider {
-				want += " or (T, error)"
-			}
-			return nil, fmt.Errorf("%s: expected non-variadic constructor with %s", f.FullName(), want)
-		}
 		c.Func = f
-		c.Result = results.At(0).Type()
-		c.Params = slices.Collect(sig.Params().Variables())
-		// The application supplies appconfig.Lookup directly through Fx. It
-		// has no module edge or generated index in either layout.
-		if provider && len(c.Params) > 0 {
-			if n, ok := types.Unalias(c.Params[0].Type()).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == framework+"/appconfig" && n.Obj().Name() == "Lookup" {
-				c.Params = c.Params[1:]
-			}
-		}
-		return c, nil
+		return c.signature(f.Signature(), f.FullName(), provider)
 	}
 
 	lit, ok := ast.Unparen(item).(*ast.CompositeLit)
@@ -79,6 +60,9 @@ func (c *Constructor) name() string {
 	if c.Func != nil {
 		return c.Func.Name()
 	}
+	if c.fromSlot {
+		return c.Result.String()
+	}
 	t, _ := receiver(c.Result)
 	return t.Obj().Name()
 }
@@ -116,4 +100,27 @@ func (c *Constructor) expression(q types.Qualifier) (string, error) {
 		fields = append(fields, fmt.Sprintf("%s:d%d", f.Name(), i))
 	}
 	return fmt.Sprintf("func(%s)*%s{return &%s{%s}}", strings.Join(params, ","), typ, typ, strings.Join(fields, ",")), nil
+}
+
+func (c *Constructor) signature(sig *types.Signature, name string, provider bool) (*Constructor, error) {
+	results := sig.Results()
+	fallible := provider && results.Len() == 2 && types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())
+	if (results.Len() != 1 && !fallible) || sig.Variadic() || sig.TypeParams().Len() != 0 {
+		want := "one result"
+		if provider {
+			want += " or (T, error)"
+		}
+		return nil, fmt.Errorf("%s: expected non-variadic constructor with %s", name, want)
+	}
+
+	c.Result = results.At(0).Type()
+	c.Params = slices.Collect(sig.Params().Variables())
+	// The application supplies appconfig.Lookup directly through Fx. It
+	// has no module edge or generated index in either layout.
+	if provider && len(c.Params) > 0 {
+		if n, ok := types.Unalias(c.Params[0].Type()).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == framework+"/appconfig" && n.Obj().Name() == "Lookup" {
+			c.Params = c.Params[1:]
+		}
+	}
+	return c, nil
 }

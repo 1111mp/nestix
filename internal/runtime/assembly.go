@@ -14,16 +14,17 @@ import (
 // Node describes one constructor in dependency-first order. Inputs index
 // earlier nodes, so two modules may independently provide the same Go type.
 type Node struct {
-	New    any
-	Inputs []int
-	Routes func(any) []route.Route
+	GlobalGuard bool
+	New         any
+	Inputs      []int
+	Routes      func(any) []route.Route
 }
 
 func tag(i int) string { return fmt.Sprintf(`name:"nestix%d"`, i) }
 
 // Assembly exposes each value under its own name and all requested interface
 // views. Fx.As and Self share a single constructor call, even for private types.
-func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup) (fx.Option, error) {
+func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, globals *[]route.Guard) (fx.Option, error) {
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
@@ -101,6 +102,18 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup) (fx.
 	// all constructor invokes have run, using the existing Fx instances.
 	if routes != nil {
 		opts = append(opts, fx.Invoke(func() error {
+			var registered []route.Guard
+			for i, node := range nodes {
+				if node.GlobalGuard {
+					if guards[i] == nil || globals == nil {
+						return fmt.Errorf("invalid global guard node %d", i)
+					}
+					registered = append(registered, guards[i])
+				}
+			}
+			if len(registered) > 0 {
+				*globals = slices.Concat(registered, *globals)
+			}
 			for i := range *routes {
 				r := &(*routes)[i]
 				for _, id := range r.GuardNodes {

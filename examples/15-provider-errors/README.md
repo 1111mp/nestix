@@ -1,6 +1,6 @@
 # 15 · 让初始化失败阻止启动
 
-服务只支持英语和法语。若部署时填错语言，希望应用在接收请求前就给出诊断。
+如果只想读取环境变量，请先看[应用配置](../../docs/guides/app-config.md)。这里用语言选择模拟一个可能失败的初始化操作。服务只支持英语和法语。若部署时填错语言，希望应用在接收请求前就给出诊断。
 
 [逐步教程](../../docs/guides/provider-errors.md) · [控制器](controller.go) · [模块](app.module.go) · [入口](main.go)
 
@@ -25,7 +25,7 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 ## 动手改一次
 
-停止后用 HELLO_LANGUAGE=es 启动，查看启动错误，此时没有可用接口。换成 fr 再启动，预期 "Bonjour, Ada!"。若仍收到旧响应，检查是否有另一个进程占用 8080。
+停止后用 HELLO_LANGUAGE=es 启动。查看错误末尾的 `HELLO_LANGUAGE must be en or fr`，这就是 NewGreeting 返回的原因。此时端口没有监听。换成 fr 再启动，预期 "Bonjour, Ada!"。若仍收到旧响应，检查是否有另一个进程占用 8080。
 
 每次先按 Ctrl+C 停止前一个进程。第一条演示启动失败，第二条用于恢复后重试上面的请求。
 

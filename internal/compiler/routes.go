@@ -57,7 +57,8 @@ func annotation(p *packages.Package, doc *ast.CommentGroup, guards *[]guardRef, 
 		if fields[0] == "@UseGuards" {
 			for name := range strings.SplitSeq(strings.TrimPrefix(line, fields[0]), ",") {
 				name = strings.TrimSpace(name)
-				if !token.IsIdentifier(name) || name == "_" {
+				qual, typ, qualified := strings.Cut(name, ".")
+				if !token.IsIdentifier(qual) || qual == "_" || qualified && (!token.IsIdentifier(typ) || !token.IsExported(typ)) {
 					return "", "", at, fmt.Errorf("%s: invalid @UseGuards reference %q", at, name)
 				}
 				*guards = append(*guards, guardRef{name, at})

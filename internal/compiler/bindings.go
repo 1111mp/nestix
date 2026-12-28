@@ -17,7 +17,7 @@ type bindings struct {
 
 func importsOf(m *Module) []string {
 	var ids []string
-	for _, child := range m.Imports {
+	for _, child := range m.scope {
 		ids = append(ids, child.ID)
 	}
 	return ids
@@ -67,7 +67,7 @@ func (g *Graph) restoreBindings(s *Snapshot, dirty map[string]bool) {
 			reverse[child] = append(reverse[child], m.ID)
 		}
 		old, ok := s.Modules[m.ID]
-		if !ok || dirty[m.Package.PkgPath] || !slices.Equal(ids, old.Imports) {
+		if !ok || m.dynamic != nil && dirty[g.Root.Package.PkgPath] || dirty[m.Package.PkgPath] || !slices.Equal(ids, old.Imports) {
 			queue = append(queue, m.ID)
 		}
 	}

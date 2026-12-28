@@ -9,7 +9,7 @@
 | [01 · Hello World](01-hello-world/README.md) | 显式注册控制器、启动、全局前缀 | [main.go](01-hello-world/main.go) |
 | [02 · Controller](02-controller/README.md) | 注解路由和路径参数 | [controller.go](02-controller/controller.go) |
 | [03 · Provider](03-provider/README.md) | 显式注册并调用服务 | [service.go](03-provider/service.go) |
-| [04 · Dependency injection](04-dependency-injection/README.md) | 字段注入与手写构造混用 | [app.module.go](04-dependency-injection/app.module.go) |
+| [04 · Dependency injection](04-dependency-injection/README.md) | 服务之间的字段注入 | [app.module.go](04-dependency-injection/app.module.go) |
 | [05 · Module](05-module/README.md) | 模块内自动发现、显式导入 | [app.module.go](05-module/app.module.go) |
 | [06 · Multiple modules](06-multi-module/README.md) | 导出接口、直接导入与测试替身 | [names](06-multi-module/internal/names/module.go) |
 | [07 · REST API](07-rest-api/README.md) | 内存任务 CRUD、JSON 校验、错误响应 | [controller.go](07-rest-api/controller.go) |
@@ -26,9 +26,10 @@
 | [11-binding](11-binding/README.md) | 检查 JSON 请求体 | [逐步教程](../docs/guides/binding.md) |
 | [12-interceptors](12-interceptors/README.md) | 统一成功响应 | [逐步教程](../docs/guides/interceptors.md) |
 | [13-errors](13-errors/README.md) | 把业务错误转换为 404 | [逐步教程](../docs/guides/errors.md) |
-| [14-app-config](14-app-config/README.md) | 从环境变量读取问候语 | [逐步教程](../docs/guides/app-config.md) |
+| [14-app-config](14-app-config/README.md) | 根模块注册一次，两个模块共享配置 | [逐步教程](../docs/guides/app-config.md) |
 | [15-provider-errors](15-provider-errors/README.md) | 让初始化失败阻止启动 | [逐步教程](../docs/guides/provider-errors.md) |
 | [16-request-lifecycle](16-request-lifecycle/README.md) | 定位请求在哪一步停止 | [逐步教程](../docs/guides/request-lifecycle.md) |
+| [17-dynamic-modules](17-dynamic-modules/README.md) | 编写并注入全局客户端 | [逐步教程](../docs/guides/dynamic-modules.md) |
 
 ## 先跑单测 · Unit tests
 

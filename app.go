@@ -13,6 +13,7 @@ import (
 
 	"github.com/1111mp/nestix/appconfig"
 	adapter "github.com/1111mp/nestix/internal/adapter/gin"
+	"github.com/1111mp/nestix/internal/declaration"
 	"github.com/1111mp/nestix/internal/launch"
 	"github.com/1111mp/nestix/internal/runtime"
 	"github.com/1111mp/nestix/route"
@@ -20,14 +21,18 @@ import (
 )
 
 // Module describes a package-level declaration consumed by the generator.
-type Module struct {
-	Imports     []Module
-	Providers   []any
-	Controllers []any
-	Exports     []any
-}
+type Module = declaration.Module
 
-// Export declares an interface visible to directly importing modules.
+// Value wraps a module option as a zero-input provider. Reference values
+// retain their identity across applications. Use a factory for per-app state.
+func Value[T any](v T) func() T { return func() T { return v } }
+
+// GlobalGuard marks a struct or factory in Module.Providers for application-wide
+// execution. Its dependencies resolve in the declaring module. The generator
+// reads the marker, preserving the original factory in dynamic provider slots.
+func GlobalGuard(provider any) any { return provider }
+
+// Export publishes an exact type to importers, or to all modules if Global.
 func Export[T any]() any { return reflect.TypeFor[T]() }
 
 // NodeV1 and InstallV1 are reserved for the generated main package.
@@ -61,11 +66,15 @@ func New(root Module) *App { return &App{root: root} }
 // Passing nil restores os.LookupEnv. A custom lookup replaces it completely.
 func (a *App) SetConfigLookup(fn appconfig.Lookup) { a.lookup = fn }
 
-// UseGuards appends application-wide guards for all matched endpoints.
+// UseGlobalGuards appends caller-constructed instances after module guards.
+// Module guards run root first, then in breadth-first import and declaration order.
 // Configure before Listen. Guards run after middleware and before binding.
-func (a *App) UseGuards(guards ...route.Guard) {
+func (a *App) UseGlobalGuards(guards ...route.Guard) {
 	a.middleware.Guards = append(a.middleware.Guards, guards...)
 }
+
+// UseGuards is the compatibility spelling of UseGlobalGuards.
+func (a *App) UseGuards(guards ...route.Guard) { a.UseGlobalGuards(guards...) }
 
 // UseInterceptors appends application-wide interceptors in registration order.
 // They wrap route interceptors, input binding, validation and the controller.
@@ -139,7 +148,7 @@ func (a *App) run(ctx context.Context, addr string) error {
 		}
 	}
 	var routes []route.Route
-	options, err := runtime.Assembly(assembly, &routes, a.lookup)
+	options, err := runtime.Assembly(assembly, &routes, a.lookup, &a.middleware.Guards)
 	if err != nil {
 		return err
 	}
