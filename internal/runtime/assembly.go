@@ -61,6 +61,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup) (fx.
 			}
 		}
 	}
+	guards := make([]route.Guard, len(nodes))
 	var opts []fx.Option
 	if needsLookup {
 		opts = append(opts, fx.Supply(lookup))
@@ -87,12 +88,30 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup) (fx.
 		// Force even leaf providers in graph order, before HTTP starts.
 		input := reflect.TypeOf(n.New).Out(0)
 		invoke := reflect.MakeFunc(reflect.FuncOf([]reflect.Type{input}, nil, false), func(args []reflect.Value) []reflect.Value {
-			if n.Routes != nil {
+			if n.Routes == nil {
+				guards[i], _ = args[0].Interface().(route.Guard)
+			} else {
 				*routes = append(*routes, n.Routes(args[0].Interface())...)
 			}
 			return nil
 		})
 		opts = append(opts, fx.Invoke(fx.Annotate(invoke.Interface(), fx.ParamTags(tag(i)))))
+	}
+	// A guard may be registered after its controller. Resolve only after
+	// all constructor invokes have run, using the existing Fx instances.
+	if routes != nil {
+		opts = append(opts, fx.Invoke(func() error {
+			for i := range *routes {
+				r := &(*routes)[i]
+				for _, id := range r.GuardNodes {
+					if id < 0 || id >= len(guards) || guards[id] == nil {
+						return fmt.Errorf("%s: invalid guard node %d", r.Path, id)
+					}
+					r.Guards = append(r.Guards, guards[id])
+				}
+			}
+			return nil
+		}))
 	}
 	return fx.Options(opts...), nil
 }

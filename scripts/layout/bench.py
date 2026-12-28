@@ -205,7 +205,7 @@ def check(tmp):
                 json.loads(spec.read_text())["Replace"].items()}
 
     before = files()
-    assert len(before) == 3
+    assert len(before) == 4
     app = root / "app.module.go"
     original = app.read_text()
     app.write_text(original.replace("Imports:", "Providers: []any{A,B},Imports:") + """

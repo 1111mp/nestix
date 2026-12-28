@@ -125,3 +125,56 @@ func (g *Graph) resolve() error {
 	}
 	return nil
 }
+
+// Match only local results and explicitly imported interface names.
+func (m *Module) guard(ref guardRef) (*Constructor, error) {
+	var candidates []*Constructor
+	var visible types.Type
+	consider := func(t types.Type, c *Constructor) {
+		named, _ := receiver(t)
+		if named != nil && named.Obj().Name() == ref.Name {
+			visible = t
+			candidates = append(candidates, c)
+		}
+	}
+	for _, c := range m.Providers {
+		consider(c.Result, c)
+	}
+	for _, child := range m.Imports {
+		for _, ex := range child.Exports {
+			consider(ex.Type, ex.Provider)
+		}
+	}
+	switch len(candidates) {
+	case 0:
+		return nil, fmt.Errorf("%s: @UseGuards %s: missing or invisible provider; register locally or import the module exporting this interface", ref.Pos, ref.Name)
+	case 1:
+		// Validate the visible contract, not extra methods of a private implementation.
+	default:
+		var labels []string
+		for _, c := range candidates {
+			labels = append(labels, c.label())
+		}
+		return nil, fmt.Errorf("%s: @UseGuards %s: ambiguous providers: %s", ref.Pos, ref.Name, strings.Join(labels, ", "))
+	}
+	c := candidates[0]
+	obj, _, _ := types.LookupFieldOrMethod(visible, false, nil, "CanActivate")
+	fn, ok := obj.(*types.Func)
+	if !ok || !guardSignature(fn.Signature()) {
+		return nil, fmt.Errorf("%s: @UseGuards %s does not implement route.Guard", ref.Pos, ref.Name)
+	}
+	return c, nil
+}
+
+func guardSignature(s *types.Signature) bool {
+	named := func(t types.Type, path, name string) bool {
+		n, ok := types.Unalias(t).(*types.Named)
+		return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == path && n.Obj().Name() == name
+	}
+	p, r := s.Params(), s.Results()
+	return p.Len() == 2 && r.Len() == 2 && !s.Variadic() &&
+		named(p.At(0).Type(), "context", "Context") &&
+		named(p.At(1).Type(), "net/http", "Header") &&
+		types.Identical(r.At(0).Type(), p.At(0).Type()) &&
+		types.Identical(r.At(1).Type(), types.Universe.Lookup("error").Type())
+}
