@@ -12,21 +12,34 @@
 
 **依赖仍须可见。** 宿主模块可以自己提供依赖，也可以直接导入导出该依赖的模块，或使用全局模块的导出。缺失或仅在其他模块私有时，生成失败，开发服务无法加载这次改动。需要调用自定义构造函数时，将函数放入 Providers，框架不会根据函数名猜测构造函数。
 
+[直接比较三个接口](#用三个接口看作用范围) · [直接看模块注入](#用模块注入配置并保护所有接口)
+
+## 怎么选注册方式
+
+只保护 Hello 时在方法上写注解。整个控制器都要登录时把注解移到控制器上。连其他控制器也要登录时才选全局注册。
+
+| 写法 | 谁创建 TokenGuard | 哪些请求要带令牌 |
+|---|---|---|
+| 方法上写 `@UseGuards TokenGuard` | 模块 | 这个方法 |
+| 控制器上写相同注解 | 模块 | 这个控制器的全部方法 |
+| 入口调用 `app.UseGlobalGuards(&TokenGuard{})` | 你在 main 中创建 | 所有匹配的控制器方法 |
+| Providers 中写 `nestix.GlobalGuard(TokenGuard{})` | 声明它的模块 | 所有匹配的控制器方法 |
+
 ## 创建练习项目
 
-使用支持 Guard 自动构造的配套 CLI 和框架，在空目录执行以下命令。
-
-~~~sh
-nestix new lesson10
-cd lesson10
-~~~
-
-跟随源码练习时，可改在仓库根目录执行下面这组命令，使用与当前源码一致的 CLI 和框架。需要 Go 1.26.4+、Python 3.10+ 和 macOS 或 Linux。跳过脚本打印的 users 练习。
+在 Nestix 仓库根目录执行。需要 Go 1.26.4+、Python 3.10+ 和 macOS 或 Linux。脚本用同一份源码安装 CLI 和框架，创建独立的 shop 项目。目录名须未被使用，跳过脚本打印的 users 练习。
 
 ~~~sh
 TRY_DIR="$HOME/nestix-lesson10" sh scripts/try.sh
 cd "$HOME/nestix-lesson10/shop"
 . ../activate
+~~~
+
+已有配套 CLI 和框架时，也可以直接新建项目，和上面的步骤二选一。
+
+~~~sh
+nestix new lesson10
+cd lesson10
 ~~~
 
 下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
@@ -149,6 +162,73 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 
 将 `guard.go` 放到业务模块所在包，按包名修改首行。直接把 `// @UseGuards TokenGuard` 放到目标方法的 HTTP 注解下方。只注册 Provider 不会保护任何接口。若整个控制器都需要认证，把这条注解移到 `@Controller` 下方，避免重复检查。
 
+## 用三个接口看作用范围
+
+保留 Hello，在 controller.go 末尾追加下面的代码。Ping 和 Hello 在同一个控制器，Live 在另一个控制器。两个新方法都不读取参数，用空结构体 EmptyInput 满足处理方法的输入要求。
+
+~~~go
+type EmptyInput struct{}
+
+// @GET /status/ping
+func (c *Controller) Ping(_ context.Context, _ EmptyInput) (string, error) {
+	return "pong", nil
+}
+
+// @Controller /health
+type HealthController struct{}
+
+// @GET /live
+func (c *HealthController) Live(_ context.Context, _ EmptyInput) (string, error) {
+	return "ok", nil
+}
+~~~
+
+将 app.module.go 的 Controllers 一行替换为
+
+~~~go
+Controllers: []any{Controller{}, HealthController{}},
+~~~
+
+每换一种写法，等服务重新启动后，按相同顺序请求这三个接口。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+curl -i http://127.0.0.1:8080/api/hello/status/ping
+curl -i http://127.0.0.1:8080/api/health/live
+~~~
+
+| 不带令牌 | Hello | Ping | Live |
+|---|---|---|---|
+| 保持原来的方法注解 | 401 | 200 | 200 |
+| 移到控制器 | 401 | 401 | 200 |
+| 任一全局写法 | 401 | 401 | 401 |
+
+### 保护整个控制器
+
+删除 Hello 上的 Guard 注解，保留 GET。将 Controller 声明替换为
+
+~~~go
+// @Controller /hello
+// @UseGuards TokenGuard
+type Controller struct{}
+~~~
+
+现在 Ping 也需要令牌。下面的请求应返回 200 和 "pong"。
+
+~~~sh
+curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/status/ping
+~~~
+
+### 在入口手动保护所有控制器
+
+删除控制器上的 Guard 注解。在 main.go 中，设置前缀之后、Listen 之前加入
+
+~~~go
+app.UseGlobalGuards(&TokenGuard{})
+~~~
+
+此时连 Live 都会返回 401。如果健康检查必须公开，保留前一种写法。这里的 TokenGuard 没有依赖，所以可以直接创建；如果它要读取模块配置，按下一节改。
+
 ## 声明顺序
 
 1. 先执行模块注册的全局 Guard，再执行手动实例。在入口调用 `app.UseGlobalGuards(first, second)` 传入全局实例。可多次追加，作用于所有已匹配的控制器方法，包括登录方法。全局检查无法读取后续认证才会产生的身份。
@@ -161,7 +241,7 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 
 ## 用模块注入配置并保护所有接口
 
-沿用上面的项目，移除方法上的 Guard 注解，保留原始 main.go，不再手动传实例。把 app.module.go 替换为以下内容。
+沿用上面的项目，删除所有 Guard 注解和刚才的 app.UseGlobalGuards 调用。把 app.module.go 替换为以下内容。
 
 ~~~go
 package main
@@ -178,7 +258,7 @@ type Settings struct {
 var AppModule = nestix.Module{
 	Imports:     []nestix.Module{appconfig.ForRoot[Settings]()},
 	Providers:   []any{nestix.GlobalGuard(TokenGuard{})},
-	Controllers: []any{Controller{}},
+	Controllers: []any{Controller{}, HealthController{}},
 }
 ~~~
 
@@ -197,7 +277,46 @@ func (g *TokenGuard) CanActivate(ctx context.Context, h http.Header) (context.Co
 }
 ~~~
 
-重启时执行 `DEMO_TOKEN=guest nestix dev`。重复前面的请求，demo 应返回 401，改用 Bearer guest 应返回 200。再删掉 GlobalGuard 所在的 Providers 行，恢复方法注解，配置仍可自动注入，但只保护该方法。模块的 Global 字段只决定导出可见性，不能开启全局认证。
+启动时，ForRoot 读取环境变量并提供 *Settings。模块创建 TokenGuard，把这个指针填入 Config。GlobalGuard 让所有控制器都执行检查。手动写 &TokenGuard{} 会留下空的 Config。
+
+先按 Ctrl+C 停掉旧进程，在项目目录重新启动。
+
+~~~sh
+DEMO_TOKEN=guest nestix dev
+~~~
+
+在另一个终端验证配置和全局范围。
+
+~~~sh
+curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/health/live
+# 401
+curl -i -H 'Authorization: Bearer guest' http://127.0.0.1:8080/api/health/live
+# 200 "ok"
+~~~
+
+### 只让 Hello 使用同一份配置
+
+保留 Imports，删除整行 Providers，恢复 Hello 上的注解。模块仍会自动创建同包的 TokenGuard 并注入 Settings。此时 Live 无凭据也能访问，Hello 仍要求 guest。
+
+如果创建 Guard 时还要做初始化，在 app.module.go 追加构造函数，并在 AppModule 中加上下面的 Providers 字段。保留方法注解。
+
+~~~go
+func NewTokenGuard(cfg *Settings) *TokenGuard {
+	return &TokenGuard{Config: cfg}
+}
+~~~
+
+~~~go
+Providers: []any{NewTokenGuard},
+~~~
+
+普通 Provider 只告诉模块怎么创建对象。删掉方法注解后，三个接口都会放行。想让同一个构造函数负责全局认证，删除注解，把该字段替换为
+
+~~~go
+Providers: []any{nestix.GlobalGuard(NewTokenGuard)},
+~~~
+
+如果再删除提供 Settings 的 Imports 和不再使用的 appconfig 导入，且没有其他可见来源，生成会失败。恢复 Imports 后再启动。模块的 Global 字段控制导出的可见性，不能开启全局认证。
 
 ## 实现与注入
 

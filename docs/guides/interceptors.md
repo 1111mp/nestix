@@ -6,12 +6,33 @@
 
 [完整项目](../../examples/12-interceptors/README.md) · [接入已有项目](#接入已有项目)
 
+[直接比较三个接口](#用三个接口看作用范围) · [直接看模块注入](#用模块提供的配置包装响应)
+
+## 怎么选注册方式
+
+先决定**哪些接口要包装**，再决定**谁负责提供格式配置**。只有一个简单函数时，在 main 里注册即可。需要复用模块里的配置或服务时，用带有 Intercept 方法的结构体。
+
+| 写法 | 谁准备依赖 | 哪些结果会被包装 |
+|---|---|---|
+| `app.UseInterceptorsFor("GET", "/hello/:name", wrap)` | 调用方 | 指定方法和路径模板 |
+| `app.UseGlobalInterceptors(wrap)` | 调用方 | 所有匹配的控制器方法 |
+| 方法上写 `@UseInterceptors Envelope` | 模块 | 这个方法 |
+| 控制器上写相同注解 | 模块 | 这个控制器的全部方法 |
+| Providers 中写 `nestix.GlobalInterceptor(Envelope{})` | 声明它的模块 | 所有匹配的控制器方法 |
+
 ## 创建练习项目
 
-准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
+在 Nestix 仓库根目录执行。需要 Go 1.26.4+、Python 3.10+ 和 macOS 或 Linux。脚本用同一份源码安装 CLI 和框架，创建独立的 shop 项目。目录名须未被使用，跳过脚本打印的 users 练习。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+TRY_DIR="$HOME/nestix-lesson12" sh scripts/try.sh
+cd "$HOME/nestix-lesson12/shop"
+. ../activate
+~~~
+
+已有配套 CLI 和框架时，也可以直接新建项目，和上面的步骤二选一。
+
+~~~sh
 nestix new lesson12
 cd lesson12
 ~~~
@@ -137,33 +158,184 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 [NestJS Interceptors](https://docs.nestjs.com/interceptors) 用 Observable 处理结果。Nestix 使用 Go 的返回值和 error。绑定或校验失败时，控制器不会执行，错误会从 `next()` 逆序传回。原样返回错误可保留默认的 400、413 或 415 响应。详见[请求生命周期](request-lifecycle.md)。
 
-## 由模块注入拦截器（开发版）
+## 用三个接口看作用范围
 
-以下 API 需要包含此功能的 Nestix 框架和 CLI。上方固定版本的练习继续使用函数注册。
-
-例如，要让一个控制器使用模块提供的格式配置，在同包声明实现 `route.HTTPInterceptor` 的结构体。将 `Format{}` 放入模块的 `Providers`，并在控制器的 `@Controller` 旁添加 `// @UseInterceptors Envelope`。若只包装某个接口，就把它放在对应的 HTTP 方法注解旁。移除原有的 wrap 注册，避免重复包装。
+保留 Hello，在 controller.go 末尾追加下面的代码。Ping 和 Hello 在同一个控制器，Live 在另一个控制器。两个新方法都不读取参数，用空结构体 EmptyInput 满足处理方法的输入要求。
 
 ~~~go
-type Format struct{}
+type EmptyInput struct{}
 
-func (*Format) Wrap(value any) any { return map[string]any{"data": value} }
-
-type Envelope struct {
-    Format *Format `inject:""`
+// @GET /status/ping
+func (c *Controller) Ping(_ context.Context, _ EmptyInput) (string, error) {
+	return "pong", nil
 }
 
-func (e *Envelope) Intercept(ctx context.Context, next route.Next) (any, error) {
-    out, err := next()
-    if err != nil {
-        return nil, err
-    }
-    return e.Format.Wrap(out), nil
+// @Controller /health
+type HealthController struct{}
+
+// @GET /live
+func (c *HealthController) Live(_ context.Context, _ EmptyInput) (string, error) {
+	return "ok", nil
 }
 ~~~
 
-同包的 Envelope 可由宿主模块自动构造，也可显式注册工厂。跨包使用时，导入提供方模块并导出对应类型，再通过注解文件中的包名或别名引用它。框架在启动时构造实例，多次请求会并发使用它。
+将 app.module.go 的 Controllers 一行替换为
 
-要覆盖整个应用，在静态或动态模块的 Providers 中添加 `nestix.GlobalInterceptor(Envelope{})` 或 `nestix.GlobalInterceptor(NewEnvelope)`。依赖从声明模块解析。已有函数可用 `app.UseGlobalInterceptors(wrap)` 注册，原来的 `app.UseInterceptors(wrap)` 仍然有效。
+~~~go
+Controllers: []any{Controller{}, HealthController{}},
+~~~
+
+每换一种写法，等服务重新启动后，按相同顺序请求这三个接口。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+curl -i http://127.0.0.1:8080/api/hello/status/ping
+curl -i http://127.0.0.1:8080/api/health/live
+~~~
+
+| 注册位置 | Hello | Ping | Live |
+|---|---|---|---|
+| 原来的精确路径或 Hello 方法注解 | {"data":"Hello, Ada!"} | "pong" | "ok" |
+| Controller 注解 | {"data":"Hello, Ada!"} | {"data":"pong"} | "ok" |
+| 任一全局写法 | {"data":"Hello, Ada!"} | {"data":"pong"} | {"data":"ok"} |
+
+### 让现有函数包装所有接口
+
+把 main.go 中的 UseInterceptorsFor 那一行替换为
+
+~~~go
+app.UseGlobalInterceptors(wrap)
+~~~
+
+现在 Live 也返回带 data 的对象。旧写法 `app.UseInterceptors(wrap)` 效果相同。两行都写会包装两次。
+
+## 用模块提供的配置包装响应
+
+假设返回字段由团队统一配置。把字段名放在 Format 中，让模块把 Format 交给 Envelope。**提供 Format 解决的是字段名从哪里来，注解指定哪些接口使用它。**
+
+### 第一步，删除入口的函数注册
+
+删除 main.go 中的 UseGlobalInterceptors 调用，也不要保留 UseInterceptorsFor。保留创建应用、设置前缀和 Listen。此时三个接口都返回原始字符串。
+
+### 第二步，替换 interceptor.go
+
+~~~go
+package main
+
+import (
+	"context"
+
+	"github.com/1111mp/nestix/route"
+)
+
+type Format struct {
+	Field string
+}
+
+func NewFormat() *Format {
+	return &Format{Field: "data"}
+}
+
+type Envelope struct {
+	Format *Format `inject:""`
+}
+
+func (e *Envelope) Intercept(ctx context.Context, next route.Next) (any, error) {
+	value, err := next()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{e.Format.Field: value}, nil
+}
+~~~
+
+原来的 wrap 把字段名写死了。现在 Intercept 从 e.Format.Field 读取它。请求到来时，next() 拿到下游结果，只有成功时才会使用这个字段名。
+
+### 第三步，替换 app.module.go
+
+~~~go
+package main
+
+import "github.com/1111mp/nestix"
+
+var AppModule = nestix.Module{
+	Providers:   []any{NewFormat},
+	Controllers: []any{Controller{}, HealthController{}},
+}
+~~~
+
+NewFormat 是构造函数，交给模块时不加括号。此时还没有接口使用 Envelope，Hello 仍返回字符串。
+
+### 第四步，只给 Hello 加注解
+
+替换 controller.go 中原有的 Hello 方法，保留其他声明。
+
+~~~go
+// @GET /:name
+// @UseInterceptors Envelope
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	return "Hello, " + in.Name + "!", nil
+}
+~~~
+
+模块能自动创建同包的 Envelope。启动时它调用 NewFormat，把返回的 *Format 填入带 inject 标签的字段。无需在 main 中手动创建 Envelope。删除 NewFormat 注册且没有其他可见的 *Format 时，生成会失败。
+
+把 NewFormat 中的 "data" 改成 "result"，保存后再试。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+# 200 {"result":"Hello, Ada!"}
+curl -i http://127.0.0.1:8080/api/hello/status/ping
+# 200 "pong"
+~~~
+
+这说明字段名来自模块，生效范围来自方法注解。接下来把字段名改回 "data"。
+
+### 扩大到整个控制器
+
+删除 Hello 上的拦截器注解，保留 GET。替换 Controller 声明。
+
+~~~go
+// @Controller /hello
+// @UseInterceptors Envelope
+type Controller struct{}
+~~~
+
+现在 Ping 也有 data，Live 仍是字符串。若忘了删除方法注解，Hello 会得到两层 data。
+
+### 让整个应用使用模块配置
+
+删除控制器上的拦截器注解，将 app.module.go 中的 Providers 替换为
+
+~~~go
+Providers: []any{NewFormat, nestix.GlobalInterceptor(Envelope{})},
+~~~
+
+再请求 Live，应得到 `{"data":"ok"}`。这里写 Envelope{} 告诉模块要创建哪种拦截器，依赖仍由模块填入。普通的 Providers 声明不会让所有请求自动经过它。
+
+### 已经有构造函数时怎么写
+
+在 interceptor.go 末尾追加
+
+~~~go
+func NewEnvelope(format *Format) *Envelope {
+	return &Envelope{Format: format}
+}
+~~~
+
+如果只包装 Hello，恢复第四步的方法注解，并使用普通注册。
+
+~~~go
+Providers: []any{NewFormat, NewEnvelope},
+~~~
+
+如果全部接口都要包装，删除注解并改用全局注册。
+
+~~~go
+Providers: []any{NewFormat, nestix.GlobalInterceptor(NewEnvelope)},
+~~~
+
+两种写法都由模块把 NewFormat 的结果传给 NewEnvelope。跨模块时由提供方导出依赖，使用方导入该模块。多个请求会共享实例，单次请求的数据应放在局部变量里。
 
 ### 混用顺序
 
