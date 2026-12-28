@@ -109,6 +109,19 @@ func implementsGuard(t types.Type) bool {
 	return ok && guardSignature(fn.Signature())
 }
 
+func implementsInterceptor(t types.Type) bool {
+	obj, _, _ := types.LookupFieldOrMethod(t, false, nil, "Intercept")
+	fn, ok := obj.(*types.Func)
+	if !ok {
+		return false
+	}
+	s := fn.Signature()
+	p, r := s.Params(), s.Results()
+	return !s.Variadic() && p.Len() == 2 && r.Len() == 2 &&
+		namedType(p.At(0).Type(), "context", "Context") && namedType(p.At(1).Type(), framework+"/route", "Next") &&
+		types.Identical(r.At(0).Type(), types.Universe.Lookup("any").Type()) && types.Identical(r.At(1).Type(), types.Universe.Lookup("error").Type())
+}
+
 func implementsFilter(t types.Type) bool {
 	obj, _, _ := types.LookupFieldOrMethod(t, false, nil, "Catch")
 	fn, ok := obj.(*types.Func)
@@ -138,6 +151,7 @@ func (g *Graph) bindComponents(routes map[*Constructor][]endpoint) ([]*Construct
 					valid                func(types.Type) bool
 				}{
 					{r.guards, "@UseGuards", "route.Guard", implementsGuard},
+					{r.interceptors, "@UseInterceptors", "route.HTTPInterceptor", implementsInterceptor},
 					{r.filters, "@UseFilters", "route.ExceptionFilter", implementsFilter},
 				} {
 					for _, ref := range group.refs {

@@ -32,6 +32,10 @@ func Value[T any](v T) func() T { return func() T { return v } }
 // reads the marker, preserving the original factory in dynamic provider slots.
 func GlobalGuard(provider any) any { return provider }
 
+// GlobalInterceptor marks a provider for app-wide interception. Dependencies
+// resolve in the declaring module, as for GlobalGuard.
+func GlobalInterceptor(provider any) any { return provider }
+
 // GlobalFilter marks a struct or factory for app-wide exception handling.
 // Dependencies resolve in the declaring module, as for GlobalGuard.
 func GlobalFilter(provider any) any { return provider }
@@ -86,9 +90,15 @@ func (a *App) UseGlobalFilters(filters ...route.ExceptionFilter) {
 	a.middleware.Filters = append(a.middleware.Filters, filters...)
 }
 
-// UseInterceptors appends application-wide interceptors in registration order.
-// They wrap route interceptors, input binding, validation and the controller.
+// UseInterceptors is the compatibility spelling of UseGlobalInterceptors.
 func (a *App) UseInterceptors(chain ...route.Interceptor) {
+	a.UseGlobalInterceptors(chain...)
+}
+
+// UseGlobalInterceptors appends functions after module interceptors in call order.
+// They wrap controller and method annotations, then UseInterceptorsFor,
+// input binding, validation and the controller.
+func (a *App) UseGlobalInterceptors(chain ...route.Interceptor) {
 	a.middleware.Interceptors = append(a.middleware.Interceptors, chain...)
 }
 
@@ -158,7 +168,7 @@ func (a *App) run(ctx context.Context, addr string) error {
 		}
 	}
 	var routes []route.Route
-	options, err := runtime.Assembly(assembly, &routes, a.lookup, &a.middleware.Guards, &a.middleware.Filters)
+	options, err := runtime.Assembly(assembly, &routes, a.lookup, &a.middleware.Guards, &a.middleware.Filters, &a.middleware.Interceptors)
 	if err != nil {
 		return err
 	}

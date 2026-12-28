@@ -154,9 +154,15 @@ func TestFilterDiagnostics(t *testing.T) {
 }
 
 func TestFilterSnapshot(t *testing.T) {
+	checkComponentSnapshot(t, "Filter")
+}
+
+func checkComponentSnapshot(t *testing.T, kind string) {
+	t.Helper()
 	dir := guardFixture(t)
 	const file = "orders/module.go"
 	source := strings.NewReplacer("COMMON", "// @UseGuards Tenant", "METHOD", "//", `"net/http"`, `"net/http"; "github.com/1111mp/nestix/route"`).Replace(guardModule) + `
+func (*Tenant) Intercept(context.Context,route.Next)(any,error){return nil,nil}
 func (*Tenant) Catch(context.Context,error)(*route.Error,bool){return nil,false}
 `
 	write(t, dir, file, source)
@@ -171,7 +177,7 @@ func (*Tenant) Catch(context.Context,error)(*route.Error,bool){return nil,false}
 	for _, enabled := range []bool{true, false} {
 		next := source
 		if enabled {
-			next = strings.Replace(source, "// @POST", "// @UseFilters Tenant\n// @POST", 1)
+			next = strings.Replace(source, "// @POST", "// @Use"+kind+"s Tenant\n// @POST", 1)
 		}
 		write(t, dir, file, next)
 		for _, edit := range []string{file, "main.go"} {
@@ -186,10 +192,10 @@ func (*Tenant) Catch(context.Context,error)(*route.Error,bool){return nil,false}
 				}
 				found := false
 				for _, src := range files {
-					found = found || strings.Contains(string(src), "WithFilterNodes(")
+					found = found || strings.Contains(string(src), "With"+kind+"Nodes(")
 				}
 				if found != enabled {
-					t.Fatalf("stale filter after %s: %v", edit, found)
+					t.Fatalf("stale %s after %s: %v", kind, edit, found)
 				}
 			}
 		}
