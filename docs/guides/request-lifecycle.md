@@ -185,3 +185,7 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 ---
 
 [指南目录](README.md) · 上一篇 [Provider 初始化错误](provider-errors.md) · 下一篇 [应用配置](app-config.md)
+
+### 错误什么时候进入 Filter？
+
+Guard 拒绝请求时，拦截器还没开始执行，错误可以直接进入[异常过滤器](filters.md)。绑定校验或控制器返回错误时，先由已经进入的拦截器从内向外处理。如果拦截器返回成功结果，Filter 不会运行。如果它改写并继续返回错误，Filter 收到的是改写后的错误。中间件自身的 panic 不进入这条处理链。
