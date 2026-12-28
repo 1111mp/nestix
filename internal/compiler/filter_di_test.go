@@ -8,12 +8,6 @@ import (
 
 func TestFilterDI(t *testing.T) {
 	dir := fixture(t)
-	app, err := filepath.Abs("../../app.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := strings.Replace(readSource(t, app), "return a.handler(routes)", "h,e:=a.handler(routes); Probe=h;return h,e", 1)
-	write(t, dir, ".probe/app.go", src+"\nvar Probe http.Handler\n")
 	write(t, dir, "orders/module.go", `package orders
 import(
  "context"
@@ -133,7 +127,7 @@ func TestFilters(t *testing.T){
  check(x,"one","mapper","x method controller last instance dynamic x-static mapper")
 }
 `)
-	checkListenOverlay(t, dir, 2, map[string]string{app: filepath.Join(dir, ".probe/app.go")})
+	checkHTTPAssembly(t, dir, 2)
 }
 
 func TestFilterDiagnostics(t *testing.T) {

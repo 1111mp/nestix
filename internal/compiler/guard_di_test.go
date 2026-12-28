@@ -6,17 +6,8 @@ import (
 	"testing"
 )
 
-// Capture each built handler before the deliberately invalid listen address.
-// No production accessors, shared ports or timing assumptions.
 func TestGuardDI(t *testing.T) {
 	dir := fixture(t)
-	app, err := filepath.Abs("../../app.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const hook = "return a.handler(routes)"
-	src := strings.Replace(readSource(t, app), hook, `h,e:=a.handler(routes); Probe=h;return h,e`, 1)
-	write(t, dir, ".probe/app.go", src+"\nvar Probe http.Handler\n")
 	write(t, dir, "security/module.go", `package security
 import(
  "context"
@@ -108,7 +99,7 @@ func TestHandlers(t *testing.T){
  check(x,"/a","root x x2 shared instance legacy x3 factory x4")
 }
 `)
-	checkListenOverlay(t, dir, 2, map[string]string{app: filepath.Join(dir, ".probe/app.go")})
+	checkHTTPAssembly(t, dir, 2)
 }
 
 func TestGuardVisibilityReload(t *testing.T) {
