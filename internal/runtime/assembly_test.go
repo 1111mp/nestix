@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/1111mp/nestix/route"
@@ -29,7 +30,7 @@ func TestAssembly(t *testing.T) {
 		}, Inputs: []int{0, 0, 0, 0, 1}},
 	}
 	for i := 1; i <= 2; i++ {
-		opt, err := Assembly(nodes, nil, nil, nil, nil)
+		opt, err := Assembly(nodes, nil, nil, nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +54,7 @@ func TestInvalidAssembly(t *testing.T) {
 		{{New: func() (int, error) { return 0, nil }, Routes: func(any) []route.Route { return nil }}},
 		{{New: func() int { return 0 }}, {New: func(first) int { return 0 }, Inputs: []int{0}}},
 	} {
-		if _, err := Assembly(nodes, nil, nil, nil, nil); err == nil {
+		if _, err := Assembly(nodes, nil, nil, nil, nil, nil); err == nil {
 			t.Fatal("accepted invalid node")
 		}
 	}
@@ -74,7 +75,7 @@ func TestGuardNodes(t *testing.T) {
 			{New: func() int { return 0 }, Routes: func(any) []route.Route { return []route.Route{{Path: "/test", GuardNodes: []int{id, id}}} }},
 			{New: func() *guard { calls++; return g }},
 		}
-		opt, err := Assembly(nodes, &routes, nil, nil, nil)
+		opt, err := Assembly(nodes, &routes, nil, nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,6 +88,28 @@ func TestGuardNodes(t *testing.T) {
 		}
 		if err != nil || calls != 1 || len(routes) != 1 || len(routes[0].Guards) != 2 || routes[0].Guards[0] != g || routes[0].Guards[1] != g {
 			t.Fatal(err, calls, routes)
+		}
+	}
+}
+
+type nilInterceptor struct{}
+
+func (*nilInterceptor) Intercept(context.Context, route.Next) (any, error) { panic("unexpected call") }
+
+func TestNilInterceptorProvider(t *testing.T) {
+	for _, factory := range []any{
+		func() *nilInterceptor { return nil },
+		func() route.Interceptor { return nil },
+		func() route.HTTPInterceptor { return (*nilInterceptor)(nil) },
+	} {
+		var routes []route.Route
+		var global []route.Interceptor
+		opt, err := Assembly([]Node{{New: factory, GlobalInterceptor: true}}, &routes, nil, nil, nil, &global)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fx.New(fx.NopLogger, opt).Err(); err == nil || !strings.Contains(err.Error(), "invalid global interceptor node") {
+			t.Fatalf("factory %T: %v", factory, err)
 		}
 	}
 }

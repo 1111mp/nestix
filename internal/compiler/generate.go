@@ -232,6 +232,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 					offset = end
 				}
 				emitNodes("Guard", len(r.guards))
+				emitNodes("Interceptor", len(r.interceptors))
 				emitNodes("Filter", len(r.filters))
 				fmt.Fprintln(body, ",")
 			}

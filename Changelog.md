@@ -6,7 +6,7 @@
 
 - 新增[动态模块](docs/guides/dynamic-modules.md)。通过 Global 共享显式导出的依赖，支持第三方模块使用 ForRoot 和 ForRootAsync 注册值或强类型工厂。
 
-- 新增[全局和单路由拦截器](docs/guides/interceptors.md)。通过 `App.UseInterceptors` 和 `App.UseInterceptorsFor` 在 Guard 放行后包裹参数绑定、校验和控制器调用，可转换结果、传播错误或短路。重复调用 `next()` 只执行一次绑定、校验和业务调用。
+- 新增[拦截器](docs/guides/interceptors.md)。支持模块注入的 `nestix.GlobalInterceptor`、控制器和方法 `@UseInterceptors`、应用 `App.UseGlobalInterceptors`，兼容 `App.UseInterceptors` 和 `App.UseInterceptorsFor`。 在 Guard 放行后包裹参数绑定、校验和控制器调用，可转换结果、传播错误或短路。重复调用 `next()` 只执行一次绑定、校验和业务调用。
 - 新增 [Guard](docs/guides/guards.md)。同包局部 Guard 支持免注册和字段注入。通过 `nestix.GlobalGuard` 注册由模块注入依赖的全局 Guard，或用 `App.UseGlobalGuards` 传入实例（兼容 `UseGuards`）。通过 `@UseGuards` 按全局、控制器、方法顺序检查请求，拒绝时跳过绑定。Shop 演示独立会话、Bearer 与 CSRF 防护。
 - 新增[应用配置](docs/guides/app-config.md)。根模块通过 `appconfig.ForRoot[T]()` 注册一次，各模块直接注入 `*T`。支持嵌套结构体和 .env，环境变量优先。保留 `Load` 和 `Lookup`。配置错误在监听前返回，不输出配置值。
 - 新增[全局和单路由中间件](docs/guides/middleware.md)。使用 `App.Use` 和 `App.UseFor` 注册 Gin 处理函数，可在绑定前短路请求。

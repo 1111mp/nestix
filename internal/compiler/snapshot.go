@@ -38,9 +38,9 @@ type sourcePackage struct {
 }
 
 type routeSummary struct {
-	Guards, Filters    []componentRef
-	Path, Method, Verb string
-	Pos                token.Position
+	Guards, Filters, Interceptors []componentRef
+	Path, Method, Verb            string
+	Pos                           token.Position
 }
 
 func (s *Snapshot) capture(dir string, g *Graph) {
@@ -247,7 +247,7 @@ func (g *Graph) controllerRoutes(p *packages.Package, t *types.Named, ptr bool) 
 				return discover(p, t, ptr)
 			}
 			dto := fn.Signature().Params().At(1).Type().Underlying().(*types.Struct)
-			result = append(result, endpoint{r.Path, r.Method, r.Verb, r.Pos, dto, r.Guards, r.Filters})
+			result = append(result, endpoint{r.Path, r.Method, r.Verb, r.Pos, dto, r.Guards, r.Filters, r.Interceptors})
 		}
 		g.snapshot.Routes[key] = g.priorRoutes[key]
 		return result, nil
@@ -256,7 +256,7 @@ func (g *Graph) controllerRoutes(p *packages.Package, t *types.Named, ptr bool) 
 	if err == nil {
 		var summary []routeSummary
 		for _, r := range rs {
-			summary = append(summary, routeSummary{r.guards, r.filters, r.path, r.method, r.verb, r.pos})
+			summary = append(summary, routeSummary{r.guards, r.filters, r.interceptors, r.path, r.method, r.verb, r.pos})
 		}
 		g.snapshot.Routes[key] = summary
 	}

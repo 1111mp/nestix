@@ -20,10 +20,10 @@ type componentRef struct {
 }
 
 type endpoint struct {
-	path, method, verb string
-	pos                token.Position
-	dto                *types.Struct
-	guards, filters    []componentRef
+	path, method, verb            string
+	pos                           token.Position
+	dto                           *types.Struct
+	guards, filters, interceptors []componentRef
 }
 
 func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, token.Position] {
@@ -49,16 +49,21 @@ func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, t
 }
 
 // Accept one path annotation plus ordered, repeatable component declarations.
-func annotation(p *packages.Package, doc *ast.CommentGroup, guards, filters *[]componentRef, allowed ...string) (string, string, token.Position, error) {
+func annotation(p *packages.Package, doc *ast.CommentGroup, guards, filters, interceptors *[]componentRef, allowed ...string) (string, string, token.Position, error) {
 	var value, name string
 	var pos token.Position
 	for line, at := range annotations(p, doc) {
 		fields := strings.Fields(line)
-		if fields[0] == "@UseGuards" || fields[0] == "@UseFilters" {
-			refs := guards
-			if fields[0] == "@UseFilters" {
-				refs = filters
-			}
+		var refs *[]componentRef
+		switch fields[0] {
+		case "@UseGuards":
+			refs = guards
+		case "@UseFilters":
+			refs = filters
+		case "@UseInterceptors":
+			refs = interceptors
+		}
+		if refs != nil {
 			for name := range strings.SplitSeq(strings.TrimPrefix(line, fields[0]), ",") {
 				name = strings.TrimSpace(name)
 				qual, typ, qualified := strings.Cut(name, ".")
@@ -155,7 +160,7 @@ func signature(f *types.Func) bool {
 }
 
 func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error) {
-	var common, commonFilters []componentRef
+	var common, commonFilters, commonInterceptors []componentRef
 	var prefix string
 	var routes []endpoint
 	for _, file := range p.Syntax {
@@ -175,7 +180,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 						doc = d.Doc
 					}
 					var err error
-					_, prefix, _, err = annotation(p, doc, &common, &commonFilters, "@Controller")
+					_, prefix, _, err = annotation(p, doc, &common, &commonFilters, &commonInterceptors, "@Controller")
 					if err != nil {
 						return nil, err
 					}
@@ -192,13 +197,16 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 				if recv != t {
 					continue
 				}
-				var guards, filters []componentRef
-				tag, sub, at, err := annotation(p, d.Doc, &guards, &filters, "@GET", "@POST", "@PUT", "@DELETE")
+				var guards, filters, interceptors []componentRef
+				tag, sub, at, err := annotation(p, d.Doc, &guards, &filters, &interceptors, "@GET", "@POST", "@PUT", "@DELETE")
 				if err != nil {
 					return nil, err
 				}
 				if sub == "" && len(guards) > 0 {
 					return nil, fmt.Errorf("%s: @UseGuards requires HTTP annotation", guards[0].Pos)
+				}
+				if sub == "" && len(interceptors) > 0 {
+					return nil, fmt.Errorf("%s: @UseInterceptors requires HTTP annotation", interceptors[0].Pos)
 				}
 				if sub == "" && len(filters) > 0 {
 					return nil, fmt.Errorf("%s: @UseFilters requires HTTP annotation", filters[0].Pos)
@@ -210,7 +218,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 					return nil, fmt.Errorf("%s: %s: expected accessible exported handler (context.Context, struct DTO) (result, error)", at, f.FullName())
 				}
 				dto := f.Signature().Params().At(1).Type().Underlying().(*types.Struct)
-				routes = append(routes, endpoint{guards: guards, filters: filters, dto: dto, path: sub, method: f.Name(), verb: tag[1:], pos: at})
+				routes = append(routes, endpoint{guards: guards, filters: filters, interceptors: interceptors, dto: dto, path: sub, method: f.Name(), verb: tag[1:], pos: at})
 			}
 		}
 	}
@@ -226,6 +234,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 			joined += "/"
 		}
 		routes[i].path = joined
+		routes[i].interceptors = slices.Concat(commonInterceptors, r.interceptors)
 		routes[i].filters = slices.Concat(commonFilters, r.filters)
 		routes[i].guards = slices.Concat(common, r.guards)
 	}

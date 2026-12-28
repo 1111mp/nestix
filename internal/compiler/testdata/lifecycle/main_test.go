@@ -65,6 +65,7 @@ func TestLifecycle(t *testing.T) {
 		}
 		return out, err
 	})
+	a.UseGlobalInterceptors(orders.Label("app").Intercept)
 	a.UseGlobalFilters(globalFilter{})
 	a.SetErrorMapper(func(err error) *route.Error {
 		orders.Record("mapper")
@@ -79,17 +80,22 @@ func TestLifecycle(t *testing.T) {
 	}
 
 	const valid = `{"name":"Ada"}`
-	const start = "middleware guard outer inner "
-	const failure = start + "bind controller inner-error outer-out "
+	const prefix = "middleware guard root dynamic outer app class "
+	const suffix = "class-out app-out outer-out dynamic-out root-out "
+	const start = prefix + "method inner "
+	const failed = "inner-error method-out " + suffix
+	const failure = start + "bind controller " + failed
 	for _, tc := range []struct {
 		scenario, body  string
 		status          int
 		response, trace string
 	}{
-		{"ok", valid, 200, `"Ada"`, start + "bind controller inner-out outer-out end"},
+		{"ok", valid, 200, `"Ada"`, start + "bind controller inner-out method-out " + suffix + "end"},
+		{"short", "{", 200, `"cached"`, prefix + "short " + suffix + "end"},
+		{"reject", "{", 409, `{"code":"REJECTED"}`, prefix + "reject " + suffix + "local end"},
 		{"deny", "{", 403, `{"code":"DENIED"}`, "middleware guard local end"},
-		{"malformed", "{", 400, `{"code":"INVALID_ARGUMENT"}`, start + "inner-error outer-out local end"},
-		{"invalid", "{}", 400, `{"code":"INVALID_ARGUMENT"}`, start + "bind inner-error outer-out local end"},
+		{"malformed", "{", 400, `{"code":"INVALID_ARGUMENT"}`, start + failed + "local end"},
+		{"invalid", "{}", 400, `{"code":"INVALID_ARGUMENT"}`, start + "bind " + failed + "local end"},
 		{"fail", valid, 409, `{"code":"CONFLICT"}`, failure + "local end"},
 		{"catch", valid, 200, `"handled"`, failure + "end"},
 		{"rethrow", valid, 422, `{"code":"WRAPPED"}`, failure + "local global end"},
@@ -110,5 +116,20 @@ func TestLifecycle(t *testing.T) {
 				t.Fatalf("got %d %q [%s], want %d %q [%s]", w.Code, w.Body.String(), got, tc.status, tc.response, tc.trace)
 			}
 		})
+	}
+}
+
+func TestControllerScope(t *testing.T) {
+	a := app.New(Root)
+	var addr *net.AddrError
+	if err := a.Listen("success"); !errors.As(err, &addr) {
+		t.Fatal(err)
+	}
+	orders.Trace = nil
+	w := httptest.NewRecorder()
+	app.Probe.ServeHTTP(w, httptest.NewRequest("GET", "/orders/list", nil))
+	const want = "guard root dynamic class list class-out dynamic-out root-out"
+	if got := strings.Join(orders.Trace, " "); got != want || w.Code != 200 || w.Body.String() != `"listed"` {
+		t.Fatalf("got %d %q [%s], want [%s]", w.Code, w.Body.String(), got, want)
 	}
 }

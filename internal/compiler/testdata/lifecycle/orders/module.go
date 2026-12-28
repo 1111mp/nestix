@@ -51,12 +51,49 @@ func (*Local) Catch(ctx context.Context, err error) (*route.Error, bool) {
 	return nil, false
 }
 
+type Label string
+
+func (l Label) Intercept(_ context.Context, next route.Next) (any, error) {
+	Record(string(l))
+	out, err := next()
+	Record(string(l) + "-out")
+	return out, err
+}
+
+type Settings struct{ Label Label }
+
+func NewSettings() *Settings { return &Settings{Label: "class"} }
+
+type Class struct {
+	Settings *Settings `inject:""`
+}
+
+func (c *Class) Intercept(ctx context.Context, next route.Next) (any, error) {
+	return c.Settings.Label.Intercept(ctx, next)
+}
+
+type Method struct{}
+
+func (*Method) Intercept(ctx context.Context, next route.Next) (any, error) {
+	switch ctx.Value(Key{}) {
+	case "short":
+		Record("short")
+		return "cached", nil
+	case "reject":
+		Record("reject")
+		return nil, &route.Error{Status: 409, Code: "REJECTED"}
+	}
+	return Label("method").Intercept(ctx, next)
+}
+
 // @Controller /orders
+// @UseInterceptors Class
 // @UseGuards Guard
 type Orders struct{}
 
 // @POST /create
 // @UseFilters Local
+// @UseInterceptors Method
 func (*Orders) Create(ctx context.Context, in Input) (string, error) {
 	Record("controller")
 	switch ctx.Value(Key{}) {
@@ -71,4 +108,10 @@ func (*Orders) Create(ctx context.Context, in Input) (string, error) {
 	}
 }
 
-var Module = app.Module{Controllers: []any{Orders{}}}
+var Module = app.Module{Providers: []any{NewSettings}, Controllers: []any{Orders{}}}
+
+// @GET /list
+func (*Orders) List(context.Context, struct{}) (string, error) {
+	Record("list")
+	return "listed", nil
+}

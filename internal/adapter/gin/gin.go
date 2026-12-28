@@ -78,7 +78,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			r.Filters = slices.Concat(mw.Filters, r.Filters)
 		}
 		key := Endpoint{method, path}
-		chain := slices.Concat(mw.Interceptors, pendingInterceptors[key])
+		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
 		if err := register(group, method, path, r, mapper, pending[key], chain); err != nil {
 			return nil, err

@@ -137,6 +137,46 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 [NestJS Interceptors](https://docs.nestjs.com/interceptors) 用 Observable 处理结果。Nestix 使用 Go 的返回值和 error。绑定或校验失败时，控制器不会执行，错误会从 `next()` 逆序传回。原样返回错误可保留默认的 400、413 或 415 响应。详见[请求生命周期](request-lifecycle.md)。
 
+## 由模块注入拦截器（开发版）
+
+以下 API 需要包含此功能的 Nestix 框架和 CLI。上方固定版本的练习继续使用函数注册。
+
+例如，要让一个控制器使用模块提供的格式配置，在同包声明实现 `route.HTTPInterceptor` 的结构体。将 `Format{}` 放入模块的 `Providers`，并在控制器的 `@Controller` 旁添加 `// @UseInterceptors Envelope`。若只包装某个接口，就把它放在对应的 HTTP 方法注解旁。移除原有的 wrap 注册，避免重复包装。
+
+~~~go
+type Format struct{}
+
+func (*Format) Wrap(value any) any { return map[string]any{"data": value} }
+
+type Envelope struct {
+    Format *Format `inject:""`
+}
+
+func (e *Envelope) Intercept(ctx context.Context, next route.Next) (any, error) {
+    out, err := next()
+    if err != nil {
+        return nil, err
+    }
+    return e.Format.Wrap(out), nil
+}
+~~~
+
+同包的 Envelope 可由宿主模块自动构造，也可显式注册工厂。跨包使用时，导入提供方模块并导出对应类型，再通过注解文件中的包名或别名引用它。框架在启动时构造实例，多次请求会并发使用它。
+
+要覆盖整个应用，在静态或动态模块的 Providers 中添加 `nestix.GlobalInterceptor(Envelope{})` 或 `nestix.GlobalInterceptor(NewEnvelope)`。依赖从声明模块解析。已有函数可用 `app.UseGlobalInterceptors(wrap)` 注册，原来的 `app.UseInterceptors(wrap)` 仍然有效。
+
+### 混用顺序
+
+Guard 放行后按以下顺序进入，每次声明都会执行一次。
+
+1. 模块全局拦截器。根模块优先，随后按导入广度和模块内声明顺序执行。
+2. 应用全局函数。UseGlobalInterceptors 和 UseInterceptors 共用注册顺序。
+3. 控制器的 @UseInterceptors。
+4. 方法的 @UseInterceptors。两层注解均支持逗号列表和多行声明，按书写顺序执行。
+5. UseInterceptorsFor 注册的精确路由函数。
+
+最内层的 next 执行绑定、校验和控制器。结果或错误按相反顺序返回。任一层直接返回就会跳过剩余内层。仍未处理的错误交给[异常过滤器](filters.md)。
+
 ---
 
 [指南目录](README.md) · 上一篇 [守卫](guards.md) · 下一篇 [依赖注入](dependency-injection.md)

@@ -14,18 +14,19 @@ import (
 // Node describes one constructor in dependency-first order. Inputs index
 // earlier nodes, so two modules may independently provide the same Go type.
 type Node struct {
-	GlobalGuard  bool
-	GlobalFilter bool
-	New          any
-	Inputs       []int
-	Routes       func(any) []route.Route
+	GlobalGuard       bool
+	GlobalFilter      bool
+	GlobalInterceptor bool
+	New               any
+	Inputs            []int
+	Routes            func(any) []route.Route
 }
 
 func tag(i int) string { return fmt.Sprintf(`name:"nestix%d"`, i) }
 
 // Assembly exposes each value under its own name and all requested interface
 // views. Fx.As and Self share a single constructor call, even for private types.
-func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, globals *[]route.Guard, globalFilters *[]route.ExceptionFilter) (fx.Option, error) {
+func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, globals *[]route.Guard, globalFilters *[]route.ExceptionFilter, globalInterceptors *[]route.Interceptor) (fx.Option, error) {
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
@@ -63,6 +64,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			}
 		}
 	}
+	interceptors := make([]route.Interceptor, len(nodes))
 	filters := make([]route.ExceptionFilter, len(nodes))
 	guards := make([]route.Guard, len(nodes))
 	var opts []fx.Option
@@ -92,6 +94,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		input := reflect.TypeOf(n.New).Out(0)
 		invoke := reflect.MakeFunc(reflect.FuncOf([]reflect.Type{input}, nil, false), func(args []reflect.Value) []reflect.Value {
 			if n.Routes == nil {
+				if v, ok := args[0].Interface().(route.HTTPInterceptor); ok {
+					interceptors[i] = interceptorFunc(v)
+				}
 				filters[i], _ = args[0].Interface().(route.ExceptionFilter)
 				guards[i], _ = args[0].Interface().(route.Guard)
 			} else {
@@ -106,8 +111,15 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 	if routes != nil {
 		opts = append(opts, fx.Invoke(func() error {
 			var registered []route.Guard
+			var registeredInterceptors []route.Interceptor
 			var registeredFilters []route.ExceptionFilter
 			for i, node := range nodes {
+				if node.GlobalInterceptor {
+					if interceptors[i] == nil || globalInterceptors == nil {
+						return fmt.Errorf("invalid global interceptor node %d", i)
+					}
+					registeredInterceptors = append(registeredInterceptors, interceptors[i])
+				}
 				if node.GlobalFilter {
 					if filters[i] == nil || globalFilters == nil {
 						return fmt.Errorf("invalid global filter node %d", i)
@@ -121,6 +133,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 					registered = append(registered, guards[i])
 				}
 			}
+			if len(registeredInterceptors) > 0 {
+				*globalInterceptors = slices.Concat(registeredInterceptors, *globalInterceptors)
+			}
 			if len(registeredFilters) > 0 {
 				*globalFilters = slices.Concat(registeredFilters, *globalFilters)
 			}
@@ -129,6 +144,12 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			}
 			for i := range *routes {
 				r := &(*routes)[i]
+				for _, id := range r.InterceptorNodes {
+					if id < 0 || id >= len(interceptors) || interceptors[id] == nil {
+						return fmt.Errorf("%s: invalid interceptor node %d", r.Path, id)
+					}
+					r.Interceptors = append(r.Interceptors, interceptors[id])
+				}
 				for _, id := range r.FilterNodes {
 					if id < 0 || id >= len(filters) || filters[id] == nil {
 						return fmt.Errorf("%s: invalid filter node %d", r.Path, id)
@@ -146,4 +167,16 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		}))
 	}
 	return fx.Options(opts...), nil
+}
+
+// Reject typed nil providers before taking a non-nil method value.
+func interceptorFunc(v route.HTTPInterceptor) route.Interceptor {
+	value := reflect.ValueOf(v)
+	switch value.Kind() {
+	case reflect.Pointer, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
+		if value.IsNil() {
+			return nil
+		}
+	}
+	return v.Intercept
 }

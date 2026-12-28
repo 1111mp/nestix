@@ -26,8 +26,8 @@ func checkHTTPAssembly(t *testing.T, dir string, builds int) {
 
 func TestLayoutRequestLifecycle(t *testing.T) {
 	dir := fixture(t)
-	for _, file := range []string{"main.go", "main_test.go", "orders/module.go"} {
+	for _, file := range []string{"main.go", "main_test.go", "orders/module.go", "policy/module.go"} {
 		write(t, dir, file, readSource(t, filepath.Join("testdata/lifecycle", file)))
 	}
-	checkHTTPAssembly(t, dir, 1)
+	checkHTTPAssembly(t, dir, 2)
 }
