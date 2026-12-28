@@ -30,6 +30,7 @@
 | [15-provider-errors](15-provider-errors/README.md) | 让初始化失败阻止启动 | [逐步教程](../docs/guides/provider-errors.md) |
 | [16-request-lifecycle](16-request-lifecycle/README.md) | 定位请求在哪一步停止 | [逐步教程](../docs/guides/request-lifecycle.md) |
 | [17-dynamic-modules](17-dynamic-modules/README.md) | 编写并注入全局客户端 | [逐步教程](../docs/guides/dynamic-modules.md) |
+| [18-filters](18-filters/README.md) | 处理订单冲突和未知异常 | [逐步教程](../docs/guides/filters.md) |
 
 ## 先跑单测 · Unit tests
 

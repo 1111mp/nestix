@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 新增 [HTTP 异常过滤器](docs/architecture/A10.md)。支持 `@UseFilters`、`App.UseGlobalFilters` 和模块注入的 `nestix.GlobalFilter`。未命中的普通错误继续使用 `SetErrorMapper` 和默认响应。
+- 新增 [HTTP 异常过滤器](docs/guides/filters.md)。支持 `@UseFilters`、`App.UseGlobalFilters` 和模块注入的 `nestix.GlobalFilter`。未命中的普通错误继续使用 `SetErrorMapper` 和默认响应。
 
 - 新增[动态模块](docs/guides/dynamic-modules.md)。通过 Global 共享显式导出的依赖，支持第三方模块使用 ForRoot 和 ForRootAsync 注册值或强类型工厂。
 
