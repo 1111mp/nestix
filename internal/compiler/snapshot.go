@@ -20,16 +20,27 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
+// Bump when generated code changes independently of the application sources.
+const assemblyVersion = 1
+
 // Snapshot is transferred between disposable workers. It contains no syntax,
 // token.Pos or go/types objects. Cache paths refer to Go's immutable build IDs.
 type Snapshot struct {
-	Display        Display
-	Modules        map[string]bindings
-	Digest         string
-	Entry, Version string
-	Sources        map[string]sourcePackage
-	Archives       map[string]string
-	Routes         map[string][]routeSummary
+	AssemblyVersion int
+	Display         Display
+	Modules         map[string]bindings
+	Digest          string
+	Entry, Version  string
+	Sources         map[string]sourcePackage
+	Archives        map[string]string
+	Routes          map[string][]routeSummary
+}
+
+func (s *Snapshot) cachedFiles(dir string, modular bool) assembly {
+	if s.AssemblyVersion != assemblyVersion {
+		return nil
+	}
+	return readCache(dir, s.Digest, modular)
 }
 
 type sourcePackage struct {
