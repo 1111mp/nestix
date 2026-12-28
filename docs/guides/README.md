@@ -21,6 +21,7 @@ Nestix 用控制器接收 HTTP 请求，用服务处理业务，再用模块把�
 | [服务与 Provider](providers.md) | 把问候逻辑移出控制器，注入可复用的服务 | [03-provider](../../examples/03-provider/README.md) |
 | [模块](modules.md) | 将控制器和服务组织成可导入的业务模块 | [05-module](../../examples/05-module/README.md) |
 | [动态模块](dynamic-modules.md) | 用固定参数或配置工厂注册共享客户端 | [17-dynamic-modules](../../examples/17-dynamic-modules/README.md) |
+| [异常过滤器](filters.md) | 按方法、控制器和全局策略处理错误 | [18-filters](../../examples/18-filters/README.md) |
 | [中间件](middleware.md) | 设置响应头，限制指定接口的访问 | [09-middleware](../../examples/09-middleware/README.md) |
 | [异常处理](errors.md) | 将业务错误映射为 HTTP 状态码 | [13-errors](../../examples/13-errors/README.md) |
 | [参数绑定与校验](binding.md) | 读取 JSON，拒绝无效输入 | [11-binding](../../examples/11-binding/README.md) |
