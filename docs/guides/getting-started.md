@@ -12,6 +12,8 @@
 - **服务（Provider）** 处理业务逻辑。通过[字段注入](../../examples/04-dependency-injection/README.md)让控制器使用服务。
 - **模块（Module）** 决定哪些依赖可以共享。参见[跨模块示例](../../examples/06-multi-module/README.md)。
 
+想先看最小项目，可以直接打开 [Hello World](../../examples/01-hello-world/README.md)。下面从零创建带有 users 模块的 shop。
+
 ## 安装与创建项目
 
 使用 Go 1.26.4 或更高版本，确保 Go 的可执行文件安装目录（默认为 `$GOPATH/bin`）已加入 `PATH`。在存放项目的目录中安装 Nestix CLI、创建应用并生成用户模块。
@@ -276,4 +278,4 @@ dev、test 和 build 都先检查版本并生成装配，可独立从干净检�
 
 ---
 
-[指南目录](README.md) · [下一篇 · 控制器、Provider 与模块](components.md)
+[指南目录](README.md) · 下一篇 [控制器](controllers.md)

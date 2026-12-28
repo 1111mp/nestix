@@ -11,8 +11,8 @@ from platform_check import HOST, ROOT
 
 def example_dirs():
     examples = sorted(p.parent for p in (ROOT / "examples").glob("*/go.mod"))
-    if [p.name[:2] for p in examples] != [f"{i:02}" for i in range(1, 9)]:
-        raise RuntimeError("expected examples 01 through 08")
+    if [p.name[:2] for p in examples] != [f"{i:02}" for i in range(1, 17)]:
+        raise RuntimeError("expected examples 01 through 16")
     return examples
 
 
@@ -32,21 +32,41 @@ def prepare_example(tmp, src):
 
 
 def exercise(name, port):
-    def request(method, path, want, status=200, data=None):
+    def request(method, path, want, status=200, data=None, extra=None):
         conn = HTTPConnection(HOST, port, timeout=5)
         try:
             body = json.dumps(data) if data is not None else None
             headers = {"Content-Type": "application/json"} if body else {}
-            conn.request(method, path, body, headers)
+            conn.request(method, path, body, headers | (extra or {}))
             response = conn.getresponse()
             raw = response.read()
+            if name == "09-middleware" and response.getheader("X-Example") != "hello":
+                raise AssertionError("missing middleware header")
             print(name, method, path, response.status, raw, flush=True)
             if response.status != status or json.loads(raw) != want:
                 raise AssertionError((method, path, status, want))
         finally:
             conn.close()
 
-    if name == "07-rest-api":
+    hello = "/api/hello/Ada"
+    if name == "09-middleware":
+        request("GET", hello, {"code": "PREVIEW_ONLY"}, 403)
+        request("GET", hello, "Hello, Ada!", extra={"X-Preview": "yes"})
+    elif name in ("10-guards", "16-request-lifecycle"):
+        token = {"Authorization": "Bearer demo"}
+        request("GET", hello, {"code": "UNAUTHORIZED"}, 401)
+        if name == "16-request-lifecycle":
+            request("GET", "/api/hello/A", {"code": "INVALID_ARGUMENT"}, 400, extra=token)
+        request("GET", hello, "Hello, Ada!", extra=token)
+    elif name == "11-binding":
+        request("POST", "/api/hello/preview", {"code": "INVALID_ARGUMENT"}, 400, {"name": "A"})
+        request("POST", "/api/hello/preview", "Hello, Ada!", data={"name": "Ada"})
+    elif name == "12-interceptors":
+        request("GET", hello, {"data": "Hello, Ada!"})
+    elif name == "13-errors":
+        request("GET", "/api/hello/unknown", {"code": "GUEST_NOT_FOUND"}, 404)
+        request("GET", hello, "Hello, Ada!")
+    elif name == "07-rest-api":
         path = "/api/tasks"
         one = {"id": 1, "title": "read"}
         updated = {"id": 1, "title": "write"}

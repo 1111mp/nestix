@@ -1,6 +1,109 @@
 # 请求生命周期
 
-与 [NestJS 的执行顺序](https://docs.nestjs.com/faq/request-lifecycle)一致，Guard 放行后先进入拦截器。**调用最内层的 `next()` 才会创建输入、绑定并校验参数。** 在调用前后计时会计入参数处理耗时。要覆盖 Guard 拒绝的请求，请在中间件计时。
+## 定位请求在哪一步停止
+
+同一个接口有时返回 401，有时返回 400。让中间件、Guard、拦截器和控制器分别打印日志，用三个请求定位原因。
+
+[示例 16](../../examples/16-request-lifecycle/README.md) · [完整 main.go](../../examples/16-request-lifecycle/main.go) · [所有指南](README.md)
+
+## 第一步，编写处理逻辑
+
+trace 用 c.Next() 包住整次处理。Guard 先检查演示令牌，observe 用 next() 包住校验和业务方法。控制器只在姓名长度达到两个字符时打印 controller。
+
+下面两段依次组成同一个 `main.go`。示例已经包含完整代码，可以直接运行。
+
+~~~go
+package main
+
+import (
+	"context"
+	"github.com/1111mp/nestix"
+	"github.com/1111mp/nestix/route"
+	"github.com/gin-gonic/gin"
+	"log"
+	"net/http"
+)
+
+type TokenGuard struct{}
+
+func (*TokenGuard) CanActivate(ctx context.Context, h http.Header) (context.Context, error) {
+	log.Print("guard")
+	if len(h.Values("Authorization")) != 1 || h.Get("Authorization") != "Bearer demo" {
+		return nil, &route.Error{Status: 401, Code: "UNAUTHORIZED"}
+	}
+	return ctx, nil
+}
+func trace(c *gin.Context) {
+	log.Print("middleware in")
+	c.Next()
+	log.Print("middleware out")
+}
+func observe(ctx context.Context, next route.Next) (any, error) {
+	log.Print("interceptor in")
+	value, err := next()
+	log.Print("interceptor out, error=", err != nil)
+	return value, err
+}
+
+// @Controller /hello
+type Controller struct{}
+type Input struct {
+	Name string `uri:"name" binding:"required,min=2"`
+}
+
+// @GET /:name
+// @UseGuards TokenGuard
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	log.Print("controller")
+	return "Hello, " + in.Name + "!", nil
+}
+~~~
+
+## 第二步，接入应用
+
+注册 trace 和 observe，把 TokenGuard 放进 Providers 并在方法上引用它。这里故意不打印令牌和请求体。
+
+~~~go
+var AppModule = nestix.Module{
+	Providers:   []any{TokenGuard{}},
+	Controllers: []any{Controller{}},
+}
+
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+	app.Use(trace)
+	app.UseInterceptors(observe)
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+~~~
+
+## 运行并验证
+
+在 Nestix 仓库根目录执行（macOS / Linux，Go 1.26.4+、Python 3.10+、curl）。首次运行需要下载依赖。一次只启动一个示例，看到 Ready 后保留终端。
+
+~~~sh
+python3 examples/run.py 16-request-lifecycle
+~~~
+
+另开终端执行。注释列出预期状态码和正文。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+# 401 {"code":"UNAUTHORIZED"}
+curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/A
+# 400 {"code":"INVALID_ARGUMENT"}
+curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
+# 200 "Hello, Ada!"
+~~~
+
+## 动手改一次
+
+对照运行终端。401 只有 middleware in → guard → middleware out。400 有 interceptor in 和 interceptor out, error=true，没有 controller。200 在两条拦截器日志之间多出 controller，退出时 error=false。
+
+运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../../examples/README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
 
 ## 正常请求
 
@@ -16,26 +119,6 @@
 | 6 | 拦截器退出 | 路由先处理返回值，再交给全局。 |
 | 7 | HTTP 响应 | 写出成功结果或执行[错误映射](errors.md)，随后逐层返回中间件。 |
 
-## 用三次请求定位提前返回的位置
-
-按[示例索引](../../examples/README.md)准备示例副本。在示例 08 目录运行 `nestix dev`，另开终端执行以下命令。
-
-~~~sh
-base=http://127.0.0.1:8080/api
-curl -i "$base/orders/open"
-curl -i "$base/orders/open" -H 'Authorization: Bearer demo-guest'
-~~~
-
-第一条没有 Bearer 凭据，返回 401。第二条身份有效但权限不足，返回 403。两次请求都停在 Guard，框架不会继续读取正文、绑定或调用拦截器。
-
-停止示例 08，在示例 07 目录运行 `nestix dev`，再执行以下命令。
-
-~~~sh
-curl -i http://127.0.0.1:8080/api/tasks/bad
-~~~
-
-路径参数无法转换成整数，返回 400 和 `{"code":"INVALID_ARGUMENT"}`。如果注册了拦截器，错误会先返回路由拦截器，再返回全局拦截器，最后由框架映射为 HTTP 响应。控制器没有机会查询任务，因此不会返回任务不存在的 404。
-
 ## 排查重复响应
 
 中间件自行响应时要 Abort 并返回。拦截器短路时直接返回值或错误，由框架写响应。控制器返回错误时，外层拦截器可检查并透传错误。未恢复的 panic 由框架处理，响应尚未写出时返回 500 INTERNAL，已经写出时不会再追加一份 JSON。
@@ -44,4 +127,4 @@ curl -i http://127.0.0.1:8080/api/tasks/bad
 
 ---
 
-[指南目录](README.md) · [上一篇 · HTTP 错误处理](errors.md) · [下一篇 · nestix.yaml 配置参考](configuration.md)
+[指南目录](README.md) · 上一篇 [Provider 初始化错误](provider-errors.md) · 下一篇 [应用配置](app-config.md)

@@ -1,6 +1,92 @@
 # Guard 与请求身份
 
-Guard 在全局和单路由中间件之后、创建输入 DTO 之前执行。认证和权限检查都用 `@UseGuards`。从[示例 08](../../examples/08-shop/README.md)运行 `nestix dev` 可以验证 Cookie 和 Bearer 两条独立的链。
+## 保护一个接口
+
+Guard 决定请求能否进入业务。让带演示令牌的访客通过，其他人收到 401。
+
+[示例 10](../../examples/10-guards/README.md) · [完整 main.go](../../examples/10-guards/main.go) · [所有指南](README.md)
+
+## 第一步，编写处理逻辑
+
+给 TokenGuard 实现 CanActivate。读取唯一的 Authorization 头。成功时返回原上下文，失败时返回带状态码的错误。固定字符串只用于本地教学，真实应用需验证凭据来源、有效期和权限。
+
+下面两段依次组成同一个 `main.go`。示例已经包含完整代码，可以直接运行。
+
+~~~go
+package main
+
+import (
+	"context"
+	"github.com/1111mp/nestix"
+	"github.com/1111mp/nestix/route"
+	"log"
+	"net/http"
+)
+
+type TokenGuard struct{}
+
+func (*TokenGuard) CanActivate(ctx context.Context, h http.Header) (context.Context, error) {
+	if len(h.Values("Authorization")) != 1 || h.Get("Authorization") != "Bearer demo" {
+		return nil, &route.Error{Status: 401, Code: "UNAUTHORIZED"}
+	}
+	return ctx, nil
+}
+
+// @Controller /hello
+type Controller struct{}
+type Input struct {
+	Name string `uri:"name" binding:"required"`
+}
+
+// @GET /:name
+// @UseGuards TokenGuard
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	return "Hello, " + in.Name + "!", nil
+}
+~~~
+
+## 第二步，接入应用
+
+将 TokenGuard{} 加入模块 Providers，再把 @UseGuards TokenGuard 放在目标方法上。移到 Controller 注解旁可保护整个控制器。只注册 Provider 不会自动保护接口。
+
+~~~go
+var AppModule = nestix.Module{
+	Providers:   []any{TokenGuard{}},
+	Controllers: []any{Controller{}},
+}
+
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+~~~
+
+## 运行并验证
+
+在 Nestix 仓库根目录执行（macOS / Linux，Go 1.26.4+、Python 3.10+、curl）。首次运行需要下载依赖。一次只启动一个示例，看到 Ready 后保留终端。
+
+~~~sh
+python3 examples/run.py 10-guards
+~~~
+
+另开终端执行。注释列出预期状态码和正文。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+# 401 {"code":"UNAUTHORIZED"}
+curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
+# 200 "Hello, Ada!"
+~~~
+
+## 动手改一次
+
+把 demo 改为 guest，应收到 401。若无凭据也能成功，先检查注解是否紧贴方法，以及保存后开发服务是否成功重启。
+
+运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../../examples/README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
 
 ## 声明顺序
 
@@ -52,4 +138,4 @@ Nestix 用返回的 context 传递身份。示例 08 中仅带 Cookie 请求 `/a
 
 ---
 
-[指南目录](README.md) · [上一篇 · HTTP 中间件](middleware.md) · [下一篇 · 拦截器](interceptors.md)
+[指南目录](README.md) · 上一篇 [参数绑定与校验](binding.md) · 下一篇 [拦截器](interceptors.md)

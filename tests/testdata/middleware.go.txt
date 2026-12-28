@@ -1,0 +1,11 @@
+app.Use(func(c *gin.Context) {
+    c.Header("X-Example", "hello")
+    c.Next()
+})
+app.UseFor("GET", "/hello/:name", func(c *gin.Context) {
+    if c.Param("name") == "blocked" {
+        c.AbortWithStatusJSON(403, gin.H{"code": "BLOCKED"})
+        return
+    }
+    c.Next()
+})

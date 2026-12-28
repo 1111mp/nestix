@@ -1,27 +1,93 @@
 # HTTP 错误处理
 
-在 [REST 示例](../../examples/07-rest-api/README.md)目录直接运行 `nestix dev`。查询不存在的任务时，控制器返回 `&route.Error{Status: 404, Code: "TASK_NOT_FOUND"}`，客户端收到 HTTP 404 和 `{"code":"TASK_NOT_FOUND"}`。用 `fmt.Errorf("lookup: %w", err)` 包装错误仍保留这个结果。
+## 把业务错误转换为 404
 
-## 按应用映射错误
+业务代码知道访客不存在，HTTP 客户端需要稳定的错误码。用一个映射函数把两者关联起来。
 
-如果业务层只返回领域错误，可以在 `main.go` 中集中转换。在 REST 示例副本里，给 `main.go` 增加 `errors` 和 `github.com/1111mp/nestix/route` 两个导入，在包级声明：
+[示例 13](../../examples/13-errors/README.md) · [完整 main.go](../../examples/13-errors/main.go) · [所有指南](README.md)
+
+## 第一步，编写处理逻辑
+
+声明 missing 并在找不到访客时返回它。mapError 使用 errors.Is 识别这个错误，返回对外公开的状态码和错误码。其他错误返回 nil，交给默认处理。
+
+下面两段依次组成同一个 `main.go`。示例已经包含完整代码，可以直接运行。
 
 ~~~go
-var errTaskMissing = errors.New("task lookup failed")
+package main
+
+import (
+	"context"
+	"errors"
+	"github.com/1111mp/nestix"
+	"github.com/1111mp/nestix/route"
+	"log"
+)
+
+var missing = errors.New("guest missing")
+
+func mapError(err error) *route.Error {
+	if errors.Is(err, missing) {
+		return &route.Error{Status: 404, Code: "GUEST_NOT_FOUND"}
+	}
+	return nil
+}
+
+// @Controller /hello
+type Controller struct{}
+type Input struct {
+	Name string `uri:"name" binding:"required"`
+}
+
+// @GET /:name
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	if in.Name == "unknown" {
+		return "", missing
+	}
+	return "Hello, " + in.Name + "!", nil
+}
 ~~~
 
-将 `controller.go` 的 `missing()` 改为返回 `errTaskMissing`，移除该文件不再使用的 `route` 导入。在 `app.Listen` 前注册映射器：
+## 第二步，接入应用
+
+在 Listen 前调用 app.SetErrorMapper(mapError)。控制器只需返回错误，无需写响应。
 
 ~~~go
-app.SetErrorMapper(func(err error) *route.Error {
-    if errors.Is(err, errTaskMissing) {
-        return &route.Error{Status: 404, Code: "TASK_NOT_FOUND"}
-    }
-    return nil
-})
+var AppModule = nestix.Module{
+	Controllers: []any{Controller{}},
+}
+
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+	app.SetErrorMapper(mapError)
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
 ~~~
 
-保存并等开发服务重启。在空任务列表下执行 `curl -i http://127.0.0.1:8080/api/tasks/1`，响应应与修改前相同。映射器只影响当前 App，可能被多个请求并发调用。启动前重复设置以最后一次为准，传入 `nil` 可取消。仅使用可公开的固定错误码，避免把 `err.Error()`、请求内容或内部堆栈作为 `Code`。
+## 运行并验证
+
+在 Nestix 仓库根目录执行（macOS / Linux，Go 1.26.4+、Python 3.10+、curl）。首次运行需要下载依赖。一次只启动一个示例，看到 Ready 后保留终端。
+
+~~~sh
+python3 examples/run.py 13-errors
+~~~
+
+另开终端执行。注释列出预期状态码和正文。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/unknown
+# 404 {"code":"GUEST_NOT_FOUND"}
+curl -i http://127.0.0.1:8080/api/hello/Ada
+# 200 "Hello, Ada!"
+~~~
+
+## 动手改一次
+
+移除映射后再请求 unknown，普通错误默认返回 500 INTERNAL。若包装后丢失 404，检查 fmt.Errorf 是否使用 %w。
+
+运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../../examples/README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
 
 ## 响应规则
 
@@ -45,4 +111,4 @@ Nestix 在 App 上设置一个映射函数。若预期 404 却得到 500，检�
 
 ---
 
-[指南目录](README.md) · [上一篇 · 混合参数绑定](binding.md) · [下一篇 · 请求生命周期](request-lifecycle.md)
+[指南目录](README.md) · 上一篇 [中间件](middleware.md) · 下一篇 [参数绑定与校验](binding.md)

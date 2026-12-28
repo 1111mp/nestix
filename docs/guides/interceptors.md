@@ -1,36 +1,86 @@
 # 拦截器
 
-需要统一成功响应格式时，用拦截器处理控制器返回值。需要为所有请求设置响应头时，用[中间件](middleware.md)。需要在读取请求体之前检查身份时，用 [Guard](guards.md)。
+## 统一成功响应
 
-## 把问候语包装成 JSON 对象
+控制器只返回问候语，客户端却需要带 data 字段的对象。用拦截器集中完成转换。
 
-按[示例索引](../../examples/README.md)准备示例 02 的副本。在原始 `main.go` 中增加导入 `"context"` 和 `"github.com/1111mp/nestix/route"`，在 `app.Listen` 前注册以下函数。
+[示例 12](../../examples/12-interceptors/README.md) · [完整 main.go](../../examples/12-interceptors/main.go) · [所有指南](README.md)
+
+## 第一步，编写处理逻辑
+
+写一个接收 route.Next 的函数。调用 next() 取得结果，先原样返回错误，再包装成功值。若遗漏 next()，参数校验和控制器都不会执行。
+
+下面两段依次组成同一个 `main.go`。示例已经包含完整代码，可以直接运行。
 
 ~~~go
-app.UseInterceptors(func(ctx context.Context, next route.Next) (any, error) {
-    value, err := next()
-    if err != nil {
-        return nil, err
-    }
-    return map[string]any{"data": value}, nil
-})
-app.UseInterceptorsFor("GET", "/hello/:name", func(ctx context.Context, next route.Next) (any, error) {
-    log.Print("hello")
-    return next()
-})
+package main
+
+import (
+	"context"
+	"github.com/1111mp/nestix"
+	"github.com/1111mp/nestix/route"
+	"log"
+)
+
+func wrap(ctx context.Context, next route.Next) (any, error) {
+	value, err := next()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"data": value}, nil
+}
+
+// @Controller /hello
+type Controller struct{}
+type Input struct {
+	Name string `uri:"name" binding:"required"`
+}
+
+// @GET /:name
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	return "Hello, " + in.Name + "!", nil
+}
 ~~~
 
-直接运行 `nestix dev`，请求 `curl http://127.0.0.1:8080/api/hello/Ada`。终端打印 hello，响应为 `{"data":"Hello, Ada!"}`。
+## 第二步，接入应用
 
-路径模板不含全局前缀。Guard 放行后，全局拦截器先进入，路由拦截器随后进入，结果按相反顺序返回。将路由拦截器的 `return next()` 改成 `return "cached", nil` 即可跳过输入创建、绑定校验和控制器调用，外层仍会包装结果。只在当前调用中同步使用 `next()`，重复调用会复用首次结果。返回的错误交给[统一错误处理](../../docs/guides/errors.md)。
+在 Listen 前用 UseInterceptorsFor 指定接口。想覆盖整个应用，把这一行替换成 app.UseInterceptors(wrap)。同时注册两次会产生两层 data。
 
-## 判断哪些代码会运行
+~~~go
+var AppModule = nestix.Module{
+	Controllers: []any{Controller{}},
+}
 
-全局函数是外层，路由函数是内层。同一层按注册顺序进入，按相反顺序返回。上例中只有 GET /hello/:name 打印 hello，其他通过 Guard 的请求也会使用全局包装。
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+	app.UseInterceptorsFor("GET", "/hello/:name", wrap)
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+~~~
 
-- **命中缓存**。按上面的练习替换路由函数的返回语句，再请求 Ada，预期得到 `{"data":"cached"}`。短路仍会执行外层函数中 next 之后的逻辑。
-- **业务失败**。将路由函数的返回语句改为 `return nil, &route.Error{Status: 409, Code: "CONFLICT"}`。用 `curl -i http://127.0.0.1:8080/api/hello/Ada` 验证状态为 409，正文为 `{"code":"CONFLICT"}`。外层先检查 err，避免把失败包装成成功。
-- **启动失败**。检查函数是否为 nil，注册时使用的是否是 `/hello/:name`。实际 URL 中的前缀和具体姓名都不能写进模板。
+## 运行并验证
+
+在 Nestix 仓库根目录执行（macOS / Linux，Go 1.26.4+、Python 3.10+、curl）。首次运行需要下载依赖。一次只启动一个示例，看到 Ready 后保留终端。
+
+~~~sh
+python3 examples/run.py 12-interceptors
+~~~
+
+另开终端执行。注释列出预期状态码和正文。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+# 200 {"data":"Hello, Ada!"}
+~~~
+
+## 动手改一次
+
+暂时删除注册行，响应会变回 "Hello, Ada!"。恢复后将 data 改为 result，确认控制器无需改动。
+
+运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../../examples/README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
 
 ## Next 的使用边界
 
@@ -40,4 +90,4 @@ app.UseInterceptorsFor("GET", "/hello/:name", func(ctx context.Context, next rou
 
 ---
 
-[指南目录](README.md) · [上一篇 · Guard 与请求身份](guards.md) · [下一篇 · 混合参数绑定](binding.md)
+[指南目录](README.md) · 上一篇 [守卫](guards.md) · 下一篇 [依赖注入](dependency-injection.md)

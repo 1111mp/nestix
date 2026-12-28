@@ -74,4 +74,4 @@ var Module = nestix.Module{Imports: []nestix.Module{names.Module}}
 
 ---
 
-[指南目录](README.md) · [上一篇 · 第一个 API](getting-started.md) · [下一篇 · 应用配置](app-config.md)
+[指南目录](README.md) · 上一篇 [依赖注入](dependency-injection.md) · 下一篇 [Provider 初始化错误](provider-errors.md)

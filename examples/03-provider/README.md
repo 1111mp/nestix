@@ -26,3 +26,5 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 - **热更新**　保持 `nestix dev` 运行，保存修改。终端会提示缺少 Service 依赖。[单测](controller_test.go) 直接传入服务，无法验证模块注册。若旧服务仍在运行，请求仍会返回旧结果。
 - **只检查装配**　未运行 dev 时，在副本根目录执行 `nestix generate`，复查缺少依赖的诊断。修复后可运行 `nestix test` 验证。
+
+[阅读指南 · 服务与 Provider](../../docs/guides/providers.md)

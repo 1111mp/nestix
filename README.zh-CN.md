@@ -148,5 +148,5 @@ curl http://127.0.0.1:8080/api/users/u1
 - [应用开发指南](docs/guides/README.md) 按场景选择组件，或沿着[请求生命周期](docs/guides/request-lifecycle.md)定位问题。
 
 - [上手指南](docs/guides/getting-started.md) 从安装开始，带你新增路由、编写测试并构建应用。
-- [八个独立示例](examples/README.md) 从单个处理方法逐步展开到 [REST API](examples/07-rest-api/README.md) 和[多模块应用](examples/08-shop/README.md)。
+- [16 个独立示例](examples/README.md) 从单个处理方法逐步展开到 [REST API](examples/07-rest-api/README.md) 和[多模块应用](examples/08-shop/README.md)。
 - 参与框架开发时，运行 `make check` 检查框架，运行 `make examples` 验证示例的端到端 HTTP 行为。

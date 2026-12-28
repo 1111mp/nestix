@@ -38,4 +38,4 @@ generate:
 
 ---
 
-[指南目录](README.md) · [上一篇 · 请求生命周期](request-lifecycle.md)
+[指南目录](README.md) · 上一篇 [应用配置](app-config.md)
