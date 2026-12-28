@@ -20,6 +20,7 @@ type Node struct {
 	New               any
 	Inputs            []int
 	Routes            func(any) []route.Route
+	Metadata          func() []route.Metadata
 }
 
 func tag(i int) string { return fmt.Sprintf(`name:"nestix%d"`, i) }
@@ -64,6 +65,35 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			}
 		}
 	}
+	var entries []route.Metadata
+	for _, n := range nodes {
+		if n.Metadata != nil {
+			entries = append(entries, n.Metadata()...)
+		}
+	}
+	var policy *route.Reflector
+	provider := -1
+	if len(entries) > 0 {
+		for i, n := range nodes {
+			if reflect.TypeOf(n.New).Out(0) == reflect.TypeFor[*route.Reflector]() {
+				if provider >= 0 {
+					return nil, fmt.Errorf("generated metadata requires one shared *route.Reflector provider, found nodes %d and %d", provider, i)
+				}
+				provider = i
+			}
+		}
+		if provider < 0 {
+			var err error
+			policy, err = route.NewReflector(entries...)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			// Wrap a private copy so repeated applications never share policy state.
+			nodes = slices.Clone(nodes)
+			nodes[provider].New = withMetadata(nodes[provider].New, entries)
+		}
+	}
 	interceptors := make([]route.Interceptor, len(nodes))
 	filters := make([]route.ExceptionFilter, len(nodes))
 	guards := make([]route.Guard, len(nodes))
@@ -93,6 +123,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		// Force even leaf providers in graph order, before HTTP starts.
 		input := reflect.TypeOf(n.New).Out(0)
 		invoke := reflect.MakeFunc(reflect.FuncOf([]reflect.Type{input}, nil, false), func(args []reflect.Value) []reflect.Value {
+			if i == provider {
+				policy = args[0].Interface().(*route.Reflector)
+			}
 			if n.Routes == nil {
 				if v, ok := args[0].Interface().(route.HTTPInterceptor); ok {
 					interceptors[i] = interceptorFunc(v)
@@ -144,6 +177,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			}
 			for i := range *routes {
 				r := &(*routes)[i]
+				if policy != nil {
+					*r = r.WithReflector(policy)
+				}
 				for _, id := range r.InterceptorNodes {
 					if id < 0 || id >= len(interceptors) || interceptors[id] == nil {
 						return fmt.Errorf("%s: invalid interceptor node %d", r.Path, id)
@@ -179,4 +215,24 @@ func interceptorFunc(v route.HTTPInterceptor) route.Interceptor {
 		}
 	}
 	return v.Intercept
+}
+
+// Merge before Fx exposes the result to any dependent, including consumers
+// that read metadata in their constructor. Preserve fallible provider errors.
+func withMetadata(factory any, entries []route.Metadata) any {
+	f := reflect.ValueOf(factory)
+	t := f.Type()
+	inputs := make([]reflect.Type, t.NumIn())
+	for i := range inputs {
+		inputs[i] = t.In(i)
+	}
+	wrapped := reflect.FuncOf(inputs, []reflect.Type{t.Out(0), reflect.TypeFor[error]()}, false)
+	return reflect.MakeFunc(wrapped, func(args []reflect.Value) []reflect.Value {
+		out := f.Call(args)
+		if len(out) == 2 && !out[1].IsNil() {
+			return out
+		}
+		merged, err := out[0].Interface().(*route.Reflector).WithMetadata(entries...)
+		return []reflect.Value{reflect.ValueOf(merged), reflect.ValueOf(&err).Elem()}
+	}).Interface()
 }

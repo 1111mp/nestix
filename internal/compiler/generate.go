@@ -218,6 +218,25 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 			if ptr {
 				typ = types.NewPointer(t)
 			}
+			if slices.ContainsFunc(rs, func(r endpoint) bool { return len(r.class)+len(r.metadata) > 0 }) {
+				fmt.Fprintf(body, "Metadata:func()[]route.Metadata{target:=route.Controller[%s]();return []route.Metadata{", types.TypeString(t, qualifier))
+				emit := func(m metadataRef, target string) {
+					key := m.Key
+					if m.Package != g.entry.PkgPath {
+						key = u.use(m.Package) + "." + key
+					}
+					fmt.Fprintf(body, "%s.On(%s,%s),", key, target, m.Value)
+				}
+				for _, m := range rs[0].class {
+					emit(m, "target")
+				}
+				for _, r := range rs {
+					for _, m := range r.metadata {
+						emit(m, fmt.Sprintf("target.Handler(%q)", r.method))
+					}
+				}
+				fmt.Fprint(body, "}},")
+			}
 			fmt.Fprintf(body, "Routes:func(v any)[]route.Route{c:=v.(%s);", types.TypeString(typ, qualifier))
 			compact := !modular && len(componentIDs) > 0 && len(rs) > 1
 			if compact {

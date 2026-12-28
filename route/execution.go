@@ -43,10 +43,11 @@ type executionKey struct{}
 
 // ExecutionContext describes an HTTP endpoint after middleware has run.
 type ExecutionContext struct {
-	handler Target
-	pattern string
-	request *http.Request
-	ctx     context.Context
+	reflector *Reflector
+	handler   Target
+	pattern   string
+	request   *http.Request
+	ctx       context.Context
 }
 
 // RequestContext captures request metadata before the first guard runs.
@@ -57,7 +58,7 @@ func (endpoint Route) RequestContext(request *http.Request, pattern string) cont
 		Proto: request.Proto, ProtoMajor: request.ProtoMajor, ProtoMinor: request.ProtoMinor,
 		Pattern: pattern, Body: http.NoBody,
 	}
-	execution := ExecutionContext{handler: endpoint.Handler, pattern: pattern, request: view.Clone(context.Background())}
+	execution := ExecutionContext{reflector: endpoint.reflector, handler: endpoint.Handler, pattern: pattern, request: view.Clone(context.Background())}
 	return context.WithValue(request.Context(), executionKey{}, execution)
 }
 
@@ -90,3 +91,12 @@ func (execution ExecutionContext) Pattern() string { return execution.pattern }
 func (execution ExecutionContext) Request() *http.Request {
 	return execution.request.Clone(execution.ctx)
 }
+
+// WithReflector attaches generated controller and handler metadata at startup.
+func (endpoint Route) WithReflector(r *Reflector) Route {
+	endpoint.reflector = r
+	return endpoint
+}
+
+// Reflector returns the application metadata, or nil without generated decorators.
+func (execution ExecutionContext) Reflector() *Reflector { return execution.reflector }

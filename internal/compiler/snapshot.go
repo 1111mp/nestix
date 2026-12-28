@@ -21,7 +21,7 @@ import (
 )
 
 // Bump when generated code changes independently of the application sources.
-const assemblyVersion = 1
+const assemblyVersion = 2
 
 // Snapshot is transferred between disposable workers. It contains no syntax,
 // token.Pos or go/types objects. Cache paths refer to Go's immutable build IDs.
@@ -49,6 +49,7 @@ type sourcePackage struct {
 }
 
 type routeSummary struct {
+	Class, Metadata               []metadataRef
 	Guards, Filters, Interceptors []componentRef
 	Path, Method, Verb            string
 	Pos                           token.Position
@@ -258,7 +259,7 @@ func (g *Graph) controllerRoutes(p *packages.Package, t *types.Named, ptr bool) 
 				return discover(p, t, ptr)
 			}
 			dto := fn.Signature().Params().At(1).Type().Underlying().(*types.Struct)
-			result = append(result, endpoint{r.Path, r.Method, r.Verb, r.Pos, dto, r.Guards, r.Filters, r.Interceptors})
+			result = append(result, endpoint{r.Path, r.Method, r.Verb, r.Pos, dto, r.Guards, r.Filters, r.Interceptors, r.Class, r.Metadata})
 		}
 		g.snapshot.Routes[key] = g.priorRoutes[key]
 		return result, nil
@@ -267,7 +268,7 @@ func (g *Graph) controllerRoutes(p *packages.Package, t *types.Named, ptr bool) 
 	if err == nil {
 		var summary []routeSummary
 		for _, r := range rs {
-			summary = append(summary, routeSummary{r.guards, r.filters, r.interceptors, r.path, r.method, r.verb, r.pos})
+			summary = append(summary, routeSummary{r.class, r.metadata, r.guards, r.filters, r.interceptors, r.path, r.method, r.verb, r.pos})
 		}
 		g.snapshot.Routes[key] = summary
 	}

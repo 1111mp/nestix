@@ -75,7 +75,17 @@ type Reflector struct {
 
 // NewReflector rejects invalid targets and duplicate declarations at startup.
 func NewReflector(entries ...Metadata) (*Reflector, error) {
-	values := make(map[lookup]any, len(entries))
+	return (&Reflector{}).WithMetadata(entries...)
+}
+
+// WithMetadata returns a new index without mutating the original reflector.
+// A duplicate target/key pair is always an error.
+func (r *Reflector) WithMetadata(entries ...Metadata) (*Reflector, error) {
+	if r == nil {
+		return nil, fmt.Errorf("nil metadata reflector")
+	}
+	values := make(map[lookup]any, len(r.values)+len(entries))
+	maps.Copy(values, r.values)
 	for _, entry := range entries {
 		index := entry.index
 		if index.id == nil || index.target.Type == nil {

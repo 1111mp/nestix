@@ -172,10 +172,13 @@ type analyzer struct {
 func visitConsumers(entry *packages.Package, visit func(*packages.Package)) {
 	// A package may write an imported declaration without importing nestix
 	// directly. Index the reverse dependency closure, skipping the framework itself.
-	consumers := map[string]bool{framework: true}
+	consumers := map[string]bool{framework: true, framework + "/route": true}
 	packages.Visit([]*packages.Package{entry}, func(p *packages.Package) bool {
 		return p.PkgPath != framework
 	}, func(p *packages.Package) {
+		if p.PkgPath == framework {
+			return
+		}
 		for path := range p.Imports {
 			if consumers[path] {
 				consumers[p.PkgPath] = true
