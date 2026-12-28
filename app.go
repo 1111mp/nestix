@@ -67,6 +67,25 @@ func (a *App) UseGuards(guards ...route.Guard) {
 	a.middleware.Guards = append(a.middleware.Guards, guards...)
 }
 
+// UseInterceptors appends application-wide interceptors in registration order.
+// They wrap the route interceptors and controller after successful validation.
+func (a *App) UseInterceptors(chain ...route.Interceptor) {
+	a.middleware.Interceptors = append(a.middleware.Interceptors, chain...)
+}
+
+// UseInterceptorsFor appends interceptors for an exact method and template
+// without the global prefix, as in UseFor. Unknown routes fail at startup.
+func (a *App) UseInterceptorsFor(method, path string, chain ...route.Interceptor) {
+	if len(chain) == 0 {
+		return
+	}
+	if a.middleware.RouteInterceptors == nil {
+		a.middleware.RouteInterceptors = make(map[adapter.Endpoint][]route.Interceptor)
+	}
+	key := adapter.Endpoint{Method: method, Path: path}
+	a.middleware.RouteInterceptors[key] = append(a.middleware.RouteInterceptors[key], chain...)
+}
+
 // Use appends global Gin middleware, including for unmatched requests.
 // Configure before Listen. Call c.Abort() and return to stop the chain.
 func (a *App) Use(handlers ...gin.HandlerFunc) {
