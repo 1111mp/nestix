@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 新增[全局和单路由拦截器](examples/02-controller/README.md)。通过 `App.UseInterceptors` 和 `App.UseInterceptorsFor` 在绑定校验后包裹控制器调用，可转换结果、传播错误或短路。重复调用 `next()` 只执行业务一次。
+- 新增[全局和单路由拦截器](docs/guides/interceptors.md)。通过 `App.UseInterceptors` 和 `App.UseInterceptorsFor` 在绑定校验后包裹控制器调用，可转换结果、传播错误或短路。重复调用 `next()` 只执行业务一次。
 - 新增 [Guard](docs/guides/guards.md)。通过 `App.UseGuards` 和 `@UseGuards` 按全局、控制器、方法顺序检查请求，拒绝时跳过绑定。Shop 演示独立会话、Bearer 与 CSRF 防护。
 - 新增[应用配置](docs/guides/app-config.md)。显式 Provider 可通过 `appconfig.Load` 读取并校验配置，支持按 App 替换读取函数。配置错误在监听前返回，不输出配置值。
 - 新增[全局和单路由中间件](docs/guides/middleware.md)。使用 `App.Use` 和 `App.UseFor` 注册 Gin 处理函数，可在绑定前短路请求。

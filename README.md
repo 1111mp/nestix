@@ -145,6 +145,8 @@ Use `nestix test` to run application tests and `nestix build` to build an execut
 
 ## Learn more
 
+- [Application guide](docs/guides/README.md) · [Request lifecycle](docs/guides/request-lifecycle.md) (Chinese)
+
 - [Build your first API](docs/guides/getting-started.md) (Chinese) covers installation, adding routes and testing.
 - [Eight runnable examples](examples/README.md) progress from a single handler to a [REST API](examples/07-rest-api/README.md) and a [multi-module application](examples/08-shop/README.md).
 - Working on Nestix itself? Run `make check` for framework checks and `make examples` for end-to-end HTTP tests.

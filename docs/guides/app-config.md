@@ -39,3 +39,9 @@ app.SetConfigLookup(func(key string) (string, bool) {
 ~~~
 
 [示例 04](../../examples/04-dependency-injection/README.md) 演示本地运行和显式空值导致的启动失败。
+
+## 与 [NestJS Configuration](https://docs.nestjs.com/techniques/configuration) 对照
+
+Nestix 通过构造函数注入类型化配置。示例 04 中执行 `NESTIX_EXAMPLE_PREFIX='' nestix dev`（macOS 或 Linux）会触发 required。删除该环境变量再启动可恢复默认值。修改 CLI 配置不会修复业务环境变量。
+
+返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)

@@ -8,7 +8,7 @@
 
 ## 顺序与短路
 
-全局中间件先进入，单路由中间件随后进入，同一层按注册顺序执行。调用 `c.Next()` 后，下游通过 [Guard](guards.md) 后完成绑定、校验、控制器调用和响应写入，再逐层逆序返回。需要设置响应头时请在 `c.Next()` 前操作。
+全局中间件先进入，单路由中间件随后进入，同一层按注册顺序执行。调用 `c.Next()` 后，下游通过 [Guard](guards.md) 后完成绑定、校验、[拦截器](interceptors.md)与控制器调用和响应写入，再逐层逆序返回。需要设置响应头时请在 `c.Next()` 前操作。
 
 拒绝请求时调用 `c.AbortWithStatusJSON(...)` 并立即 `return`。单独返回仍可能由 Gin 继续执行下游。短路后不会绑定或调用控制器，外层中间件仍可执行退出逻辑。
 
@@ -17,3 +17,9 @@
 ## 请求上下文
 
 从 `c.Request.Context()` 派生上下文，再通过 `c.Request = c.Request.WithContext(ctx)` 传给后续处理，保留客户端取消信号和截止时间。中间件可能并发运行，请将请求数据保存在请求内。
+
+## 与 [NestJS Middleware](https://docs.nestjs.com/middleware) 对照
+
+Nestix 复用 Gin 的处理函数。用示例 02 的 blocked 请求验证短路。如果仍执行了业务方法，检查是否只写了 return，遗漏了 Abort。
+
+返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)
