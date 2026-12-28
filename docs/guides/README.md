@@ -1,6 +1,12 @@
 # 应用开发指南
 
-第一次写 Nestix 应用？从[安装与创建项目](getting-started.md#安装与创建项目)开始，用 `go install` 安装 CLI，再创建项目。跟着教程完成 `GET /api/users/u1`，预期得到 `{"id":"u1"}`。练习仓库中的代码时，按[示例索引](../../examples/README.md)准备与源码匹配的 CLI 和示例副本，在各示例根目录直接执行 `nestix dev`。示例共用 8080 端口，请一次启动一个。
+## 选择起点
+
+- **新建应用**。按[第一个 API](getting-started.md#安装与创建项目)安装 CLI，创建 shop 并接入 users。请求 `GET /api/users/u1` 应得到 `{"id":"u1"}`。
+- **理解项目结构**。跟着[控制器、Provider 与模块](components.md)追踪一次问候请求，修改服务并验证结果。
+- **运行仓库示例**。按[本地预览](../../examples/README.md#本地预览--local-preview)准备与当前源码配套的 CLI 和示例副本。各示例共用 8080 端口，一次启动一个。直接复制单个目录会丢失工作区配置。
+
+要设置服务的环境变量，请看[应用配置](app-config.md)。要调整 CLI 版本和生成布局，请看[nestix.yaml 参考](configuration.md)。
 
 ## 从入口到业务方法
 

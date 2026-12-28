@@ -42,3 +42,7 @@ app.SetErrorMapper(func(err error) *route.Error {
 Nestix 在 App 上设置一个映射函数。若预期 404 却得到 500，检查包装错误时是否使用了 %w，以及映射结果是否包含有效状态和非空错误码。不要在映射函数中直接写响应。
 
 返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)
+
+---
+
+[指南目录](README.md) · [上一篇 · 混合参数绑定](binding.md) · [下一篇 · 请求生命周期](request-lifecycle.md)

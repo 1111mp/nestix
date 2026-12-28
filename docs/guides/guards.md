@@ -49,3 +49,7 @@ func (*TenantGuard) CanActivate(ctx context.Context, _ http.Header) (context.Con
 Nestix 用返回的 context 传递身份。示例 08 中仅带 Cookie 请求 `/api/orders/open` 会得到 401，携带 demo-guest 的 Bearer 则得到 403。前者要检查凭据类型，后者要检查权限。删除订单还要使用同一次登录取得的 CSRF 令牌。
 
 返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)
+
+---
+
+[指南目录](README.md) · [上一篇 · HTTP 中间件](middleware.md) · [下一篇 · 拦截器](interceptors.md)

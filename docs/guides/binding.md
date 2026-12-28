@@ -33,3 +33,7 @@ type updateInput struct {
 Nestix 在 DTO 上声明来源和约束，没有逐参数注册自定义 Pipe 的步骤。把上例改成 `?dryRun=abc`，应得到 400 INVALID_ARGUMENT。此时控制器不会执行，已进入的拦截器能从 `next()` 收到错误，先检查字段类型和原始输入。
 
 返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)
+
+---
+
+[指南目录](README.md) · [上一篇 · 拦截器](interceptors.md) · [下一篇 · HTTP 错误处理](errors.md)

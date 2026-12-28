@@ -2,7 +2,7 @@
 
 **A modular Go framework for building HTTP APIs.**
 
-[中文](README.zh-CN.md) · [Get started](#quick-start) · [Examples](examples/README.md) · [Architecture](docs/architecture/README.md) · [Configuration](docs/guides/configuration.md)
+[中文](README.zh-CN.md) · [Get started](#quick-start) · [Application guide (中文)](docs/guides/README.md) · [Examples](examples/README.md) · [Architecture](docs/architecture/README.md) · [Configuration](docs/guides/configuration.md)
 
 Nestix brings the module, controller and provider model familiar to NestJS developers to Go. Organize code by business domain, expose dependencies through Go interfaces and keep request handling in ordinary methods. Nestix checks the module graph and generates the wiring before the application starts. Gin handles HTTP and Uber Fx manages dependency lifecycles.
 
@@ -109,7 +109,7 @@ var Module = nestix.Module{
 Use Go 1.26.4 or later and add the Go binary installation directory (default `$GOPATH/bin`) to your `PATH`. From your projects directory, install the Nestix CLI, create an app and scaffold a users module.
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.0
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.2
 nestix new shop
 cd shop
 nestix g module users

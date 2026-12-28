@@ -2,7 +2,7 @@
 
 **Nestix 是面向 HTTP API 的模块化 Go 框架。**
 
-[English](README.md) · [快速开始](#快速开始) · [示例](examples/README.md) · [架构设计](docs/architecture/README.md) · [配置参考](docs/guides/configuration.md)
+[English](README.md) · [快速开始](#快速开始) · [应用开发指南](docs/guides/README.md) · [示例](examples/README.md) · [架构设计](docs/architecture/README.md) · [配置参考](docs/guides/configuration.md)
 
 Nestix 借鉴 NestJS 的模块、控制器和服务提供者模型。团队可以按业务领域拆分模块，用 Go 接口共享能力，用普通方法处理请求。Nestix 在应用启动前检查模块依赖并生成装配代码，运行时由 Gin 处理 HTTP 请求，Uber Fx 管理依赖的生命周期。
 
@@ -109,7 +109,7 @@ var Module = nestix.Module{
 使用 Go 1.26.4 或更高版本，确保 Go 的可执行文件安装目录（默认为 `$GOPATH/bin`）已加入 `PATH`。在存放项目的目录中安装 Nestix CLI、创建应用并生成用户模块。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.0
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.2
 nestix new shop
 cd shop
 nestix g module users

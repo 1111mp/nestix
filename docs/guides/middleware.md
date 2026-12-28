@@ -23,3 +23,7 @@
 Nestix 复用 Gin 的处理函数。用示例 02 的 blocked 请求验证短路。如果仍执行了业务方法，检查是否只写了 return，遗漏了 Abort。
 
 返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)
+
+---
+
+[指南目录](README.md) · [上一篇 · 应用配置](app-config.md) · [下一篇 · Guard 与请求身份](guards.md)

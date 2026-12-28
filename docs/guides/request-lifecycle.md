@@ -41,3 +41,7 @@ curl -i http://127.0.0.1:8080/api/tasks/bad
 中间件自行响应时要 Abort 并返回。拦截器短路时直接返回值或错误，由框架写响应。控制器返回错误时，外层拦截器可检查并透传错误。未恢复的 panic 由框架处理，响应尚未写出时返回 500 INTERNAL，已经写出时不会再追加一份 JSON。
 
 两种生成布局共用以上顺序。运行中的 `nestix dev` 会在保存代码后热更新。未运行 dev 时可单独执行 `nestix generate` 检查装配，实际响应仍需启动服务验证。
+
+---
+
+[指南目录](README.md) · [上一篇 · HTTP 错误处理](errors.md) · [下一篇 · nestix.yaml 配置参考](configuration.md)

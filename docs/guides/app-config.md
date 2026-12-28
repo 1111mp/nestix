@@ -45,3 +45,7 @@ app.SetConfigLookup(func(key string) (string, bool) {
 Nestix 通过构造函数注入类型化配置。示例 04 中执行 `NESTIX_EXAMPLE_PREFIX='' nestix dev`（macOS 或 Linux）会触发 required。删除该环境变量再启动可恢复默认值。修改 CLI 配置不会修复业务环境变量。
 
 返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)
+
+---
+
+[指南目录](README.md) · [上一篇 · 控制器、Provider 与模块](components.md) · [下一篇 · HTTP 中间件](middleware.md)
