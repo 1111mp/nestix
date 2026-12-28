@@ -93,7 +93,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 	if err != nil {
 		return nil, err
 	}
-	order, bindings, err := g.bindGuards(routes)
+	order, bindings, err := g.bindComponents(routes)
 	if err != nil {
 		return nil, err
 	}
@@ -123,8 +123,8 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 	}
 	for _, c := range order {
 		flag := ""
-		if c.globalGuard {
-			flag = "GlobalGuard:true,"
+		if c.globalMarker != "" {
+			flag = c.globalMarker + ":true,"
 		}
 		if reg := c.Module.dynamic; c.fromSlot {
 			// Use the original declaration so options are evaluated only once,
@@ -141,9 +141,9 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 			continue
 		}
 		// Keep global provider indices in the root even in modular mode.
-		var guardIDs []int
+		var componentIDs []int
 		for _, dep := range bindings[c] {
-			guardIDs = append(guardIDs, ids[dep])
+			componentIDs = append(componentIDs, ids[dep])
 		}
 		u := root
 		if modular && c.Module.Package != g.entry {
@@ -156,11 +156,11 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 			}
 			alias := root.use(g.entry.PkgPath + "/" + dir)
 			fmt.Fprintf(&root.body, "%s.N%d(", alias, u.count)
-			guardParam := ""
-			if len(guardIDs) > 0 {
-				guardParam = "guards []int,"
+			componentParam := ""
+			if len(componentIDs) > 0 {
+				componentParam = "components []int,"
 				fmt.Fprint(&root.body, "[]int{")
-				for _, id := range guardIDs {
+				for _, id := range componentIDs {
 					fmt.Fprintf(&root.body, "%d,", id)
 				}
 				fmt.Fprint(&root.body, "},")
@@ -169,7 +169,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 				fmt.Fprintf(&root.body, "%d,", ids[dep])
 			}
 			fmt.Fprintln(&root.body, "),")
-			fmt.Fprintf(&u.body, "func N%d(%sinputs ...int)nestix.NodeV1{return nestix.NodeV1", u.count, guardParam)
+			fmt.Fprintf(&u.body, "func N%d(%sinputs ...int)nestix.NodeV1{return nestix.NodeV1", u.count, componentParam)
 			u.count++
 		}
 		body := &u.body
@@ -200,7 +200,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 				typ = types.NewPointer(t)
 			}
 			fmt.Fprintf(body, "Routes:func(v any)[]route.Route{c:=v.(%s);return []route.Route{\n", types.TypeString(typ, qualifier))
-			guardOffset := 0
+			offset := 0
 			for _, r := range rs {
 				pattern := r.path
 				if r.verb != "GET" {
@@ -215,19 +215,24 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 					}) + "." + r.method
 				}
 				fmt.Fprintf(body, "route.Of(%q,c.%s)", pattern, r.method)
-				if len(r.guards) > 0 {
-					end := guardOffset + len(r.guards)
+				emitNodes := func(kind string, count int) {
+					if count == 0 {
+						return
+					}
+					end := offset + count
 					if u == root {
-						fmt.Fprint(body, ".WithGuardNodes(")
-						for _, id := range guardIDs[guardOffset:end] {
+						fmt.Fprintf(body, ".With%sNodes(", kind)
+						for _, id := range componentIDs[offset:end] {
 							fmt.Fprintf(body, "%d,", id)
 						}
 						fmt.Fprint(body, ")")
 					} else {
-						fmt.Fprintf(body, ".WithGuardNodes(guards[%d:%d]...)", guardOffset, end)
+						fmt.Fprintf(body, ".With%sNodes(components[%d:%d]...)", kind, offset, end)
 					}
-					guardOffset = end
+					offset = end
 				}
+				emitNodes("Guard", len(r.guards))
+				emitNodes("Filter", len(r.filters))
 				fmt.Fprintln(body, ",")
 			}
 			fmt.Fprint(body, "}},")

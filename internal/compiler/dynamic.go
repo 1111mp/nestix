@@ -194,7 +194,7 @@ func (a *analyzer) readFactory(m *Module, f *types.Func, sig *types.Signature) e
 	if err := a.readModule(m, lit, m.ID, false, factory); err != nil {
 		return err
 	}
-	if len(m.Providers)+len(m.globalGuards) == 0 {
+	if len(m.Providers)+len(m.globalComponents) == 0 {
 		return fmt.Errorf("expected at least one provider")
 	}
 	return nil

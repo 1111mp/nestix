@@ -142,8 +142,8 @@ func (g *Graph) resolve() error {
 		}
 		seen[m] = true
 		queue = append(queue, m.Imports...)
-		for _, c := range m.globalGuards {
-			if err := c.bindInputs("GlobalGuard -> " + c.label()); err != nil {
+		for _, c := range m.globalComponents {
+			if err := c.bindInputs(c.globalMarker + " -> " + c.label()); err != nil {
 				return err
 			}
 			g.Order = append(g.Order, c)
@@ -182,15 +182,16 @@ func (c *Constructor) bindInputs(chain string) error {
 	return nil
 }
 
+func namedType(t types.Type, path, name string) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == path && n.Obj().Name() == name
+}
+
 func guardSignature(s *types.Signature) bool {
-	named := func(t types.Type, path, name string) bool {
-		n, ok := types.Unalias(t).(*types.Named)
-		return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == path && n.Obj().Name() == name
-	}
 	p, r := s.Params(), s.Results()
 	return p.Len() == 2 && r.Len() == 2 && !s.Variadic() &&
-		named(p.At(0).Type(), "context", "Context") &&
-		named(p.At(1).Type(), "net/http", "Header") &&
+		namedType(p.At(0).Type(), "context", "Context") &&
+		namedType(p.At(1).Type(), "net/http", "Header") &&
 		types.Identical(r.At(0).Type(), p.At(0).Type()) &&
 		types.Identical(r.At(1).Type(), types.Universe.Lookup("error").Type())
 }

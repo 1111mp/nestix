@@ -14,17 +14,18 @@ import (
 // Node describes one constructor in dependency-first order. Inputs index
 // earlier nodes, so two modules may independently provide the same Go type.
 type Node struct {
-	GlobalGuard bool
-	New         any
-	Inputs      []int
-	Routes      func(any) []route.Route
+	GlobalGuard  bool
+	GlobalFilter bool
+	New          any
+	Inputs       []int
+	Routes       func(any) []route.Route
 }
 
 func tag(i int) string { return fmt.Sprintf(`name:"nestix%d"`, i) }
 
 // Assembly exposes each value under its own name and all requested interface
 // views. Fx.As and Self share a single constructor call, even for private types.
-func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, globals *[]route.Guard) (fx.Option, error) {
+func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, globals *[]route.Guard, globalFilters *[]route.ExceptionFilter) (fx.Option, error) {
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
@@ -62,6 +63,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			}
 		}
 	}
+	filters := make([]route.ExceptionFilter, len(nodes))
 	guards := make([]route.Guard, len(nodes))
 	var opts []fx.Option
 	if needsLookup {
@@ -90,6 +92,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		input := reflect.TypeOf(n.New).Out(0)
 		invoke := reflect.MakeFunc(reflect.FuncOf([]reflect.Type{input}, nil, false), func(args []reflect.Value) []reflect.Value {
 			if n.Routes == nil {
+				filters[i], _ = args[0].Interface().(route.ExceptionFilter)
 				guards[i], _ = args[0].Interface().(route.Guard)
 			} else {
 				*routes = append(*routes, n.Routes(args[0].Interface())...)
@@ -98,12 +101,19 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		})
 		opts = append(opts, fx.Invoke(fx.Annotate(invoke.Interface(), fx.ParamTags(tag(i)))))
 	}
-	// A guard may be registered after its controller. Resolve only after
+	// A component may be registered after its controller. Resolve only after
 	// all constructor invokes have run, using the existing Fx instances.
 	if routes != nil {
 		opts = append(opts, fx.Invoke(func() error {
 			var registered []route.Guard
+			var registeredFilters []route.ExceptionFilter
 			for i, node := range nodes {
+				if node.GlobalFilter {
+					if filters[i] == nil || globalFilters == nil {
+						return fmt.Errorf("invalid global filter node %d", i)
+					}
+					registeredFilters = append(registeredFilters, filters[i])
+				}
 				if node.GlobalGuard {
 					if guards[i] == nil || globals == nil {
 						return fmt.Errorf("invalid global guard node %d", i)
@@ -111,11 +121,20 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 					registered = append(registered, guards[i])
 				}
 			}
+			if len(registeredFilters) > 0 {
+				*globalFilters = slices.Concat(registeredFilters, *globalFilters)
+			}
 			if len(registered) > 0 {
 				*globals = slices.Concat(registered, *globals)
 			}
 			for i := range *routes {
 				r := &(*routes)[i]
+				for _, id := range r.FilterNodes {
+					if id < 0 || id >= len(filters) || filters[id] == nil {
+						return fmt.Errorf("%s: invalid filter node %d", r.Path, id)
+					}
+					r.Filters = append(r.Filters, filters[id])
+				}
 				for _, id := range r.GuardNodes {
 					if id < 0 || id >= len(guards) || guards[id] == nil {
 						return fmt.Errorf("%s: invalid guard node %d", r.Path, id)

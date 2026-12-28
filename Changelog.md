@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增 [HTTP 异常过滤器](docs/architecture/A10.md)。支持 `@UseFilters`、`App.UseGlobalFilters` 和模块注入的 `nestix.GlobalFilter`。未命中的普通错误继续使用 `SetErrorMapper` 和默认响应。
+
 - 新增[动态模块](docs/guides/dynamic-modules.md)。通过 Global 共享显式导出的依赖，支持第三方模块使用 ForRoot 和 ForRootAsync 注册值或强类型工厂。
 
 - 新增[全局和单路由拦截器](docs/guides/interceptors.md)。通过 `App.UseInterceptors` 和 `App.UseInterceptorsFor` 在 Guard 放行后包裹参数绑定、校验和控制器调用，可转换结果、传播错误或短路。重复调用 `next()` 只执行一次绑定、校验和业务调用。
