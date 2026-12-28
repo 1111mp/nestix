@@ -30,6 +30,7 @@ type Middleware struct {
 	Interceptors      []route.Interceptor
 	RouteInterceptors map[Endpoint][]route.Interceptor
 	Guards            []route.Guard
+	Filters           []route.ExceptionFilter
 	Global            gin.HandlersChain
 	Routes            map[Endpoint]gin.HandlersChain
 }
@@ -72,6 +73,9 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		}
 		if len(mw.Guards) > 0 {
 			r.Guards = slices.Concat(mw.Guards, r.Guards)
+		}
+		if len(mw.Filters) > 0 {
+			r.Filters = slices.Concat(mw.Filters, r.Filters)
 		}
 		key := Endpoint{method, path}
 		chain := slices.Concat(mw.Interceptors, pendingInterceptors[key])
@@ -132,6 +136,18 @@ func useGlobal(engine *gin.Engine, handlers gin.HandlersChain) (err error) {
 	return nil
 }
 
+// An interface may contain a typed nil, including a nil Catch callback.
+func nilComponent(component any) bool {
+	v := reflect.ValueOf(component)
+	switch v.Kind() {
+	case reflect.Invalid:
+		return true
+	case reflect.Pointer, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
+		return v.IsNil()
+	}
+	return false
+}
+
 func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
@@ -140,15 +156,13 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 		}
 	}()
 	for _, guard := range r.Guards {
-		// A nil pointer stored in a Guard interface is non-nil.
-		v := reflect.ValueOf(guard)
-		switch v.Kind() {
-		case reflect.Invalid:
+		if nilComponent(guard) {
 			return fmt.Errorf("nil guard for %s %s", method, path)
-		case reflect.Pointer, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
-			if v.IsNil() {
-				return fmt.Errorf("nil guard for %s %s", method, path)
-			}
+		}
+	}
+	for _, filter := range r.Filters {
+		if nilComponent(filter) {
+			return fmt.Errorf("nil filter for %s %s", method, path)
 		}
 	}
 	if slices.ContainsFunc(handlers, func(h gin.HandlerFunc) bool { return h == nil }) {
@@ -178,21 +192,26 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			c.Abort()
 			return
 		}
-		ctx := c.Request.Context()
-		for _, guard := range r.Guards {
-			next, err := guard.CanActivate(ctx, c.Request.Header)
-			if err != nil {
-				respondError(c, mapper, err)
-				return
+		ctx, out, err, panicked := execute(c, r.Guards, run, len(r.Filters) != 0)
+		if c.Writer.Written() {
+			c.Abort()
+			return
+		}
+		if ctx == nil {
+			respondError(c, nil, nil)
+			return
+		}
+		if err != nil {
+			for _, filter := range slices.Backward(r.Filters) {
+				if public, ok := filter.Catch(ctx, err); ok {
+					writeError(c, public)
+					return
+				}
 			}
-			if next == nil {
+			if panicked {
 				respondError(c, nil, nil)
 				return
 			}
-			ctx = next
-		}
-		out, err := run(ctx, c)
-		if err != nil {
 			respondError(c, mapper, err)
 			return
 		}
@@ -206,6 +225,33 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 	}
 	group.Handle(method, path, append(slices.Clip(handlers), endpoint)...)
 	return nil
+}
+
+// Recover only the endpoint chain. A panic in a filter, mapper or encoder
+// reaches the outer recovery directly and cannot trigger another dispatch.
+func execute(c *gin.Context, guards []route.Guard, run execution, filterPanics bool) (ctx context.Context, out any, err error, panicked bool) {
+	ctx = c.Request.Context()
+	// Preserve existing middleware recovery when the route has no filters.
+	if filterPanics {
+		defer func() {
+			if recover() != nil {
+				err = route.PanicError{}
+				panicked = true
+			}
+		}()
+	}
+	for _, guard := range guards {
+		next, failure := guard.CanActivate(ctx, c.Request.Header)
+		if failure != nil {
+			return ctx, nil, failure, false
+		}
+		if next == nil {
+			return nil, nil, nil, false
+		}
+		ctx = next
+	}
+	out, err = run(ctx, c)
+	return
 }
 
 // Bind the body before URI parameters so validation runs once on the

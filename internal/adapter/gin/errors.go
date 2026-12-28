@@ -20,8 +20,8 @@ func recoverRequest(c *gin.Context) {
 }
 
 func respondError(c *gin.Context, mapper func(error) *route.Error, err error) {
-	c.Abort()
 	if c.Writer.Written() {
+		c.Abort()
 		return
 	}
 
@@ -31,6 +31,14 @@ func respondError(c *gin.Context, mapper func(error) *route.Error, err error) {
 	}
 	if public == nil {
 		public, _ = errors.AsType[*route.Error](err)
+	}
+	writeError(c, public)
+}
+
+func writeError(c *gin.Context, public *route.Error) {
+	c.Abort()
+	if c.Writer.Written() {
+		return
 	}
 	if public == nil || public.Status < 400 || public.Status > 599 || public.Code == "" {
 		public = &route.Error{Status: http.StatusInternalServerError, Code: "INTERNAL"}

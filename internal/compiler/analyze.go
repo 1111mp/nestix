@@ -43,7 +43,7 @@ type Module struct {
 	Pos                    token.Position
 	Imports                []*Module
 	Providers, Controllers []*Constructor
-	globalGuards           []*Constructor
+	globalComponents       []*Constructor
 	Exports                []Export
 }
 
@@ -61,8 +61,8 @@ type Constructor struct {
 	// Params holds function parameters or, when Func is nil, tagged fields.
 	Params []*types.Var
 	// Inputs maps each parameter to its resolved provider.
-	Inputs      []*Constructor
-	globalGuard bool
+	Inputs       []*Constructor
+	globalMarker string
 	// A dynamic factory uses its original slot even when mixed with markers.
 	slot     int
 	fromSlot bool
@@ -466,7 +466,16 @@ func (a *analyzer) readModule(m *Module, lit *ast.CompositeLit, chain string, ro
 				var c *Constructor
 				var err error
 				call, isCall := ast.Unparen(item).(*ast.CallExpr)
-				global := name == "Providers" && isCall && frameworkFunc(p, call.Fun, "GlobalGuard")
+				markerName := ""
+				if name == "Providers" && isCall {
+					switch {
+					case frameworkFunc(p, call.Fun, "GlobalGuard"):
+						markerName = "GlobalGuard"
+					case frameworkFunc(p, call.Fun, "GlobalFilter"):
+						markerName = "GlobalFilter"
+					}
+				}
+				global := markerName != ""
 				if global {
 					item = call.Args[0]
 				}
@@ -484,11 +493,14 @@ func (a *analyzer) readModule(m *Module, lit *ast.CompositeLit, chain string, ro
 					return fmt.Errorf("%s: %s -> %s: %w", at, chain, name, err)
 				}
 				if global {
-					if !implementsGuard(c.Result) {
+					if markerName == "GlobalFilter" && !implementsFilter(c.Result) {
+						return fmt.Errorf("%s: %s -> GlobalFilter: %s does not implement route.ExceptionFilter", at, chain, c.Result)
+					}
+					if markerName == "GlobalGuard" && !implementsGuard(c.Result) {
 						return fmt.Errorf("%s: %s -> GlobalGuard: %s does not implement route.Guard", at, chain, c.Result)
 					}
-					c.globalGuard = true
-					m.globalGuards = append(m.globalGuards, c)
+					c.globalMarker = markerName
+					m.globalComponents = append(m.globalComponents, c)
 					continue
 				}
 				if err := m.register(c, name, chain, false); err != nil {

@@ -8,7 +8,7 @@
 
 ## 错误映射作用在哪里？
 
-`app.SetErrorMapper` 为整个应用设置错误映射函数。返回 nil 时继续默认映射。它不能像 [NestJS Exception Filters](https://docs.nestjs.com/exception-filters) 那样通过 `@UseFilters` 为方法或控制器选择过滤器。需要区分业务场景时，可以像下文一样定义可识别的业务错误，再集中映射。
+`app.SetErrorMapper` 为整个应用设置错误映射函数。返回 nil 时继续默认映射。如果方法、控制器或全局注册了[异常过滤器](../architecture/A10.md)，只有未命中的普通错误会进入映射器。需要区分业务场景时，可以像下文一样定义可识别的业务错误，再集中映射。
 
 ## 创建练习项目
 
@@ -153,11 +153,11 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 | 业务错误 | 400–599 | 非空的公开错误码 |
 | 未识别的错误、状态越界或错误码为空 | 500 | INTERNAL |
 
-序列化失败和请求链 panic（包括映射器 panic）直接返回 500 INTERNAL，不调用或重试映射器。已经写出的响应保持原样。未匹配路由沿用 Gin 的 404 纯文本响应，不经过映射器。
+序列化失败和映射器 panic 返回 500 INTERNAL，不调用或重试映射器。端点 panic 可由过滤器按 `route.PanicError` 处理，未命中直接返回 500 INTERNAL。已经写出的响应保持原样。未匹配路由沿用 Gin 的 404 纯文本响应，不经过映射器。
 
 ## 与 [NestJS Exception Filters](https://docs.nestjs.com/exception-filters) 对照
 
-Nestix 在 App 上设置一个映射函数。若预期 404 却得到 500，检查包装错误时是否使用了 %w，以及映射结果是否包含有效状态和非空错误码。不要在映射函数中直接写响应。
+`@UseFilters` 从方法到控制器再到全局查找，首次命中就结束。SetErrorMapper 为整个 App 提供后备映射。若预期 404 却得到 500，检查包装错误时是否使用了 %w，以及映射结果是否包含有效状态和非空错误码。不要在映射函数中直接写响应。
 
 返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)
 

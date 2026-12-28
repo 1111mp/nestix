@@ -32,6 +32,10 @@ func Value[T any](v T) func() T { return func() T { return v } }
 // reads the marker, preserving the original factory in dynamic provider slots.
 func GlobalGuard(provider any) any { return provider }
 
+// GlobalFilter marks a struct or factory for app-wide exception handling.
+// Dependencies resolve in the declaring module, as for GlobalGuard.
+func GlobalFilter(provider any) any { return provider }
+
 // Export publishes an exact type to importers, or to all modules if Global.
 func Export[T any]() any { return reflect.TypeFor[T]() }
 
@@ -76,6 +80,12 @@ func (a *App) UseGlobalGuards(guards ...route.Guard) {
 // UseGuards is the compatibility spelling of UseGlobalGuards.
 func (a *App) UseGuards(guards ...route.Guard) { a.UseGlobalGuards(guards...) }
 
+// UseGlobalFilters registers instances after module filters. Matching runs
+// in reverse order, after method and controller filters have declined.
+func (a *App) UseGlobalFilters(filters ...route.ExceptionFilter) {
+	a.middleware.Filters = append(a.middleware.Filters, filters...)
+}
+
 // UseInterceptors appends application-wide interceptors in registration order.
 // They wrap route interceptors, input binding, validation and the controller.
 func (a *App) UseInterceptors(chain ...route.Interceptor) {
@@ -116,7 +126,7 @@ func (a *App) UseFor(method, path string, handlers ...gin.HandlerFunc) {
 }
 
 // SetErrorMapper configures this app before Listen. The mapper receives
-// binding and handler errors concurrently. Return nil for the default
+// unmatched endpoint errors concurrently. Return nil for the default
 // errors.As lookup, or a client-safe code and status in [400, 599].
 // Passing nil removes the mapper.
 func (a *App) SetErrorMapper(fn func(error) *route.Error) { a.mapper = fn }
@@ -148,7 +158,7 @@ func (a *App) run(ctx context.Context, addr string) error {
 		}
 	}
 	var routes []route.Route
-	options, err := runtime.Assembly(assembly, &routes, a.lookup, &a.middleware.Guards)
+	options, err := runtime.Assembly(assembly, &routes, a.lookup, &a.middleware.Guards, &a.middleware.Filters)
 	if err != nil {
 		return err
 	}

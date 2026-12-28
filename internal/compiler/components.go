@@ -10,7 +10,7 @@ import (
 
 // Qualified references use the annotation file's imports, including aliases.
 // Only an existing visible registration can satisfy a foreign reference.
-func (m *Module) componentType(ref guardRef) (*types.TypeName, error) {
+func (m *Module) componentType(ref componentRef) (*types.TypeName, error) {
 	prefix, name, qualified := strings.Cut(ref.Name, ".")
 	if !qualified {
 		obj, _ := m.Package.Types.Scope().Lookup(prefix).(*types.TypeName)
@@ -44,7 +44,7 @@ type componentCache map[*types.TypeName]*Constructor
 
 // Keep simple names for existing exported interfaces. Qualified names and Go
 // type aliases select the exact visible type, never a private implementation.
-func (m *Module) component(ref guardRef, cache componentCache) (*Constructor, types.Type, error) {
+func (m *Module) component(ref componentRef, cache componentCache) (*Constructor, types.Type, error) {
 	obj, err := m.componentType(ref)
 	if err != nil {
 		return nil, nil, err
@@ -109,26 +109,51 @@ func implementsGuard(t types.Type) bool {
 	return ok && guardSignature(fn.Signature())
 }
 
-func (g *Graph) bindGuards(routes map[*Constructor][]endpoint) ([]*Constructor, map[*Constructor][]*Constructor, error) {
+func implementsFilter(t types.Type) bool {
+	obj, _, _ := types.LookupFieldOrMethod(t, false, nil, "Catch")
+	fn, ok := obj.(*types.Func)
+	if !ok {
+		return false
+	}
+	s := fn.Signature()
+	p, r := s.Params(), s.Results()
+	if s.Variadic() || p.Len() != 2 || r.Len() != 2 {
+		return false
+	}
+	result, ok := types.Unalias(r.At(0).Type()).(*types.Pointer)
+	return ok && namedType(result.Elem(), framework+"/route", "Error") && types.Identical(r.At(1).Type(), types.Typ[types.Bool]) &&
+		namedType(p.At(0).Type(), "context", "Context") && types.Identical(p.At(1).Type(), types.Universe.Lookup("error").Type())
+}
+
+func (g *Graph) bindComponents(routes map[*Constructor][]endpoint) ([]*Constructor, map[*Constructor][]*Constructor, error) {
 	order := slices.Clone(g.Order)
 	bindings := map[*Constructor][]*Constructor{}
 	for _, m := range g.Modules {
 		cache := componentCache{}
 		for _, controller := range m.Controllers {
 			for _, r := range routes[controller] {
-				for _, ref := range r.guards {
-					before := len(cache)
-					c, t, err := m.component(ref, cache)
-					if err != nil {
-						return nil, nil, fmt.Errorf("%s: @UseGuards %s: %w", ref.Pos, ref.Name, err)
+				for _, group := range []struct {
+					refs                 []componentRef
+					annotation, contract string
+					valid                func(types.Type) bool
+				}{
+					{r.guards, "@UseGuards", "route.Guard", implementsGuard},
+					{r.filters, "@UseFilters", "route.ExceptionFilter", implementsFilter},
+				} {
+					for _, ref := range group.refs {
+						before := len(cache)
+						c, t, err := m.component(ref, cache)
+						if err != nil {
+							return nil, nil, fmt.Errorf("%s: %s %s: %w", ref.Pos, group.annotation, ref.Name, err)
+						}
+						if !group.valid(t) {
+							return nil, nil, fmt.Errorf("%s: %s %s does not implement %s", ref.Pos, group.annotation, ref.Name, group.contract)
+						}
+						if len(cache) > before {
+							order = append(order, c)
+						}
+						bindings[controller] = append(bindings[controller], c)
 					}
-					if !implementsGuard(t) {
-						return nil, nil, fmt.Errorf("%s: @UseGuards %s does not implement route.Guard", ref.Pos, ref.Name)
-					}
-					if len(cache) > before {
-						order = append(order, c)
-					}
-					bindings[controller] = append(bindings[controller], c)
 				}
 			}
 		}
