@@ -10,6 +10,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -84,6 +85,24 @@ func (u *unit) use(path string) string {
 	u.aliases[path] = name
 	fmt.Fprintf(&u.imports, "%s %q\n", name, path)
 	return name
+}
+
+// componentRun counts adjacent routes with the same resolved nodes. Group
+// boundaries matter even if a provider implements more than one contract.
+func componentRun(rs []endpoint, ids []int) int {
+	first := rs[0]
+	width := len(first.guards) + len(first.interceptors) + len(first.filters)
+	if width == 0 {
+		return 1
+	}
+	for i := 1; i < len(rs); i++ {
+		r := rs[i]
+		if len(r.guards) != len(first.guards) || len(r.interceptors) != len(first.interceptors) || len(r.filters) != len(first.filters) ||
+			!slices.Equal(ids[:width], ids[i*width:(i+1)*width]) {
+			return i
+		}
+	}
+	return len(rs)
 }
 
 // Only the root knows global dependency indices. Number leaf constructors
@@ -199,9 +218,18 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 			if ptr {
 				typ = types.NewPointer(t)
 			}
-			fmt.Fprintf(body, "Routes:func(v any)[]route.Route{c:=v.(%s);return []route.Route{\n", types.TypeString(typ, qualifier))
+			fmt.Fprintf(body, "Routes:func(v any)[]route.Route{c:=v.(%s);", types.TypeString(typ, qualifier))
+			compact := !modular && len(componentIDs) > 0 && len(rs) > 1
+			if compact {
+				fmt.Fprint(body, "rs:=")
+			} else {
+				fmt.Fprint(body, "return ")
+			}
+			fmt.Fprintln(body, "[]route.Route{")
+			var loops bytes.Buffer
+			next := 0
 			offset := 0
-			for _, r := range rs {
+			for index, r := range rs {
 				pattern := r.path
 				if r.verb != "GET" {
 					pattern = r.verb + " " + r.path
@@ -215,28 +243,52 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 					}) + "." + r.method
 				}
 				fmt.Fprintf(body, "route.Of(%q,c.%s)", pattern, r.method)
+				if index < next {
+					fmt.Fprintln(body, ",")
+					continue
+				}
+				// Bind repeated chains in a loop at startup. Each route still gets
+				// independent variadic slices, and method-specific chains stay in order.
+				dst := body
+				if compact {
+					run := componentRun(rs[index:], componentIDs[offset:])
+					if run > 1 {
+						next = index + run
+						dst = &loops
+						fmt.Fprintf(dst, "for i:=%d;i<%d;i++{rs[i]=rs[i]", index, next)
+					}
+				}
 				emitNodes := func(kind string, count int) {
 					if count == 0 {
 						return
 					}
 					end := offset + count
 					if u == root {
-						fmt.Fprintf(body, ".With%sNodes(", kind)
+						fmt.Fprintf(dst, ".With%sNodes(", kind)
 						for _, id := range componentIDs[offset:end] {
-							fmt.Fprintf(body, "%d,", id)
+							fmt.Fprintf(dst, "%d,", id)
 						}
-						fmt.Fprint(body, ")")
+						fmt.Fprint(dst, ")")
 					} else {
-						fmt.Fprintf(body, ".With%sNodes(components[%d:%d]...)", kind, offset, end)
+						fmt.Fprintf(dst, ".With%sNodes(components[%d:%d]...)", kind, offset, end)
 					}
 					offset = end
 				}
 				emitNodes("Guard", len(r.guards))
 				emitNodes("Interceptor", len(r.interceptors))
 				emitNodes("Filter", len(r.filters))
+				if dst == &loops {
+					fmt.Fprintln(dst, "}")
+					offset += (next - index - 1) * (len(r.guards) + len(r.interceptors) + len(r.filters))
+				}
 				fmt.Fprintln(body, ",")
 			}
-			fmt.Fprint(body, "}},")
+			fmt.Fprintln(body, "}")
+			if compact {
+				body.Write(loops.Bytes())
+				fmt.Fprintln(body, "return rs")
+			}
+			fmt.Fprint(body, "},")
 		}
 		if u == root {
 			fmt.Fprintln(body, "},")

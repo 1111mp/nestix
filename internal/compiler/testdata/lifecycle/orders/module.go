@@ -108,6 +108,13 @@ func (*Orders) Create(ctx context.Context, in Input) (string, error) {
 	}
 }
 
+// @POST /repeat
+// @UseFilters Local
+// @UseInterceptors Method
+func (o *Orders) Repeat(ctx context.Context, in Input) (string, error) {
+	return o.Create(ctx, in)
+}
+
 var Module = app.Module{Providers: []any{NewSettings}, Controllers: []any{Orders{}}}
 
 // @GET /list
