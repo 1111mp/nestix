@@ -68,7 +68,7 @@ func (a *App) UseGuards(guards ...route.Guard) {
 }
 
 // UseInterceptors appends application-wide interceptors in registration order.
-// They wrap the route interceptors and controller after successful validation.
+// They wrap route interceptors, input binding, validation and the controller.
 func (a *App) UseInterceptors(chain ...route.Interceptor) {
 	a.middleware.Interceptors = append(a.middleware.Interceptors, chain...)
 }

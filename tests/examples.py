@@ -89,10 +89,11 @@ def check_interceptors(cli, port, config, original):
     config.write_text(original)
     ready = f"[Ready] http://{HOST}:{port}"
 
-    def request(name, mode, status, body):
+    def request(name, mode, status, body, payload=None):
         conn = HTTPConnection(HOST, port, timeout=5)
         try:
-            conn.request("GET", "/api/hello/" + name, headers={"Mode": mode})
+            conn.request("GET" if payload is None else "POST", "/api/hello/" + name,
+                         payload, {"Mode": mode, "Content-Type": "application/json"})
             reply = conn.getresponse()
             actual = reply.status, reply.read()
             if actual != (status, body):
@@ -112,7 +113,9 @@ def check_interceptors(cli, port, config, original):
         "Providers: []any{ControllerGuard{}, MethodGuard{}}, Controllers:"))
     guards = "guard controllerGuard methodGuard"
     short = guards + " outer inner /inner /outer"
-    full = guards + " outer inner invoke /inner /outer"
+    full = guards + " outer inner read invoke /inner /outer"
+    invalid = guards + " outer inner read inner:INVALID_ARGUMENT /inner outer:INVALID_ARGUMENT /outer"
+    conflict = guards + " outer inner read invoke inner:CONFLICT /inner outer:CONFLICT /outer"
     for layout in ("single", "modular"):
         config.write_text(original + f"\ngenerate:\n  layout: {layout}\n")
         with server(port, cli, "dev") as (expect, _):
@@ -120,15 +123,18 @@ def check_interceptors(cli, port, config, original):
                 raise RuntimeError(f"lifecycle startup failed: {layout}")
             for mode, name, status, body, events in [
                 ("deny", "bad", 403, b'{"code":"DENIED"}', "guard"),
-                ("invalid", "bad", 400, b'{"code":"INVALID_ARGUMENT"}', guards),
-                ("required", "0", 400, b'{"code":"INVALID_ARGUMENT"}', guards),
+                ("invalid", "bad", 400, b'{"code":"INVALID_ARGUMENT"}', invalid),
+                ("required", "0", 400, b'{"code":"INVALID_ARGUMENT"}', invalid),
+                ("malformed", "7", 400, b'{"code":"INVALID_ARGUMENT"}', invalid),
+                ("convert", "bad", 422, b'{"code":"BAD_INPUT"}', invalid),
+                ("convert", "0", 422, b'{"code":"BAD_INPUT"}', invalid),
                 ("normal", "7", 200, b'[7]', full),
-                ("short", "8", 200, b'["cached"]', short),
-                ("error", "9", 409, b'{"code":"CONFLICT"}', full),
+                ("short", "bad", 200, b'["cached"]', short),
+                ("error", "9", 409, b'{"code":"CONFLICT"}', conflict),
                 ("cancel", "10", 200, b'[10]', full),
                 ("panic", "11", 500, b'{"code":"INTERNAL"}', full),
             ]:
-                request(name, mode, status, body)
+                request(name, mode, status, body, b"{" if mode == "malformed" else b"{}")
                 trace = expect("TRACE [")
                 if f"TRACE [mw route {events} /route /mw]" not in trace:
                     raise AssertionError((layout, mode, trace))

@@ -27,12 +27,12 @@ func TestInterceptorScopesAndIsolation(t *testing.T) {
 	routes := []route.Route{route.Of("/a/:name", hello), route.Of("/b/:name", hello)}
 	app := New(Module{})
 	app.SetGlobalPrefix("/api")
-	app.UseGuards(guardFunc(func(ctx context.Context, _ http.Header) (context.Context, error) {
-		return context.WithValue(ctx, key{}, "user:"), nil
+	app.UseGuards(guardFunc(func(ctx context.Context, h http.Header) (context.Context, error) {
+		return context.WithValue(ctx, key{}, h.Get("X-User")), nil
 	}))
 	wrap := func(label string) route.Interceptor {
 		return func(ctx context.Context, next route.Next) (any, error) {
-			if ctx.Value(key{}) != "user:" {
+			if ctx.Value(key{}) == nil {
 				t.Error("lost guard context")
 			}
 			v, err := next()
@@ -54,12 +54,15 @@ func TestInterceptorScopesAndIsolation(t *testing.T) {
 	for i := range 32 {
 		wg.Go(func() {
 			name := fmt.Sprint(i)
-			path, want := "a/", "a(b(user:"+name+"))"
+			user := fmt.Sprintf("user%d:", i)
+			path, want := "a/", "a(b("+user+name+"))"
 			if i%2 == 1 {
-				path, want = "b/", "user:"+name
+				path, want = "b/", user+name
 			}
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, httptest.NewRequest("GET", "/api/"+path+name, nil))
+			req := httptest.NewRequest("GET", "/api/"+path+name, nil)
+			req.Header.Set("X-User", user)
+			h.ServeHTTP(w, req)
 			if w.Code != 200 || w.Body.String() != `"global(second(`+want+`))"` {
 				t.Error(w.Code, w.Body.String())
 			}
@@ -142,5 +145,80 @@ func TestInterceptorRegistration(t *testing.T) {
 		if _, err := app.handler([]route.Route{r}); err == nil || !strings.Contains(err.Error(), "interceptor") {
 			t.Fatal(mode, err)
 		}
+	}
+}
+
+func TestInterceptorInputBoundary(t *testing.T) {
+	type input struct {
+		Value int `json:"value" binding:"required"`
+	}
+	for _, tc := range []struct {
+		name, body    string
+		status        int
+		response      string
+		inputs, calls int
+	}{
+		{"short", "{", 200, `"cached"`, 0, 0},
+		{"success", `{"value":7}`, 200, "7", 1, 1},
+		{"malformed", "{", 400, `{"code":"INVALID_ARGUMENT"}`, 1, 0},
+		{"validation", "{}", 400, `{"code":"INVALID_ARGUMENT"}`, 1, 0},
+		{"media", "{}", 415, `{"code":"UNSUPPORTED_MEDIA_TYPE"}`, 1, 0},
+		{"size", strings.Repeat(" ", 1<<20+1), 413, `{"code":"BODY_TOO_LARGE"}`, 1, 0},
+		{"input panic", "{}", 500, `{"code":"INTERNAL"}`, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inputs, calls, mapped := 0, 0, 0
+			r := route.Of("PUT /", func(_ context.Context, in input) (int, error) {
+				calls++
+				return in.Value, nil
+			})
+			r.NewInput = func() any {
+				inputs++
+				if tc.name == "input panic" {
+					panic("private")
+				}
+				return new(input)
+			}
+			a := New(Module{})
+			var observed error
+			a.UseInterceptors(func(_ context.Context, next route.Next) (any, error) {
+				if inputs != 0 {
+					t.Fatal("input created before interceptor")
+				}
+				if tc.name == "short" {
+					return "cached", nil
+				}
+				v, err := next()
+				if again, e := next(); again != v || e != err {
+					t.Fatal("inconsistent next")
+				}
+				observed = err
+				return v, err
+			})
+			a.SetErrorMapper(func(err error) *route.Error {
+				mapped++
+				if err != observed || err == nil {
+					t.Fatal("mapper did not receive the propagated error")
+				}
+				return nil
+			})
+			h, err := a.handler([]route.Route{r})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("PUT", "/", strings.NewReader(tc.body))
+			if tc.name != "media" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			wantMapped := 0
+			if tc.status >= 400 && tc.status < 500 {
+				wantMapped = 1
+			}
+			if inputs != tc.inputs || calls != tc.calls || mapped != wantMapped || w.Code != tc.status || w.Body.String() != tc.response {
+				t.Fatal(inputs, calls, mapped, w.Code, w.Body.String())
+			}
+		})
 	}
 }

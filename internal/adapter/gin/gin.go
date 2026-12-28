@@ -75,14 +75,8 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		}
 		key := Endpoint{method, path}
 		chain := slices.Concat(mw.Interceptors, pendingInterceptors[key])
-		for i := len(chain) - 1; i >= 0; i-- {
-			if chain[i] == nil {
-				return nil, fmt.Errorf("nil interceptor for %s %s", method, path)
-			}
-			r.Invoke = wrapInvoke(chain[i], r.Invoke)
-		}
 		delete(pendingInterceptors, key)
-		if err := register(group, method, path, r, mapper, pending[key]); err != nil {
+		if err := register(group, method, path, r, mapper, pending[key], chain); err != nil {
 			return nil, err
 		}
 		delete(pending, key)
@@ -115,9 +109,11 @@ func checkRoutes[T any](kind string, pending map[Endpoint]T) error {
 }
 
 // Build the chain once per endpoint. Only the result cache is request-local.
-func wrapInvoke(intercept route.Interceptor, invoke func(context.Context, any) (any, error)) func(context.Context, any) (any, error) {
-	return func(ctx context.Context, input any) (any, error) {
-		next := sync.OnceValues(func() (any, error) { return invoke(ctx, input) })
+type execution func(context.Context, *gin.Context) (any, error)
+
+func wrapInterceptor(intercept route.Interceptor, run execution) execution {
+	return func(ctx context.Context, c *gin.Context) (any, error) {
+		next := sync.OnceValues(func() (any, error) { return run(ctx, c) })
 		return intercept(ctx, next)
 	}
 }
@@ -136,7 +132,7 @@ func useGlobal(engine *gin.Engine, handlers gin.HandlersChain) (err error) {
 	return nil
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -155,9 +151,27 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			}
 		}
 	}
-	var fields fieldPlan
 	if slices.ContainsFunc(handlers, func(h gin.HandlerFunc) bool { return h == nil }) {
 		return fmt.Errorf("nil middleware for %s %s", method, path)
+	}
+	var fields fieldPlan
+	run := func(ctx context.Context, c *gin.Context) (any, error) {
+		in := r.NewInput()
+		if method == http.MethodPost || method == http.MethodPut {
+			if err := bindJSON(c, in); err != nil {
+				return nil, err
+			}
+		}
+		if err := fields.bind(c, in); err != nil {
+			return nil, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
+		}
+		return r.Invoke(ctx, in)
+	}
+	for i := len(chain) - 1; i >= 0; i-- {
+		if chain[i] == nil {
+			return fmt.Errorf("nil interceptor for %s %s", method, path)
+		}
+		run = wrapInterceptor(chain[i], run)
 	}
 	endpoint := func(c *gin.Context) {
 		if c.Writer.Written() {
@@ -177,18 +191,7 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			}
 			ctx = next
 		}
-		in := r.NewInput()
-		if method == http.MethodPost || method == http.MethodPut {
-			if err := bindJSON(c, in); err != nil {
-				respondError(c, mapper, err)
-				return
-			}
-		}
-		if err := fields.bind(c, in); err != nil {
-			respondError(c, mapper, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"})
-			return
-		}
-		out, err := r.Invoke(ctx, in)
+		out, err := run(ctx, c)
 		if err != nil {
 			respondError(c, mapper, err)
 			return

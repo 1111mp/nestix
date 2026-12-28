@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/1111mp/nestix"
@@ -21,6 +22,20 @@ func mark(ctx context.Context, event string) *trace {
 	t := ctx.Value(traceKey{}).(*trace)
 	t.events = append(t.events, event)
 	return t
+}
+
+type tracedBody struct {
+	io.ReadCloser
+	ctx     context.Context
+	started bool
+}
+
+func (b *tracedBody) Read(p []byte) (int, error) {
+	if !b.started {
+		mark(b.ctx, "read")
+		b.started = true
+	}
+	return b.ReadCloser.Read(p)
 }
 
 type guard string
@@ -53,7 +68,7 @@ type input struct {
 	ID int `uri:"id" binding:"required"`
 }
 
-// @GET /:id
+// @POST /:id
 // @UseGuards MethodGuard
 func (*Controller) Hello(ctx context.Context, in input) (int, error) {
 	t := mark(ctx, "invoke")
@@ -79,11 +94,12 @@ func configure(app *nestix.App) {
 			cancel()
 		}
 		c.Request = c.Request.WithContext(ctx)
+		c.Request.Body = &tracedBody{ReadCloser: c.Request.Body, ctx: ctx}
 		mark(ctx, "mw")
 		defer func() { fmt.Println("TRACE", mark(ctx, "/mw").events) }()
 		c.Next()
 	})
-	app.UseFor("GET", path, func(c *gin.Context) {
+	app.UseFor("POST", path, func(c *gin.Context) {
 		ctx := c.Request.Context()
 		mark(ctx, "route")
 		defer mark(ctx, "/route")
@@ -98,17 +114,24 @@ func configure(app *nestix.App) {
 		}
 		v, err := next()
 		if err != nil {
+			mark(ctx, "outer:"+err.Error())
+			if t.mode == "convert" && err.Error() == "INVALID_ARGUMENT" {
+				return nil, &route.Error{Status: 422, Code: "BAD_INPUT"}
+			}
 			return nil, err
 		}
 		return []any{v}, nil
 	})
-	app.UseInterceptorsFor("GET", path, func(ctx context.Context, next route.Next) (any, error) {
+	app.UseInterceptorsFor("POST", path, func(ctx context.Context, next route.Next) (any, error) {
 		t := mark(ctx, "inner")
 		defer mark(ctx, "/inner")
 		if t.mode == "short" {
 			return "cached", nil
 		}
 		v, err := next()
+		if err != nil {
+			mark(ctx, "inner:"+err.Error())
+		}
 		if t.mode == "panic" {
 			panic("secret")
 		}
