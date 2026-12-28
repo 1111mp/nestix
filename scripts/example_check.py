@@ -9,10 +9,29 @@ import socket
 from platform_check import HOST, ROOT
 
 
+GREETINGS = {
+    "02-controller": "Hello, ",
+    "03-provider": "Hello, ",
+    "04-dependency-injection": "Welcome, ",
+    "05-module": "Hello, ",
+    "06-multi-module": "Hello, Dr. ",
+    "15-provider-errors": "Hello, ",
+    "17-dynamic-modules": "Hello, ",
+}
+
+
 def example_dirs():
-    examples = sorted(p.parent for p in (ROOT / "examples").glob("*/go.mod"))
-    if [p.name[:2] for p in examples] != [f"{i:02}" for i in range(1, 18)]:
-        raise RuntimeError("expected examples 01 through 17")
+    root = ROOT / "examples"
+    examples = sorted(p.parent for p in root.glob("*/go.mod"))
+    expected = set(GREETINGS) | {
+        "01-hello-world", "07-rest-api", "08-shop", "09-middleware",
+        "10-guards", "11-binding", "12-interceptors", "13-errors",
+        "14-app-config", "16-request-lifecycle", "18-filters",
+    }
+    actual = {p.name for p in examples}
+    if actual != expected:
+        raise RuntimeError(f"missing examples: {sorted(expected - actual)}, "
+                           f"unregistered examples: {sorted(actual - expected)}")
     return examples
 
 
@@ -92,7 +111,16 @@ def exercise(name, port):
         request("GET", "/api/users/missing", {"code": "USER_NOT_FOUND"}, 404)
     elif name == "01-hello-world":
         request("GET", "/api/hello/world", "Hello, World!")
-    else:
-        greeting = {"04-dependency-injection": "Welcome, ", "06-multi-module": "Hello, Dr. "}
+    elif name == "18-filters":
+        request("GET", "/orders/ok", "ok")
+        request("GET", "/orders/duplicate", {"code": "DUPLICATE"}, 409)
+        request("GET", "/orders/locked", {"code": "ORDER_LOCKED"}, 409)
+        request("GET", "/orders/other", {"code": "CONFLICT"}, 409)
+        request("GET", "/orders/unknown", {"code": "INTERNAL"}, 500)
+        request("GET", "/orders/panic", {"code": "REQUEST_FAILED"}, 500)
+        request("GET", "/orders/ok", "ok")
+    elif name in GREETINGS:
         for who in ("Ada", "Lin"):
-            request("GET", "/api/hello/" + who, greeting.get(name, "Hello, ") + who + "!")
+            request("GET", "/api/hello/" + who, GREETINGS[name] + who + "!")
+    else:
+        raise RuntimeError(f"missing HTTP assertions for {name}")
