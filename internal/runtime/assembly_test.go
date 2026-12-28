@@ -113,3 +113,60 @@ func TestNilInterceptorProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestAssemblyMetadata(t *testing.T) {
+	key := route.ScalarKey[bool]("public")
+	target := route.Controller[shared]()
+	entry := key.On(target, false)
+	base, err := route.NewReflector()
+	if err != nil {
+		t.Fatal(err)
+	}
+	controller := Node{
+		New:      func() *shared { return &shared{} },
+		Metadata: func() []route.Metadata { return []route.Metadata{entry} },
+		Routes:   func(any) []route.Route { return []route.Route{{}} },
+	}
+	build := func(nodes ...Node) (*route.Reflector, error) {
+		var routes []route.Route
+		opt, err := Assembly(nodes, &routes, nil, nil, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := fx.New(fx.NopLogger, opt).Err(); err != nil {
+			return nil, err
+		}
+		ex, _ := route.ExecutionFrom(routes[0].RequestContext(&http.Request{}, "/"))
+		return ex.Reflector(), nil
+	}
+	provider := Node{New: func() *route.Reflector { return base }}
+	var injected *route.Reflector
+	consumer := Node{New: func(r *route.Reflector) int { injected = r; return 1 }, Inputs: []int{1}}
+	for _, nodes := range [][]Node{{controller}, {controller, provider, consumer}} {
+		r, err := build(nodes...)
+		if err != nil || r == nil || r == base || len(nodes) > 1 && r != injected {
+			t.Fatalf("wrong policy: %p %v", r, err)
+		}
+		if value, ok := key.Get(r, target); !ok || value {
+			t.Fatal("missing explicit false")
+		}
+		if _, ok := key.Get(base, target); ok {
+			t.Fatal("mutated shared provider")
+		}
+	}
+	bad := controller
+	bad.Metadata = func() []route.Metadata { return []route.Metadata{entry, entry} }
+	for _, tc := range []struct {
+		nodes []Node
+		want  string
+	}{
+		{[]Node{bad}, "duplicate metadata"},
+		{[]Node{controller, provider, provider}, "one shared"},
+		{[]Node{controller, {New: func() *route.Reflector { return nil }}}, "nil metadata reflector"},
+		{[]Node{controller, {New: func() (*route.Reflector, error) { return nil, context.Canceled }}}, "context canceled"},
+	} {
+		if _, err := build(tc.nodes...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("want %q, got %v", tc.want, err)
+		}
+	}
+}

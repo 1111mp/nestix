@@ -87,7 +87,8 @@ func checkListenOverlay(t *testing.T, dir string, successes int, extra map[strin
 		t.Fatal(err)
 	}
 	const start = "var cfg net.ListenConfig"
-	src := strings.Replace(readSource(t, listener), start, `println("listen-attempt", addr)
+	// Emit the whole record in one write so concurrent Gin logs cannot split it.
+	src := strings.Replace(readSource(t, listener), start, `os.Stderr.WriteString("listen-attempt " + addr + "\n")
 	`+start, 1)
 	write(t, dir, ".probe/listen.go", src)
 	for _, layout := range []string{"single", "modular"} {

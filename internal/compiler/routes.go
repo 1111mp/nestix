@@ -24,6 +24,7 @@ type endpoint struct {
 	pos                           token.Position
 	dto                           *types.Struct
 	guards, filters, interceptors []componentRef
+	class, metadata               []metadataRef
 }
 
 func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, token.Position] {
@@ -49,11 +50,17 @@ func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, t
 }
 
 // Accept one path annotation plus ordered, repeatable component declarations.
-func annotation(p *packages.Package, doc *ast.CommentGroup, guards, filters, interceptors *[]componentRef, allowed ...string) (string, string, token.Position, error) {
+func annotation(p *packages.Package, doc *ast.CommentGroup, defs map[string]decorator, metadata *[]metadataRef, guards, filters, interceptors *[]componentRef, allowed ...string) (string, string, token.Position, error) {
 	var value, name string
 	var pos token.Position
 	for line, at := range annotations(p, doc) {
 		fields := strings.Fields(line)
+		if d, ok := defs[fields[0]]; ok {
+			if err := d.parse(line, at, metadata); err != nil {
+				return "", "", at, err
+			}
+			continue
+		}
 		var refs *[]componentRef
 		switch fields[0] {
 		case "@UseGuards":
@@ -160,6 +167,11 @@ func signature(f *types.Func) bool {
 }
 
 func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error) {
+	defs, err := decorators(p)
+	if err != nil {
+		return nil, err
+	}
+	var class []metadataRef
 	var common, commonFilters, commonInterceptors []componentRef
 	var prefix string
 	var routes []endpoint
@@ -180,7 +192,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 						doc = d.Doc
 					}
 					var err error
-					_, prefix, _, err = annotation(p, doc, &common, &commonFilters, &commonInterceptors, "@Controller")
+					_, prefix, _, err = annotation(p, doc, defs, &class, &common, &commonFilters, &commonInterceptors, "@Controller")
 					if err != nil {
 						return nil, err
 					}
@@ -198,9 +210,13 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 					continue
 				}
 				var guards, filters, interceptors []componentRef
-				tag, sub, at, err := annotation(p, d.Doc, &guards, &filters, &interceptors, "@GET", "@POST", "@PUT", "@DELETE")
+				var metadata []metadataRef
+				tag, sub, at, err := annotation(p, d.Doc, defs, &metadata, &guards, &filters, &interceptors, "@GET", "@POST", "@PUT", "@DELETE")
 				if err != nil {
 					return nil, err
+				}
+				if sub == "" && len(metadata) > 0 {
+					return nil, fmt.Errorf("%s: decorator requires HTTP annotation", metadata[0].Pos)
 				}
 				if sub == "" && len(guards) > 0 {
 					return nil, fmt.Errorf("%s: @UseGuards requires HTTP annotation", guards[0].Pos)
@@ -218,7 +234,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 					return nil, fmt.Errorf("%s: %s: expected accessible exported handler (context.Context, struct DTO) (result, error)", at, f.FullName())
 				}
 				dto := f.Signature().Params().At(1).Type().Underlying().(*types.Struct)
-				routes = append(routes, endpoint{guards: guards, filters: filters, interceptors: interceptors, dto: dto, path: sub, method: f.Name(), verb: tag[1:], pos: at})
+				routes = append(routes, endpoint{metadata: metadata, guards: guards, filters: filters, interceptors: interceptors, dto: dto, path: sub, method: f.Name(), verb: tag[1:], pos: at})
 			}
 		}
 	}
@@ -233,6 +249,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 		if strings.HasSuffix(r.path, "/") && joined != "/" {
 			joined += "/"
 		}
+		routes[i].class = class
 		routes[i].path = joined
 		routes[i].interceptors = slices.Concat(commonInterceptors, r.interceptors)
 		routes[i].filters = slices.Concat(commonFilters, r.filters)
