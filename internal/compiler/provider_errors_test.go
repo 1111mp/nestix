@@ -72,6 +72,16 @@ func TestStartup(t *testing.T) {
 
 func checkStartupProbe(t *testing.T, dir string) {
 	t.Helper()
+	checkListenAttempts(t, dir, 1)
+}
+
+func checkListenAttempts(t *testing.T, dir string, successes int) {
+	t.Helper()
+	checkListenOverlay(t, dir, successes, nil)
+}
+
+func checkListenOverlay(t *testing.T, dir string, successes int, extra map[string]string) {
+	t.Helper()
 	listener, err := filepath.Abs("../launch/listen.go")
 	if err != nil {
 		t.Fatal(err)
@@ -87,12 +97,15 @@ func checkStartupProbe(t *testing.T, dir string) {
 				if err := json.Unmarshal([]byte(readSource(t, overlay)), &m); err != nil {
 					return err
 				}
+				for file, replacement := range extra {
+					m.Replace[file] = replacement
+				}
 				m.Replace[listener] = filepath.Join(dir, ".probe/listen.go")
 				write(t, dir, "probe.json", string(m.bytes()))
 				cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-timeout=30s", "-overlay=probe.json", "-mod=readonly", "-v", ".")
 				cmd.Dir = dir
 				out, err := cmd.CombinedOutput()
-				if err != nil || strings.Count(string(out), "listen-attempt") != 1 || !strings.Contains(string(out), "listen-attempt success") {
+				if err != nil || strings.Count(string(out), "listen-attempt") != successes || strings.Count(string(out), "listen-attempt success") != successes {
 					t.Fatalf("expected only the successful graph to attempt listening: %v\n%s", err, out)
 				}
 				return nil

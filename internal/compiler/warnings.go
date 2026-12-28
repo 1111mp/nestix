@@ -76,7 +76,7 @@ func (g *Graph) checkWarnings(pkgs map[*types.Package]*packages.Package, routes 
 
 func (g *Graph) checkInjectionTags() {
 	for _, c := range g.Order {
-		if c.Func != nil {
+		if c.Func != nil || c.Module.dynamic != nil {
 			continue
 		}
 		t, _ := receiver(c.Result)

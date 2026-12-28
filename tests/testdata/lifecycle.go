@@ -38,6 +38,9 @@ func (b *tracedBody) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
+func First() guard  { return "first" }
+func Second() guard { return "second" }
+
 type guard string
 
 func (g guard) CanActivate(ctx context.Context, _ http.Header) (context.Context, error) {
@@ -105,7 +108,8 @@ func configure(app *nestix.App) {
 		defer mark(ctx, "/route")
 		c.Next()
 	})
-	app.UseGuards(guard("guard"))
+	app.UseGlobalGuards(guard("guard"))
+	app.UseGuards(guard("legacy"))
 	app.UseInterceptors(func(ctx context.Context, next route.Next) (any, error) {
 		t := mark(ctx, "outer")
 		defer mark(ctx, "/outer")

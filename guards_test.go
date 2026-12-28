@@ -34,7 +34,7 @@ func TestGuardOrderAndCancellation(t *testing.T) {
 	a.Use(func(c *gin.Context) { events = append(events, "mw"); c.Next(); events = append(events, "exit") })
 	a.UseFor("GET", "/test", func(c *gin.Context) { events = append(events, "route") })
 	a.UseGuards(mark("global"))
-	a.UseGuards(mark("second"))
+	a.UseGlobalGuards(mark("second"))
 	r := route.Of("/test", func(ctx context.Context, _ struct{}) (string, error) {
 		events = append(events, "call")
 		if ctx.Err() != context.Canceled {

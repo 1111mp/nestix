@@ -6,7 +6,7 @@
 
 先读 [trace.go](trace.go)。两个 Next 的范围不同。Gin 的 `c.Next()` 包含 Guard 和响应写入。拦截器的 `next()` 在认证通过后才有机会执行，能看到输入错误和业务错误。下面的固定令牌仅用于本地练习。
 
-模块为方法提供 TokenGuard，入口把 trace 和 observe 注册到所有接口。注册行的前后位置不能把拦截器移到 Guard 之前。
+方法注解自动创建同包的 TokenGuard，入口把 trace 和 observe 注册到所有接口。注册行的前后位置不能把拦截器移到 Guard 之前。
 
 ## 运行并验证
 

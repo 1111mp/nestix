@@ -93,6 +93,10 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 	if err != nil {
 		return nil, err
 	}
+	order, bindings, err := g.bindGuards(routes)
+	if err != nil {
+		return nil, err
+	}
 	if display != nil {
 		*display = Display{Modules: g.moduleNames(), Handlers: map[string]string{}}
 	}
@@ -114,20 +118,32 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 	units := map[string]*unit{virtual: root}
 	ids := map[*Constructor]int{}
 	fmt.Fprintln(&root.body, "func init(){ nestix.InstallV1([]nestix.NodeV1{")
-	for i, c := range g.Order {
+	for i, c := range order {
 		ids[c] = i
 	}
-	for _, c := range g.Order {
+	for _, c := range order {
+		flag := ""
+		if c.globalGuard {
+			flag = "GlobalGuard:true,"
+		}
+		if reg := c.Module.dynamic; c.fromSlot {
+			// Use the original declaration so options are evaluated only once,
+			// even when the root lives in a separate package.
+			name := strings.TrimPrefix(g.Root.ID, g.Root.Package.PkgPath+".")
+			if g.Root.Package != g.entry {
+				name = root.use(g.Root.Package.PkgPath) + "." + name
+			}
+			fmt.Fprintf(&root.body, "{%sNew:%s.Imports[%d].Providers[%d],Inputs:[]int{", flag, name, reg.index, c.slot)
+			for _, dep := range c.Inputs {
+				fmt.Fprintf(&root.body, "%d,", ids[dep])
+			}
+			fmt.Fprintln(&root.body, "}},")
+			continue
+		}
 		// Keep global provider indices in the root even in modular mode.
 		var guardIDs []int
-		for _, r := range routes[c] {
-			for _, ref := range r.guards {
-				dep, err := c.Module.guard(ref)
-				if err != nil {
-					return nil, err
-				}
-				guardIDs = append(guardIDs, ids[dep])
-			}
+		for _, dep := range bindings[c] {
+			guardIDs = append(guardIDs, ids[dep])
 		}
 		u := root
 		if modular && c.Module.Package != g.entry {
@@ -167,7 +183,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 		if err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(body, "{New:%s,", expr)
+		fmt.Fprintf(body, "{%sNew:%s,", flag, expr)
 		if u != root {
 			fmt.Fprint(body, "Inputs:inputs,")
 		} else if len(c.Inputs) > 0 {

@@ -18,6 +18,7 @@ use (
 	./14-app-config
 	./15-provider-errors
 	./16-request-lifecycle
+	./17-dynamic-modules
 )
 
 replace github.com/1111mp/nestix v0.1.0 => ..

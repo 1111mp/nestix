@@ -202,7 +202,7 @@ type Controller struct {
 
 构造失败时，应用不会启动 HTTP 监听，也不会调用依赖该服务的构造函数。可在入口用 `errors.Is` 或 `errors.As` 检查 `App.Listen` 返回的错误。启动错误不经过 HTTP 错误映射器，避免在错误中写入密钥等敏感信息。
 
-参见[字段注入与构造函数](../../examples/04-dependency-injection/README.md)。运行 `nestix dev` 时，保存后等热更新成功即可。未启动 dev 时，可单独运行 `nestix generate`。默认布局下，两种方式都能在 `.nestix/generated/assembly.go` 中查看装配结果。
+参见[服务之间的字段注入](../../examples/04-dependency-injection/README.md)。运行 `nestix dev` 时，保存后等热更新成功即可。未启动 dev 时，可单独运行 `nestix generate`。默认布局下，两种方式都能在 `.nestix/generated/assembly.go` 中查看装配结果。
 
 ## 常见诊断
 

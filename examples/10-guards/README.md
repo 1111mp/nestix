@@ -6,7 +6,7 @@ Guard 决定请求能否进入业务。让带演示令牌的访客通过，其�
 
 先读 [guard.go](guard.go)。检查 Authorization 是否恰好出现一次，再比较完整值。缺失、重复或值错误都返回 401。通过时返回原来的 ctx，让下游保留请求的取消信号。若已经确认身份但没有权限，应返回 403。
 
-将 TokenGuard 加入 Providers，让方法上的注解能够找到它。控制器放入 Controllers。入口沿用脚手架的默认配置。
+同包的 TokenGuard 由方法注解自动创建，无需加入 Providers。控制器放入 Controllers。入口沿用脚手架的默认配置。
 
 ## 运行并验证
 
@@ -33,4 +33,4 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 
 ## 接入已有项目
 
-将 `guard.go` 放到业务模块所在包，按包名修改首行。在该模块的 `Providers` 中追加 `TokenGuard{}`，再把 `// @UseGuards TokenGuard` 放到目标方法的 HTTP 注解下方。只注册 Provider 不会保护任何接口。若整个控制器都需要认证，把这条注解移到 `@Controller` 下方，避免重复检查。
+将 `guard.go` 放到业务模块所在包，按包名修改首行。直接把 `// @UseGuards TokenGuard` 放到目标方法的 HTTP 注解下方。只注册 Provider 不会保护任何接口。若整个控制器都需要认证，把这条注解移到 `@Controller` 下方，避免重复检查。

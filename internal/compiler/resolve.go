@@ -25,7 +25,7 @@ func (m *Module) local(t types.Type) []*Constructor {
 
 func (m *Module) visible(t types.Type) []*Constructor {
 	matches := m.local(t)
-	for _, child := range m.Imports {
+	for _, child := range m.scope {
 		for _, ex := range child.Exports {
 			if types.Identical(ex.Type, t) {
 				matches = append(matches, ex.Provider)
@@ -44,7 +44,7 @@ func unique(matches []*Constructor, at token.Position, chain string, t types.Typ
 		} else if types.IsInterface(t) {
 			hint = "register a local implementation in Providers or add the module that Exports this exact interface to Imports"
 		} else {
-			hint += "; for cross-module injection use an exported interface"
+			hint += "; for cross-module injection use an exported interface or export the exact public type"
 		}
 		return nil, fmt.Errorf("%s: %s -> %s: missing provider\n  hint: %s", at, chain, t, hint)
 	case 1:
@@ -58,6 +58,18 @@ func unique(matches []*Constructor, at token.Position, chain string, t types.Typ
 }
 
 func (g *Graph) resolve() error {
+	// Preserve the configuration conflict diagnostic and eager startup order.
+	if cfg := g.config; cfg != nil {
+		for _, m := range g.Modules {
+			for _, c := range m.Providers {
+				if c != cfg && types.Identical(c.Result, cfg.Result) {
+					return fmt.Errorf("%s: provider %s conflicts with appconfig.ForRoot[%s] at %s", c.Pos, c.name(), cfg.Result.(*types.Pointer).Elem(), cfg.Pos)
+				}
+			}
+		}
+		// Eager validation even without consumers, before other providers.
+		g.Order = append(g.Order, cfg)
+	}
 	for _, m := range g.Modules {
 		if g.reused[m] {
 			continue
@@ -74,6 +86,9 @@ func (g *Graph) resolve() error {
 	// Mark actual providers, not interface types. A private implementation can
 	// satisfy several interfaces, including one of its own dependencies.
 	done := map[*Constructor]bool{}
+	if g.config != nil {
+		done[g.config] = true
+	}
 	active := map[*Constructor]bool{}
 	var visit func(*Constructor, string) error
 	visit = func(c *Constructor, chain string) error {
@@ -92,15 +107,7 @@ func (g *Graph) resolve() error {
 				}
 				continue
 			}
-			at := c.Module.Package.Fset.Position(param.Pos())
-			if !at.IsValid() {
-				at = c.Pos
-			}
-			edge := chain
-			if c.Func == nil {
-				edge += fmt.Sprintf(" -> %s.%s (%s)", c.name(), param.Name(), at)
-			}
-			dep, err := unique(c.Module.visible(param.Type()), at, edge, param.Type(), false)
+			dep, edge, err := c.input(param, chain)
 			if err != nil {
 				return err
 			}
@@ -123,47 +130,56 @@ func (g *Graph) resolve() error {
 			}
 		}
 	}
+	// Global bindings are independent of provider visibility and DI order.
+	// Traverse imports once, even in a diamond.
+	queue := []*Module{g.Root}
+	seen := map[*Module]bool{}
+	for len(queue) > 0 {
+		m := queue[0]
+		queue = queue[1:]
+		if seen[m] {
+			continue
+		}
+		seen[m] = true
+		queue = append(queue, m.Imports...)
+		for _, c := range m.globalGuards {
+			if err := c.bindInputs("GlobalGuard -> " + c.label()); err != nil {
+				return err
+			}
+			g.Order = append(g.Order, c)
+		}
+	}
 	return nil
 }
 
-// Match only local results and explicitly imported interface names.
-func (m *Module) guard(ref guardRef) (*Constructor, error) {
-	var candidates []*Constructor
-	var visible types.Type
-	consider := func(t types.Type, c *Constructor) {
-		named, _ := receiver(t)
-		if named != nil && named.Obj().Name() == ref.Name {
-			visible = t
-			candidates = append(candidates, c)
+func (c *Constructor) input(param *types.Var, chain string) (*Constructor, string, error) {
+	at := c.Module.Package.Fset.Position(param.Pos())
+	if !at.IsValid() {
+		at = c.Pos
+	}
+	edge := chain
+	if c.Func == nil && !c.fromSlot {
+		edge += fmt.Sprintf(" -> %s.%s (%s)", c.name(), param.Name(), at)
+	}
+	matches := c.Module.visible(param.Type())
+	dep, err := unique(matches, at, edge, param.Type(), false)
+	if err != nil {
+		return nil, edge, err
+	}
+	return dep, edge, nil
+}
+
+// Request components consume ordinary providers without becoming providers
+// themselves. Bind them after the provider graph has been checked for cycles.
+func (c *Constructor) bindInputs(chain string) error {
+	for _, param := range c.Params {
+		dep, _, err := c.input(param, chain)
+		if err != nil {
+			return err
 		}
+		c.Inputs = append(c.Inputs, dep)
 	}
-	for _, c := range m.Providers {
-		consider(c.Result, c)
-	}
-	for _, child := range m.Imports {
-		for _, ex := range child.Exports {
-			consider(ex.Type, ex.Provider)
-		}
-	}
-	switch len(candidates) {
-	case 0:
-		return nil, fmt.Errorf("%s: @UseGuards %s: missing or invisible provider; register locally or import the module exporting this interface", ref.Pos, ref.Name)
-	case 1:
-		// Validate the visible contract, not extra methods of a private implementation.
-	default:
-		var labels []string
-		for _, c := range candidates {
-			labels = append(labels, c.label())
-		}
-		return nil, fmt.Errorf("%s: @UseGuards %s: ambiguous providers: %s", ref.Pos, ref.Name, strings.Join(labels, ", "))
-	}
-	c := candidates[0]
-	obj, _, _ := types.LookupFieldOrMethod(visible, false, nil, "CanActivate")
-	fn, ok := obj.(*types.Func)
-	if !ok || !guardSignature(fn.Signature()) {
-		return nil, fmt.Errorf("%s: @UseGuards %s does not implement route.Guard", ref.Pos, ref.Name)
-	}
-	return c, nil
+	return nil
 }
 
 func guardSignature(s *types.Signature) bool {

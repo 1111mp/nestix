@@ -110,8 +110,8 @@ def check_interceptors(cli, port, config, original):
     Path("controller.go").write_bytes((ROOT / "tests/testdata/lifecycle.go").read_bytes())
     module = Path("app.module.go")
     module.write_text(module.read_text().replace("Controllers:",
-        "Providers: []any{ControllerGuard{}, MethodGuard{}}, Controllers:"))
-    guards = "guard controllerGuard methodGuard"
+        "Providers: []any{nestix.GlobalGuard(First), nestix.GlobalGuard(Second)}, Controllers:"))
+    guards = "first second guard legacy controllerGuard methodGuard"
     short = guards + " outer inner /inner /outer"
     full = guards + " outer inner read invoke /inner /outer"
     invalid = guards + " outer inner read inner:INVALID_ARGUMENT /inner outer:INVALID_ARGUMENT /outer"
@@ -122,7 +122,7 @@ def check_interceptors(cli, port, config, original):
             if ready not in expect((ready, "Compilation failed.", "Startup failed.")):
                 raise RuntimeError(f"lifecycle startup failed: {layout}")
             for mode, name, status, body, events in [
-                ("deny", "bad", 403, b'{"code":"DENIED"}', "guard"),
+                ("deny", "bad", 403, b'{"code":"DENIED"}', "first"),
                 ("invalid", "bad", 400, b'{"code":"INVALID_ARGUMENT"}', invalid),
                 ("required", "0", 400, b'{"code":"INVALID_ARGUMENT"}', invalid),
                 ("malformed", "7", 400, b'{"code":"INVALID_ARGUMENT"}', invalid),
@@ -240,6 +240,11 @@ def check(tmp):
     cli = create(tmp)
     for src in examples:
         work, port = prepare_example(tmp, src)
+        if src.name == "10-guards":
+            # Exercise implicit construction even while older examples register explicitly.
+            module = Path("app.module.go")
+            module.write_text("".join(line for line in module.read_text().splitlines(True)
+                                      if "Providers:" not in line or "TokenGuard{}" not in line))
         # Only the isolated copy may use the local source archive's checksum.
         run("go", "mod", "tidy")
         for f in ("go.sum", "nestix.yaml"):

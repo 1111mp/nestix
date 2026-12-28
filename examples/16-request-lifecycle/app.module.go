@@ -5,6 +5,5 @@ import (
 )
 
 var AppModule = nestix.Module{
-	Providers:   []any{TokenGuard{}},
 	Controllers: []any{Controller{}},
 }
