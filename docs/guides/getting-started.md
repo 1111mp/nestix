@@ -12,12 +12,14 @@
 - **服务（Provider）** 处理业务逻辑。通过[字段注入](../../examples/04-dependency-injection/README.md)让控制器使用服务。
 - **模块（Module）** 决定哪些依赖可以共享。参见[跨模块示例](../../examples/06-multi-module/README.md)。
 
+想先看最小项目，可以直接打开 [Hello World](../../examples/01-hello-world/README.md)。下面从零创建带有 users 模块的 shop。
+
 ## 安装与创建项目
 
 使用 Go 1.26.4 或更高版本，确保 Go 的可执行文件安装目录（默认为 `$GOPATH/bin`）已加入 `PATH`。在存放项目的目录中安装 Nestix CLI、创建应用并生成用户模块。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.0
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
 nestix new shop
 cd shop
 nestix g module users
@@ -273,3 +275,7 @@ dev、test 和 build 都先检查版本并生成装配，可独立从干净检�
 ## 选择生成布局
 
 默认使用单文件生成。业务模块分布在多个 Go 包时，可以试用分包生成，比较修改一个模块后服务重新就绪的耗时。参见 [nestix.yaml 配置参考](configuration.md)，了解如何启用、验证和切回默认布局。
+
+---
+
+[指南目录](README.md) · 下一篇 [控制器](controllers.md)

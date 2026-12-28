@@ -1,5 +1,7 @@
 # Nestix 示例 · Examples
 
+想把代码用到自己的项目中，请从[开发指南](../docs/guides/README.md)选择功能，每章都标明了需要复制的文件和注册位置。
+
 每个目录都是独立的 Go 模块。按顺序学习，或直接进入感兴趣的目录。示例只用内存，无需数据库、Redis 或其他服务。
 
 | 示例 | 重点 | 先读这里 |
@@ -12,6 +14,21 @@
 | [06 · Multiple modules](06-multi-module/README.md) | 导出接口、直接导入与测试替身 | [names](06-multi-module/internal/names/module.go) |
 | [07 · REST API](07-rest-api/README.md) | 内存任务 CRUD、JSON 校验、错误响应 | [controller.go](07-rest-api/controller.go) |
 | [08 · Shop](08-shop/README.md) | 用户查询、订单鉴权与跨模块注入 | [orders](08-shop/internal/orders/secure.go) |
+
+## 按功能动手
+
+在仓库根目录运行 `python3 examples/run.py 09-middleware`，再按对应教程发请求。脚本在临时目录准备匹配的 CLI，退出时清理副本。macOS / Linux 需 Go 1.26.4+、Python 3.10+ 和 curl。要连续切换多个示例，可用下方的本地预览一次准备全部项目。
+
+| 示例 | 目标 | 指南 |
+| --- | --- | --- |
+| [09-middleware](09-middleware/README.md) | 只让预览请求通过 | [逐步教程](../docs/guides/middleware.md) |
+| [10-guards](10-guards/README.md) | 保护一个接口 | [逐步教程](../docs/guides/guards.md) |
+| [11-binding](11-binding/README.md) | 检查 JSON 请求体 | [逐步教程](../docs/guides/binding.md) |
+| [12-interceptors](12-interceptors/README.md) | 统一成功响应 | [逐步教程](../docs/guides/interceptors.md) |
+| [13-errors](13-errors/README.md) | 把业务错误转换为 404 | [逐步教程](../docs/guides/errors.md) |
+| [14-app-config](14-app-config/README.md) | 从环境变量读取问候语 | [逐步教程](../docs/guides/app-config.md) |
+| [15-provider-errors](15-provider-errors/README.md) | 让初始化失败阻止启动 | [逐步教程](../docs/guides/provider-errors.md) |
+| [16-request-lifecycle](16-request-lifecycle/README.md) | 定位请求在哪一步停止 | [逐步教程](../docs/guides/request-lifecycle.md) |
 
 ## 先跑单测 · Unit tests
 
@@ -28,7 +45,7 @@ go test ./...
 
 macOS / Linux 需要 Go 1.26.4+、Python 3.10+、Make、POSIX shell 和 curl。首次可能需要下载第三方依赖。以下命令将示例复制到独立目录，使用本次构建的 CLI 和模块校验值，保留仓库中的源码不变。
 
-From the repository root, install the CLI built from local source in a **new** directory outside the repository. Ignore the printed scaffolding steps for a new project. The eight examples are ready to run.
+From the repository root, install the CLI built from local source in a **new** directory outside the repository. Ignore the printed scaffolding steps for a new project. The examples are ready to run.
 
 ~~~sh
 repo="$PWD"
@@ -38,7 +55,7 @@ cd "$preview/shop" &&
 . ../activate &&
 mkdir "$preview/examples" && (
 set -e
-for dir in "$repo"/examples/0*-*; do
+for dir in "$repo"/examples/[0-9][0-9]-*; do
   cp -R "$dir" "$preview/examples/"
   cp go.sum "$preview/examples/${dir##*/}/go.sum"
 done

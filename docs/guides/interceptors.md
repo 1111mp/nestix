@@ -1,39 +1,142 @@
 # 拦截器
 
-需要统一成功响应格式时，用拦截器处理控制器返回值。需要为所有请求设置响应头时，用[中间件](middleware.md)。需要在读取请求体之前检查身份时，用 [Guard](guards.md)。
+## 给成功结果套上统一的 data 字段
 
-## 把问候语包装成 JSON 对象
+前端希望拿到 `{"data":"Hello, Ada!"}`，但控制器已经返回字符串。拦截器能在方法执行前后运行代码，并拿到下游的结果和错误。把包装逻辑放在这里，控制器仍然可以直接返回字符串，错误也可以继续走原来的处理流程。
 
-按[示例索引](../../examples/README.md)准备示例 02 的副本。在原始 `main.go` 中增加导入 `"context"` 和 `"github.com/1111mp/nestix/route"`，在 `app.Listen` 前注册以下函数。
+[完整项目](../../examples/12-interceptors/README.md) · [接入已有项目](#接入已有项目)
 
-~~~go
-app.UseInterceptors(func(ctx context.Context, next route.Next) (any, error) {
-    value, err := next()
-    if err != nil {
-        return nil, err
-    }
-    return map[string]any{"data": value}, nil
-})
-app.UseInterceptorsFor("GET", "/hello/:name", func(ctx context.Context, next route.Next) (any, error) {
-    log.Print("hello")
-    return next()
-})
+## 创建练习项目
+
+准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
+
+~~~sh
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+nestix new lesson12
+cd lesson12
 ~~~
 
-直接运行 `nestix dev`，请求 `curl http://127.0.0.1:8080/api/hello/Ada`。终端打印 hello，响应为 `{"data":"Hello, Ada!"}`。
+下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
 
-路径模板不含全局前缀。Guard 放行后，全局拦截器先进入，路由拦截器随后进入，结果按相反顺序返回。将路由拦截器的 `return next()` 改成 `return "cached", nil` 即可跳过输入创建、绑定校验和控制器调用，外层仍会包装结果。只在当前调用中同步使用 `next()`，重复调用会复用首次结果。返回的错误交给[统一错误处理](../../docs/guides/errors.md)。
+## 只包装成功的返回值
 
-## 判断哪些代码会运行
+### 新建 `interceptor.go`
 
-全局函数是外层，路由函数是内层。同一层按注册顺序进入，按相反顺序返回。上例中只有 GET /hello/:name 打印 hello，其他通过 Guard 的请求也会使用全局包装。
+调用 `next()` 时才会执行后续拦截器、绑定校验和控制器。先判断 err，失败就原样交还，避免把错误包装成成功数据。成功时用 map 增加 data 字段，最后由框架统一编码成 JSON。
 
-- **命中缓存**。按上面的练习替换路由函数的返回语句，再请求 Ada，预期得到 `{"data":"cached"}`。短路仍会执行外层函数中 next 之后的逻辑。
-- **业务失败**。将路由函数的返回语句改为 `return nil, &route.Error{Status: 409, Code: "CONFLICT"}`。用 `curl -i http://127.0.0.1:8080/api/hello/Ada` 验证状态为 409，正文为 `{"code":"CONFLICT"}`。外层先检查 err，避免把失败包装成成功。
-- **启动失败**。检查函数是否为 nil，注册时使用的是否是 `/hello/:name`。实际 URL 中的前缀和具体姓名都不能写进模板。
+~~~go
+package main
+
+import (
+	"context"
+
+	"github.com/1111mp/nestix/route"
+)
+
+func wrap(ctx context.Context, next route.Next) (any, error) {
+	value, err := next()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"data": value}, nil
+}
+~~~
+
+## 定义接收请求的方法
+
+### 新建 `controller.go`
+
+保持 Hello 返回普通字符串。稍后通过删除一行注册代码，就能看到同一个控制器返回两种不同的 JSON 结构。
+
+~~~go
+package main
+
+import (
+	"context"
+)
+
+// @Controller /hello
+type Controller struct{}
+type Input struct {
+	Name string `uri:"name" binding:"required"`
+}
+
+// @GET /:name
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	return "Hello, " + in.Name + "!", nil
+}
+~~~
+
+## 把功能接到应用里
+
+在入口用 UseInterceptorsFor 选择要转换的接口。注册路径是控制器路径和方法路径的组合，客户端请求才包含 /api 和实际姓名。
+
+### 替换 `app.module.go`
+
+~~~go
+package main
+
+import (
+	"github.com/1111mp/nestix"
+)
+
+var AppModule = nestix.Module{
+	Controllers: []any{Controller{}},
+}
+~~~
+
+### 替换 `main.go`
+
+~~~go
+package main
+
+import (
+	"log"
+
+	"github.com/1111mp/nestix"
+)
+
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+	app.UseInterceptorsFor("GET", "/hello/:name", wrap)
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+~~~
+
+## 运行并验证
+
+在项目根目录启动服务。如果上一章还在运行，先在原终端按 Ctrl+C 释放 8080 端口。
+
+~~~sh
+nestix dev
+~~~
+
+看到 Ready 后保留这个终端，在第二个终端执行以下请求。注释给出预期状态码和正文。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+# 200 {"data":"Hello, Ada!"}
+~~~
+
+## 动手改一次
+
+暂时删除注册行，响应会变回 "Hello, Ada!"。恢复后将 data 改为 result，确认控制器无需改动。
+
+运行中的 `nestix dev` 会在保存源码后自动热更新。未运行 dev 时，可在项目根目录单独执行 `nestix generate` 检查生成结果，它不会启动 HTTP 服务。
+
+## 接入已有项目
+
+复制 `interceptor.go` 到入口所在包。在 Listen 前加 `app.UseInterceptorsFor("GET", "/hello/:name", wrap)`，换成目标方法和不含全局前缀的路径模板。若所有接口都遵循同一种响应格式，改用 `app.UseInterceptors(wrap)`。只选一种，否则结果会嵌套两层 data。
 
 ## Next 的使用边界
 
 [route.Next](../../route/interceptor.go) 只在本次调用内同步使用。重复调用会返回同一份结果和错误，下游 panic 时再次调用也会重现 panic。不要用它重试业务、保存在共享变量里或传给后台 goroutine。拦截器可被并发调用，请用局部变量保存本次请求的数据，并将收到的 ctx 传给需要感知取消的操作。
 
 [NestJS Interceptors](https://docs.nestjs.com/interceptors) 用 Observable 处理结果。Nestix 使用 Go 的返回值和 error。绑定或校验失败时，控制器不会执行，错误会从 `next()` 逆序传回。原样返回错误可保留默认的 400、413 或 415 响应。详见[请求生命周期](request-lifecycle.md)。
+
+---
+
+[指南目录](README.md) · 上一篇 [守卫](guards.md) · 下一篇 [依赖注入](dependency-injection.md)

@@ -48,8 +48,8 @@ def check_runtime(binary):
 
 
 def check_middleware(cli, port):
-    # Exercise the optional guide in the disposable 02 copy only.
-    snippet = Path("README.md").read_text(encoding="utf-8").split("~~~go\n")[1].split("~~~")[0]
+    # Exercise the registration fixture in the disposable 02 copy only.
+    snippet = (ROOT / "tests/testdata/middleware.go.txt").read_text()
     main = Path("main.go")
     before = main.read_text()
     source = before.replace('"log"', '"log"\n    "github.com/gin-gonic/gin"')
@@ -83,7 +83,7 @@ def check_middleware(cli, port):
 def check_interceptors(cli, port, config, original):
     main = Path("main.go")
     source = main.read_text()
-    snippet = Path("README.md").read_text(encoding="utf-8").split("~~~go\n")[2].split("~~~")[0]
+    snippet = (ROOT / "tests/testdata/interceptor.go.txt").read_text()
     main.write_text(source.replace('"log"', '"log"\n "context"\n "github.com/1111mp/nestix/route"')
                     .replace("if err := app.Listen", snippet + "if err := app.Listen"))
     config.write_text(original)

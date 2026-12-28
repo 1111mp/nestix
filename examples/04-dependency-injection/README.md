@@ -41,3 +41,5 @@ NESTIX_EXAMPLE_PREFIX=' ' nestix dev
 
 - **热更新**　保持 `nestix dev` 运行，保存修改。等服务重启成功后，再次请求应得到 `"Hi, Ada!"`。对照[测试](controller_test.go) 中的预期值。
 - **只检查装配**　未运行 dev 时，在副本根目录执行 `nestix generate`，查看生成文件如何注册 NewService。前缀由构造函数决定，单独生成看不到响应变化。生成文件位于 `.nestix/generated/assembly.go`。
+
+[阅读指南 · 依赖注入](../../docs/guides/dependency-injection.md)

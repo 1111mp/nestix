@@ -1,17 +1,117 @@
 # 混合参数绑定
 
-在[任务示例](../../examples/07-rest-api/README.md)目录直接运行 `nestix dev`，另开终端执行以下命令。用新启动的服务创建第一条任务，再预览修改。
+## 接收一段 JSON，拒绝缺失或过短的姓名
+
+客户端提交 `{"name":"Ada"}`。控制器需要一个可以直接使用的 Go 字符串。绑定负责从 JSON 中找到 name 并填入字段，校验负责判断填入的值能不能用。两步都成功才会调用方法，所以业务代码不用再次解析请求体。
+
+[完整项目](../../examples/11-binding/README.md) · [接入已有项目](#接入已有项目)
+
+## 创建练习项目
+
+准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
 
 ~~~sh
-url=http://127.0.0.1:8080/api/tasks
-curl -H 'Content-Type: application/json' -d '{"title":"read"}' "$url"
-curl -X PUT -H 'Content-Type: application/json' -d '{"title":"preview"}' "$url/1?dryRun=true"
-curl "$url/1"
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+nestix new lesson11
+cd lesson11
 ~~~
 
-PUT 返回 `{"id":1,"title":"preview"}`，最后一次 GET 仍返回 `{"id":1,"title":"read"}`。把查询参数换成 `dryRun=false` 或省略它即可保存修改。
+下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
+
+## 定义接收请求的方法
+
+### 新建 `controller.go`
+
+在下面的结构体里，`json:"name"` 对应客户端的键，`required` 拒绝空字符串，`min=2` 要求至少两个字符。字段必须导出。先试一个字符，再试 Ada，可以单独验证长度规则。
+
+~~~go
+package main
+
+import (
+	"context"
+)
+
+// @Controller /hello
+type Controller struct{}
+type Input struct {
+	Name string `json:"name" binding:"required,min=2"`
+}
+
+// @POST /preview
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	return "Hello, " + in.Name + "!", nil
+}
+~~~
+
+## 把功能接到应用里
+
+只需在 Controllers 列出控制器。绑定规则随方法的输入类型生效。客户端要向 /api/hello/preview 发送 POST 请求，浏览器地址栏发出的 GET 无法测试这个接口。
+
+### 替换 `app.module.go`
+
+~~~go
+package main
+
+import (
+	"github.com/1111mp/nestix"
+)
+
+var AppModule = nestix.Module{
+	Controllers: []any{Controller{}},
+}
+~~~
+
+### 替换 `main.go`
+
+~~~go
+package main
+
+import (
+	"log"
+
+	"github.com/1111mp/nestix"
+)
+
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+~~~
+
+## 运行并验证
+
+在项目根目录启动服务。如果上一章还在运行，先在原终端按 Ctrl+C 释放 8080 端口。
+
+~~~sh
+nestix dev
+~~~
+
+看到 Ready 后保留这个终端，在第二个终端执行以下请求。注释给出预期状态码和正文。
+
+~~~sh
+curl -i -H 'Content-Type: application/json' -d '{"name":"A"}' http://127.0.0.1:8080/api/hello/preview
+# 400 {"code":"INVALID_ARGUMENT"}
+curl -i -H 'Content-Type: application/json' -d '{"name":"Ada"}' http://127.0.0.1:8080/api/hello/preview
+# 200 "Hello, Ada!"
+~~~
+
+## 动手改一次
+
+把正文换成 {} 仍会得到 400。若得到 415，检查 Content-Type。要让一个字符也通过，把 min=2 改为 min=1 后重试。
+
+运行中的 `nestix dev` 会在保存源码后自动热更新。未运行 dev 时，可在项目根目录单独执行 `nestix generate` 检查生成结果，它不会启动 HTTP 服务。
+
+## 接入已有项目
+
+把 `Input` 和 `Hello` 方法复制进自己的控制器文件，换成现有的接收者类型。给输入类型取业务名称，例如 `CreateGuestInput`，并同步修改方法参数。若已有同名 POST 路径，直接修改原方法。无需在 main 中安装额外的校验中间件。
 
 ## 一个 DTO 接收三种来源
+
+把下面整段追加到 controller.go 末尾，路径提供 ID，查询参数控制预览，正文提供标题。这里先把解析结果返回给调用者，方便核对，不执行写操作。
 
 ~~~go
 type updateInput struct {
@@ -19,6 +119,16 @@ type updateInput struct {
     Title  string `json:"title" binding:"required,max=120"`
     DryRun *bool  `query:"dryRun" json:"-"`
 }
+
+// @PUT /tasks/:id
+func (*Controller) Update(_ context.Context, in updateInput) (map[string]any, error) {
+    return map[string]any{"id": in.ID, "title": in.Title, "dryRun": in.DryRun}, nil
+}
+~~~
+
+~~~sh
+curl -i -X PUT -H 'Content-Type: application/json' -d '{"title":"Read"}' 'http://127.0.0.1:8080/api/hello/tasks/7?dryRun=false'
+# 200 {"dryRun":false,"id":7,"title":"Read"}
 ~~~
 
 1. POST 和 PUT 先解码 JSON 对象，要求 `Content-Type: application/json`，最多 1 MiB（含）。GET 和 DELETE 跳过这一步。
@@ -30,6 +140,10 @@ type updateInput struct {
 
 ## 与 [NestJS Pipes](https://docs.nestjs.com/pipes) 对照
 
-Nestix 在 DTO 上声明来源和约束，没有逐参数注册自定义 Pipe 的步骤。把上例改成 `?dryRun=abc`，应得到 400 INVALID_ARGUMENT。此时控制器不会执行，已进入的拦截器能从 `next()` 收到错误，先检查字段类型和原始输入。
+Nestix 在 DTO 上声明来源和约束，没有逐参数注册自定义 Pipe 的步骤。在使用此 DTO 的接口传入 `?dryRun=abc`，应得到 400 INVALID_ARGUMENT。此时控制器不会执行，已进入的拦截器能从 `next()` 收到错误，先检查字段类型和原始输入。
 
 返回[请求生命周期](request-lifecycle.md) · [应用开发指南](README.md)
+
+---
+
+[指南目录](README.md) · 上一篇 [异常处理](errors.md) · 下一篇 [守卫](guards.md)

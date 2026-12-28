@@ -10,6 +10,14 @@ use (
 	./06-multi-module
 	./07-rest-api
 	./08-shop
+	./09-middleware
+	./10-guards
+	./11-binding
+	./12-interceptors
+	./13-errors
+	./14-app-config
+	./15-provider-errors
+	./16-request-lifecycle
 )
 
 replace github.com/1111mp/nestix v0.1.0 => ..

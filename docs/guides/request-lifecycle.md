@@ -1,6 +1,160 @@
 # 请求生命周期
 
-与 [NestJS 的执行顺序](https://docs.nestjs.com/faq/request-lifecycle)一致，Guard 放行后先进入拦截器。**调用最内层的 `next()` 才会创建输入、绑定并校验参数。** 在调用前后计时会计入参数处理耗时。要覆盖 Guard 拒绝的请求，请在中间件计时。
+## 从日志看出请求停在哪里
+
+同一个接口返回 401、400 和 200，应该先查哪一层？这次给每一步留下日志。保持路径不变，先补上凭据，再修正姓名长度。观察哪条日志第一次出现，就能定位上一次请求停在哪里。
+
+[完整项目](../../examples/16-request-lifecycle/README.md) · [接入已有项目](#接入已有项目)
+
+## 创建练习项目
+
+准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
+
+~~~sh
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+nestix new lesson16
+cd lesson16
+~~~
+
+下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
+
+## 在入口、认证和业务调用前后记录日志
+
+### 新建 `trace.go`
+
+两个 Next 的范围不同。Gin 的 `c.Next()` 包含 Guard 和响应写入。拦截器的 `next()` 在认证通过后才有机会执行，能看到输入错误和业务错误。下面的固定令牌仅用于本地练习。
+
+~~~go
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+
+	"github.com/1111mp/nestix/route"
+	"github.com/gin-gonic/gin"
+)
+
+type TokenGuard struct{}
+
+func (*TokenGuard) CanActivate(ctx context.Context, h http.Header) (context.Context, error) {
+	log.Print("guard")
+	if len(h.Values("Authorization")) != 1 || h.Get("Authorization") != "Bearer demo" {
+		return nil, &route.Error{Status: 401, Code: "UNAUTHORIZED"}
+	}
+	return ctx, nil
+}
+func trace(c *gin.Context) {
+	log.Print("middleware in")
+	c.Next()
+	log.Print("middleware out")
+}
+func observe(ctx context.Context, next route.Next) (any, error) {
+	log.Print("interceptor in")
+	value, err := next()
+	log.Print("interceptor out, error=", err != nil)
+	return value, err
+}
+~~~
+
+## 定义接收请求的方法
+
+### 新建 `controller.go`
+
+给姓名增加最短长度，再在方法第一行打印 controller。只要通过认证但姓名过短，就能观察到拦截器退出而控制器从未进入。
+
+~~~go
+package main
+
+import (
+	"context"
+	"log"
+)
+
+// @Controller /hello
+type Controller struct{}
+type Input struct {
+	Name string `uri:"name" binding:"required,min=2"`
+}
+
+// @GET /:name
+// @UseGuards TokenGuard
+func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
+	log.Print("controller")
+	return "Hello, " + in.Name + "!", nil
+}
+~~~
+
+## 把功能接到应用里
+
+模块为方法提供 TokenGuard，入口把 trace 和 observe 注册到所有接口。注册行的前后位置不能把拦截器移到 Guard 之前。
+
+### 替换 `app.module.go`
+
+~~~go
+package main
+
+import (
+	"github.com/1111mp/nestix"
+)
+
+var AppModule = nestix.Module{
+	Providers:   []any{TokenGuard{}},
+	Controllers: []any{Controller{}},
+}
+~~~
+
+### 替换 `main.go`
+
+~~~go
+package main
+
+import (
+	"log"
+
+	"github.com/1111mp/nestix"
+)
+
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+	app.Use(trace)
+	app.UseInterceptors(observe)
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+~~~
+
+## 运行并验证
+
+在项目根目录启动服务。如果上一章还在运行，先在原终端按 Ctrl+C 释放 8080 端口。
+
+~~~sh
+nestix dev
+~~~
+
+看到 Ready 后保留这个终端，在第二个终端执行以下请求。注释给出预期状态码和正文。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+# 401 {"code":"UNAUTHORIZED"}
+curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/A
+# 400 {"code":"INVALID_ARGUMENT"}
+curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
+# 200 "Hello, Ada!"
+~~~
+
+## 动手改一次
+
+对照运行终端。401 只有 middleware in → guard → middleware out。400 有 interceptor in 和 interceptor out, error=true，没有 controller。200 在两条拦截器日志之间多出 controller，退出时 error=false。
+
+运行中的 `nestix dev` 会在保存源码后自动热更新。未运行 dev 时，可在项目根目录单独执行 `nestix generate` 检查生成结果，它不会启动 HTTP 服务。
+
+## 接入已有项目
+
+排查自己的项目时，只复制 `trace` 和 `observe` 及其依赖，在 Listen 前用 `app.Use(trace)` 和 `app.UseInterceptors(observe)` 注册。保留现有认证逻辑。只记录阶段和是否出错，避免记录凭据或请求正文。
 
 ## 正常请求
 
@@ -16,28 +170,12 @@
 | 6 | 拦截器退出 | 路由先处理返回值，再交给全局。 |
 | 7 | HTTP 响应 | 写出成功结果或执行[错误映射](errors.md)，随后逐层返回中间件。 |
 
-## 用三次请求定位提前返回的位置
-
-按[示例索引](../../examples/README.md)准备示例副本。在示例 08 目录运行 `nestix dev`，另开终端执行以下命令。
-
-~~~sh
-base=http://127.0.0.1:8080/api
-curl -i "$base/orders/open"
-curl -i "$base/orders/open" -H 'Authorization: Bearer demo-guest'
-~~~
-
-第一条没有 Bearer 凭据，返回 401。第二条身份有效但权限不足，返回 403。两次请求都停在 Guard，框架不会继续读取正文、绑定或调用拦截器。
-
-停止示例 08，在示例 07 目录运行 `nestix dev`，再执行以下命令。
-
-~~~sh
-curl -i http://127.0.0.1:8080/api/tasks/bad
-~~~
-
-路径参数无法转换成整数，返回 400 和 `{"code":"INVALID_ARGUMENT"}`。如果注册了拦截器，错误会先返回路由拦截器，再返回全局拦截器，最后由框架映射为 HTTP 响应。控制器没有机会查询任务，因此不会返回任务不存在的 404。
-
 ## 排查重复响应
 
 中间件自行响应时要 Abort 并返回。拦截器短路时直接返回值或错误，由框架写响应。控制器返回错误时，外层拦截器可检查并透传错误。未恢复的 panic 由框架处理，响应尚未写出时返回 500 INTERNAL，已经写出时不会再追加一份 JSON。
 
 两种生成布局共用以上顺序。运行中的 `nestix dev` 会在保存代码后热更新。未运行 dev 时可单独执行 `nestix generate` 检查装配，实际响应仍需启动服务验证。
+
+---
+
+[指南目录](README.md) · 上一篇 [Provider 初始化错误](provider-errors.md) · 下一篇 [应用配置](app-config.md)
