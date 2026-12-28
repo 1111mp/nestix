@@ -15,6 +15,7 @@ func (e *Error) Error() string { return e.Code }
 // or a method and path separated by a space (for example "PUT /items/:id").
 // NewInput returns a fresh DTO pointer for each request.
 type Route struct {
+	Handler          Target
 	InterceptorNodes []int
 	Interceptors     []Interceptor
 	FilterNodes      []int

@@ -242,7 +242,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 						return p.Name()
 					}) + "." + r.method
 				}
-				fmt.Fprintf(body, "route.Of(%q,c.%s)", pattern, r.method)
+				fmt.Fprintf(body, "route.Of(%q,c.%s).WithHandler(c,%q)", pattern, r.method, r.method)
 				if index < next {
 					fmt.Fprintln(body, ",")
 					continue
@@ -359,7 +359,7 @@ func (r Revision) build(ctx context.Context, dir, output string) (Snapshot, erro
 	var g *Graph
 	var err error
 	if eligible && s.Digest != "" && len(r.Edits) > 0 {
-		if src := readCache(dir, s.Digest, r.Modular); src != nil {
+		if src := s.cachedFiles(dir, r.Modular); src != nil {
 			if r.Business {
 				if _, err = publishFiles(ctx, dir, src, output, r.Modular); err == nil {
 					return *s, nil
@@ -418,6 +418,7 @@ func (r Revision) build(ctx context.Context, dir, output string) (Snapshot, erro
 		return (Revision{Modular: r.Modular}).build(ctx, dir, output)
 	}
 	if eligible {
+		next.AssemblyVersion = assemblyVersion
 		next.Digest = src.key(r.Modular)
 	}
 	return next, nil

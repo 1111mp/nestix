@@ -192,7 +192,8 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			c.Abort()
 			return
 		}
-		ctx, out, err, panicked := execute(c, r.Guards, run, len(r.Filters) != 0)
+		initial := r.RequestContext(c.Request, c.FullPath())
+		ctx, out, err, panicked := execute(initial, c, r.Guards, run, len(r.Filters) != 0)
 		if c.Writer.Written() {
 			c.Abort()
 			return
@@ -229,8 +230,8 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 
 // Recover only the endpoint chain. A panic in a filter, mapper or encoder
 // reaches the outer recovery directly and cannot trigger another dispatch.
-func execute(c *gin.Context, guards []route.Guard, run execution, filterPanics bool) (ctx context.Context, out any, err error, panicked bool) {
-	ctx = c.Request.Context()
+func execute(initial context.Context, c *gin.Context, guards []route.Guard, run execution, filterPanics bool) (ctx context.Context, out any, err error, panicked bool) {
+	ctx = initial
 	// Preserve existing middleware recovery when the route has no filters.
 	if filterPanics {
 		defer func() {

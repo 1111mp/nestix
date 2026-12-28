@@ -35,6 +35,7 @@ Nestix 用控制器接收 HTTP 请求，用服务处理业务，再用模块把�
 | [依赖注入](dependency-injection.md) | 给服务注入另一个服务 | [04-dependency-injection](../../examples/04-dependency-injection/README.md) |
 | [跨模块注入](components.md) | 在问候模块中使用另一个模块提供的称谓服务 | [06-multi-module](../../examples/06-multi-module/README.md) |
 | [Provider 初始化错误](provider-errors.md) | 在依赖不可用时停止启动 | [15-provider-errors](../../examples/15-provider-errors/README.md) |
+| [执行上下文与角色授权](execution-context.md) | 读取请求快照，按控制器和方法设置策略 | [授权测试应用](../../internal/compiler/testdata/authorization/orders/module.go) |
 | [请求生命周期](request-lifecycle.md) | 从日志判断请求在哪里停止 | [16-request-lifecycle](../../examples/16-request-lifecycle/README.md) |
 
 ## 应用 · Application

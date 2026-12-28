@@ -1,5 +1,9 @@
 # Nestix 更新日志
 
+## 未发布
+
+- 新增[执行上下文与强类型元数据](docs/guides/execution-context.md)。Guard、Interceptor、Controller 和 Filter 可通过 `route.ExecutionFrom(ctx)` 读取请求快照，使用 `route.Reflector` 按控制器和方法查询、覆盖或合并策略。原有组件签名保持不变。旧生成代码缺少目标，使用授权策略前请同步更新 CLI 和依赖、重新生成并检查 `HasHandler()`。
+
 ## v0.2.0
 
 本版完善 HTTP 请求处理流程，并支持跨模块共享配置和依赖。升级时将 CLI 和项目中的 Nestix 依赖同步更新到 v0.2.0，直接运行 `nestix dev`。现有项目可保留原来的生成布局。
