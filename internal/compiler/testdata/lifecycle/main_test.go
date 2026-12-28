@@ -55,16 +55,19 @@ func TestLifecycle(t *testing.T) {
 		}
 		return out, err
 	})
-	a.UseInterceptorsFor("POST", "/orders/create", func(ctx context.Context, next route.Next) (any, error) {
-		orders.Record("inner")
-		out, err := next()
-		if err != nil {
-			orders.Record("inner-error")
-		} else {
-			orders.Record("inner-out")
-		}
-		return out, err
-	})
+	paths := []string{"/orders/create", "/orders/repeat"}
+	for _, path := range paths {
+		a.UseInterceptorsFor("POST", path, func(ctx context.Context, next route.Next) (any, error) {
+			orders.Record("inner")
+			out, err := next()
+			if err != nil {
+				orders.Record("inner-error")
+			} else {
+				orders.Record("inner-out")
+			}
+			return out, err
+		})
+	}
 	a.UseGlobalInterceptors(orders.Label("app").Intercept)
 	a.UseGlobalFilters(globalFilter{})
 	a.SetErrorMapper(func(err error) *route.Error {
@@ -105,17 +108,19 @@ func TestLifecycle(t *testing.T) {
 		{"middleware-panic", valid, 500, `{"code":"INTERNAL"}`, "middleware"},
 		{"written", valid, 202, "sent", "middleware end"},
 	} {
-		t.Run(tc.scenario, func(t *testing.T) {
-			orders.Trace = nil
-			r := httptest.NewRequest("POST", "/orders/create", strings.NewReader(tc.body))
-			r.Header.Set("Content-Type", "application/json")
-			r.Header.Set("Scenario", tc.scenario)
-			w := httptest.NewRecorder()
-			app.Probe.ServeHTTP(w, r)
-			if got := strings.Join(orders.Trace, " "); got != tc.trace || w.Code != tc.status || w.Body.String() != tc.response {
-				t.Fatalf("got %d %q [%s], want %d %q [%s]", w.Code, w.Body.String(), got, tc.status, tc.response, tc.trace)
-			}
-		})
+		for _, path := range paths {
+			t.Run(tc.scenario+path, func(t *testing.T) {
+				orders.Trace = nil
+				r := httptest.NewRequest("POST", path, strings.NewReader(tc.body))
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Scenario", tc.scenario)
+				w := httptest.NewRecorder()
+				app.Probe.ServeHTTP(w, r)
+				if got := strings.Join(orders.Trace, " "); got != tc.trace || w.Code != tc.status || w.Body.String() != tc.response {
+					t.Fatalf("got %d %q [%s], want %d %q [%s]", w.Code, w.Body.String(), got, tc.status, tc.response, tc.trace)
+				}
+			})
+		}
 	}
 }
 
