@@ -2,7 +2,11 @@
 
 业务代码知道访客不存在，HTTP 客户端需要稳定的错误码。用一个映射函数把两者关联起来。
 
-[逐步教程](../../docs/guides/errors.md) · [完整代码](main.go)
+[逐步教程](../../docs/guides/errors.md) · [控制器](controller.go) · [模块](app.module.go) · [入口](main.go)
+
+先读 [errors.go](errors.go)。控制器和映射器共用同一个 `missing`。即使用 `fmt.Errorf("lookup: %w", missing)` 添加上下文，`errors.Is` 仍能认出它。映射器返回 nil 表示交回框架处理，并不会把未知错误变成成功。
+
+模块注册控制器，入口用 SetErrorMapper 安装应用共用的映射器。只要其他方法返回同一个业务错误，客户端也会拿到相同的 404。
 
 ## 运行并验证
 
@@ -27,7 +31,6 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
 
-## 读懂 main.go
+## 接入已有项目
 
-1. 声明 missing 并在找不到访客时返回它。mapError 使用 errors.Is 识别这个错误，返回对外公开的状态码和错误码。其他错误返回 nil，交给默认处理。
-2. 在 Listen 前调用 app.SetErrorMapper(mapError)。控制器只需返回错误，无需写响应。
+复制 `errors.go` 到入口所在包，在 Listen 前调用 `app.SetErrorMapper(mapError)`。如果业务包已经提供 `ErrNotFound`，在映射器中直接用那个变量替换 `missing`，不要再用相同文字创建第二个错误。已有映射器时把判断加入原函数，保留其他业务分支。

@@ -109,7 +109,7 @@ var Module = nestix.Module{
 Use Go 1.26.4 or later and add the Go binary installation directory (default `$GOPATH/bin`) to your `PATH`. From your projects directory, install the Nestix CLI, create an app and scaffold a users module.
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.2
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
 nestix new shop
 cd shop
 nestix g module users

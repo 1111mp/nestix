@@ -1,47 +1,39 @@
 # 控制器、Provider 与模块
 
-假设问候接口需要给姓名加上称谓。谁来读 URL，谁来决定称谓，谁负责把两者接起来？下面沿用[示例 06](../../examples/06-multi-module/README.md)，所有代码都已包含在示例中。
+## 让问候模块使用称谓模块
 
-## 先请求一次
+希望问候语变成 `Hello, Dr. Ada!`，同时允许别的模块复用称谓规则。让 names 定义一个只含 `Format` 的接口并导出它。greetings 只依赖这个接口，以后称谓来自数据库还是固定文本，都不会改变控制器的调用方式。
 
-按[示例索引](../../examples/README.md)准备本地预览环境，在已激活的预览根目录执行以下命令。
+[完整项目](../../examples/06-multi-module/README.md) · [接入已有项目](#接入已有项目)
 
-~~~sh
-cd examples/06-multi-module
-nestix dev
-~~~
+## 创建练习项目
 
-另开终端执行以下命令。预期返回 HTTP 200 和 JSON 字符串 `"Hello, Dr. Ada!"`。
+准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
 
 ~~~sh
-curl -i http://127.0.0.1:8080/api/hello/Ada
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+nestix new lesson06
+cd lesson06
 ~~~
 
-## 控制器怎样拿到 Ada
+下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
 
-[入口](../../examples/06-multi-module/main.go)设置了全局前缀 `/api`。[控制器](../../examples/06-multi-module/internal/greetings/controller.go)补上 `/hello`，方法再补上 `/:name`。路径中的 Ada 通过 `uri:"name"` 填入输入结构体。
+## 让两个包协作
 
-~~~go
-// @Controller /hello
-type Controller struct {
-    Names names.Formatter `inject:""`
-}
+先创建 `internal/names` 和 `internal/greetings` 两个目录。
 
-type input struct {
-    Name string `uri:"name" binding:"required"`
-}
+### 新建 `internal/names/module.go`
 
-// @GET /:name
-func (c *Controller) Hello(_ context.Context, in input) (string, error) {
-    return "Hello, " + c.Names.Format(in.Name) + "!", nil
-}
-~~~
-
-## Provider 怎样决定称谓
-
-打开 [internal/names/module.go](../../examples/06-multi-module/internal/names/module.go)。控制器依赖 Formatter 接口，Service 实现它。和 [NestJS Providers](https://docs.nestjs.com/providers) 一样，控制器可以把业务规则交给可替换的服务。这里用 Go 接口和字段标签声明依赖。
+Service 实现 Formatter。Exports 公开的是接口，使用方无需知道具体实现。
 
 ~~~go
+package names
+
+import "github.com/1111mp/nestix"
+
+// @Discover
+var Module = nestix.Module{Exports: []any{nestix.Export[Formatter]()}}
+
 type Formatter interface{ Format(string) string }
 
 // @Provider
@@ -50,27 +42,111 @@ type Service struct{}
 func (*Service) Format(name string) string { return "Dr. " + name }
 ~~~
 
-在预览副本中把 `"Dr. "` 改为 `"Prof. "`，保存后等待 `nestix dev` 自动热更新。再次请求应得到 `"Hello, Prof. Ada!"`。未运行 dev 时可单独执行 `nestix generate` 检查装配，再启动服务验证响应。
+### 新建 `internal/greetings/module.go`
 
-[控制器单测](../../examples/06-multi-module/internal/greetings/controller_test.go)仍然会通过，因为测试注入了自己的 fakeNames。想验证真实称谓规则，请对 Service 写单测，或请求上面的 HTTP 接口。
-
-## 两个模块怎样连接
-
-在 names 中，`@Discover` 发现本包的 Service，Exports 让其他模块能使用 Formatter。
+在消费服务的模块中直接导入 names.Module。
 
 ~~~go
-// @Discover
-var Module = nestix.Module{Exports: []any{nestix.Export[Formatter]()}}
-~~~
+package greetings
 
-在 [greetings](../../examples/06-multi-module/internal/greetings/module.go) 中，Imports 声明对 names 的直接依赖。
+import (
+	"lesson06/internal/names"
+	"github.com/1111mp/nestix"
+)
 
-~~~go
 // @Discover
 var Module = nestix.Module{Imports: []nestix.Module{names.Module}}
 ~~~
 
-[根模块](../../examples/06-multi-module/app.module.go)只需导入 greetings。若无法解析 Formatter，依次检查 Service 是否实现接口、names 是否导出接口、greetings 是否直接导入 names。仅在根模块同时导入两者不会建立这条依赖。
+### 新建 `internal/greetings/controller.go`
+
+注入字段的类型与导出接口一致。调用 Format 后，Ada 变成 Dr. Ada。
+
+~~~go
+package greetings
+
+import (
+	"context"
+	"lesson06/internal/names"
+)
+
+// @Controller /hello
+type Controller struct {
+	Names names.Formatter `inject:""`
+}
+type input struct {
+	Name string `uri:"name" binding:"required"`
+}
+
+// @GET /:name
+func (c *Controller) Hello(_ context.Context, in input) (string, error) {
+	return "Hello, " + c.Names.Format(in.Name) + "!", nil
+}
+~~~
+
+### 替换 `app.module.go`
+
+根模块只需要导入 greetings，后者会带上自己的依赖。
+
+~~~go
+package main
+
+import (
+	"lesson06/internal/greetings"
+	"github.com/1111mp/nestix"
+)
+
+var AppModule = nestix.Module{Imports: []nestix.Module{greetings.Module}}
+~~~
+
+## 启动入口
+
+### 替换 `main.go`
+
+保留 /api 前缀并监听 8080 端口。
+
+~~~go
+package main
+
+import (
+	"log"
+
+	"github.com/1111mp/nestix"
+)
+
+func main() {
+	app := nestix.New(AppModule)
+	app.SetGlobalPrefix("/api")
+	if err := app.Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+~~~
+
+## 运行并验证
+
+在项目根目录启动服务。如果上一章还在运行，先在原终端按 Ctrl+C 释放 8080 端口。
+
+~~~sh
+nestix dev
+~~~
+
+看到 Ready 后保留这个终端，在第二个终端执行以下请求。注释给出预期状态码和正文。
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/Ada
+# 200 "Hello, Dr. Ada!"
+~~~
+
+## 动手改一次
+
+把 names 包里的 Dr. 改成 Prof.，保存后重试，结果应为 "Hello, Prof. Ada!"。
+
+运行中的 `nestix dev` 会在保存源码后自动热更新。未运行 dev 时，可在项目根目录单独执行 `nestix generate` 检查生成结果，它不会启动 HTTP 服务。
+
+## 接入已有项目
+
+在已有项目中把导入路径的 `lesson06` 换成 go.mod 中的模块名。提供方导出 `Formatter`，使用方直接导入 `names.Module`。仅在根模块并列导入两者，greetings 仍然看不到 names 的服务。
 
 ---
 

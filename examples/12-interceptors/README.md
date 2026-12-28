@@ -2,7 +2,11 @@
 
 控制器只返回问候语，客户端却需要带 data 字段的对象。用拦截器集中完成转换。
 
-[逐步教程](../../docs/guides/interceptors.md) · [完整代码](main.go)
+[逐步教程](../../docs/guides/interceptors.md) · [控制器](controller.go) · [模块](app.module.go) · [入口](main.go)
+
+先读 [interceptor.go](interceptor.go)。调用 `next()` 时才会执行后续拦截器、绑定校验和控制器。先判断 err，失败就原样交还，避免把错误包装成成功数据。成功时用 map 增加 data 字段，最后由框架统一编码成 JSON。
+
+在入口用 UseInterceptorsFor 选择要转换的接口。注册路径是控制器路径和方法路径的组合，客户端请求才包含 /api 和实际姓名。
 
 ## 运行并验证
 
@@ -25,7 +29,6 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
 
-## 读懂 main.go
+## 接入已有项目
 
-1. 写一个接收 route.Next 的函数。调用 next() 取得结果，先原样返回错误，再包装成功值。若遗漏 next()，参数校验和控制器都不会执行。
-2. 在 Listen 前用 UseInterceptorsFor 指定接口。想覆盖整个应用，把这一行替换成 app.UseInterceptors(wrap)。同时注册两次会产生两层 data。
+复制 `interceptor.go` 到入口所在包。在 Listen 前加 `app.UseInterceptorsFor("GET", "/hello/:name", wrap)`，换成目标方法和不含全局前缀的路径模板。若所有接口都遵循同一种响应格式，改用 `app.UseInterceptors(wrap)`。只选一种，否则结果会嵌套两层 data。

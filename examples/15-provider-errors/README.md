@@ -2,7 +2,11 @@
 
 服务只支持英语和法语。若部署时填错语言，希望应用在接收请求前就给出诊断。
 
-[逐步教程](../../docs/guides/provider-errors.md) · [完整代码](main.go)
+[逐步教程](../../docs/guides/provider-errors.md) · [控制器](controller.go) · [模块](app.module.go) · [入口](main.go)
+
+先读 [greeting.go](greeting.go)。先处理未配置和支持的语言。其他值返回 nil 和一条能指导修复的错误。不要在构造函数里调用 log.Fatal，这样测试可以直接调用它并检查错误，进程退出留给入口处理。
+
+模块登记 NewGreeting 这个函数。控制器依赖它的结果，启动时会触发构造。入口检查 Listen 返回的错误，所以即使端口没有开启，你仍能在终端看到诊断。
 
 ## 运行并验证
 
@@ -32,7 +36,6 @@ HELLO_LANGUAGE=fr python3 examples/run.py 15-provider-errors
 
 运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
 
-## 读懂 main.go
+## 接入已有项目
 
-1. 让 NewGreeting 返回 (*Greeting, error)。支持的语言返回可用实例和 nil，其他值返回 nil 和可操作的错误，不要在构造函数中退出进程。
-2. 把构造函数放入 Providers，控制器注入 *Greeting。入口检查 Listen 返回的错误，这样启动失败不会被忽略。
+复制 `greeting.go` 到业务模块，在 `Providers` 注册 `NewGreeting`，再把 `Greeting *Greeting` 字段和注入标签加到使用方。移除同类型的自动构造注册。将语言判断替换为自己的初始化操作，失败时返回具体原因，避免把密码或连接串写进错误。

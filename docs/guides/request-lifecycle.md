@@ -1,27 +1,39 @@
 # 请求生命周期
 
-## 定位请求在哪一步停止
+## 从日志看出请求停在哪里
 
-同一个接口有时返回 401，有时返回 400。让中间件、Guard、拦截器和控制器分别打印日志，用三个请求定位原因。
+同一个接口返回 401、400 和 200，应该先查哪一层？这次给每一步留下日志。保持路径不变，先补上凭据，再修正姓名长度。观察哪条日志第一次出现，就能定位上一次请求停在哪里。
 
-[示例 16](../../examples/16-request-lifecycle/README.md) · [完整 main.go](../../examples/16-request-lifecycle/main.go) · [所有指南](README.md)
+[完整项目](../../examples/16-request-lifecycle/README.md) · [接入已有项目](#接入已有项目)
 
-## 第一步，编写处理逻辑
+## 创建练习项目
 
-trace 用 c.Next() 包住整次处理。Guard 先检查演示令牌，observe 用 next() 包住校验和业务方法。控制器只在姓名长度达到两个字符时打印 controller。
+准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
 
-下面两段依次组成同一个 `main.go`。示例已经包含完整代码，可以直接运行。
+~~~sh
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+nestix new lesson16
+cd lesson16
+~~~
+
+下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
+
+## 在入口、认证和业务调用前后记录日志
+
+### 新建 `trace.go`
+
+两个 Next 的范围不同。Gin 的 `c.Next()` 包含 Guard 和响应写入。拦截器的 `next()` 在认证通过后才有机会执行，能看到输入错误和业务错误。下面的固定令牌仅用于本地练习。
 
 ~~~go
 package main
 
 import (
 	"context"
-	"github.com/1111mp/nestix"
-	"github.com/1111mp/nestix/route"
-	"github.com/gin-gonic/gin"
 	"log"
 	"net/http"
+
+	"github.com/1111mp/nestix/route"
+	"github.com/gin-gonic/gin"
 )
 
 type TokenGuard struct{}
@@ -44,6 +56,21 @@ func observe(ctx context.Context, next route.Next) (any, error) {
 	log.Print("interceptor out, error=", err != nil)
 	return value, err
 }
+~~~
+
+## 定义接收请求的方法
+
+### 新建 `controller.go`
+
+给姓名增加最短长度，再在方法第一行打印 controller。只要通过认证但姓名过短，就能观察到拦截器退出而控制器从未进入。
+
+~~~go
+package main
+
+import (
+	"context"
+	"log"
+)
 
 // @Controller /hello
 type Controller struct{}
@@ -59,15 +86,35 @@ func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
 }
 ~~~
 
-## 第二步，接入应用
+## 把功能接到应用里
 
-注册 trace 和 observe，把 TokenGuard 放进 Providers 并在方法上引用它。这里故意不打印令牌和请求体。
+模块为方法提供 TokenGuard，入口把 trace 和 observe 注册到所有接口。注册行的前后位置不能把拦截器移到 Guard 之前。
+
+### 替换 `app.module.go`
 
 ~~~go
+package main
+
+import (
+	"github.com/1111mp/nestix"
+)
+
 var AppModule = nestix.Module{
 	Providers:   []any{TokenGuard{}},
 	Controllers: []any{Controller{}},
 }
+~~~
+
+### 替换 `main.go`
+
+~~~go
+package main
+
+import (
+	"log"
+
+	"github.com/1111mp/nestix"
+)
 
 func main() {
 	app := nestix.New(AppModule)
@@ -82,13 +129,13 @@ func main() {
 
 ## 运行并验证
 
-在 Nestix 仓库根目录执行（macOS / Linux，Go 1.26.4+、Python 3.10+、curl）。首次运行需要下载依赖。一次只启动一个示例，看到 Ready 后保留终端。
+在项目根目录启动服务。如果上一章还在运行，先在原终端按 Ctrl+C 释放 8080 端口。
 
 ~~~sh
-python3 examples/run.py 16-request-lifecycle
+nestix dev
 ~~~
 
-另开终端执行。注释列出预期状态码和正文。
+看到 Ready 后保留这个终端，在第二个终端执行以下请求。注释给出预期状态码和正文。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/hello/Ada
@@ -103,7 +150,11 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 
 对照运行终端。401 只有 middleware in → guard → middleware out。400 有 interceptor in 和 interceptor out, error=true，没有 controller。200 在两条拦截器日志之间多出 controller，退出时 error=false。
 
-运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../../examples/README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
+运行中的 `nestix dev` 会在保存源码后自动热更新。未运行 dev 时，可在项目根目录单独执行 `nestix generate` 检查生成结果，它不会启动 HTTP 服务。
+
+## 接入已有项目
+
+排查自己的项目时，只复制 `trace` 和 `observe` 及其依赖，在 Listen 前用 `app.Use(trace)` 和 `app.UseInterceptors(observe)` 注册。保留现有认证逻辑。只记录阶段和是否出错，避免记录凭据或请求正文。
 
 ## 正常请求
 

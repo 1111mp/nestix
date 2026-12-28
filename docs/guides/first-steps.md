@@ -7,12 +7,14 @@
 准备 Go 1.26.4+，将 Go 安装命令的目录（默认是 `$GOPATH/bin`）加入 PATH。在工作目录执行以下命令。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.2
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
 nestix new hello-guide
 cd hello-guide
 ~~~
 
-新项目已经有 main.go 和 app.module.go。此时还没有接口，先完成下面两步。
+打开刚生成的 `hello-guide`，先看两个文件。入口 `main.go` 决定端口和公共路径，根模块 `app.module.go` 决定应用里有哪些控制器。此时模块是空的，所以还没有可访问的业务接口。
+
+接下来只改这个目录里的两个文件。新建 `controller.go` 定义接口，再替换 `app.module.go` 注册它。保留生成的 `main.go`、`go.mod`、`go.sum` 和 `nestix.yaml`。
 
 ## 新建 controller.go
 
@@ -29,6 +31,12 @@ type Controller struct{}
 // @GET /world
 func (*Controller) Hello(context.Context, struct{}) (string, error) { return "Hello, World!", nil }
 ~~~
+
+### 为什么请求地址是 /api/hello/world
+
+从左到右看，入口设置的 `/api` 对整个应用生效，`@Controller /hello` 对这个控制器的所有方法生效，`@GET /world` 只负责当前方法。要增加另一个问候接口，可以在同一个文件末尾再加一个方法，不需要注册第二个控制器。
+
+注解写在对应声明正上方，保留双斜线。方法的第一个参数携带请求上下文，第二个参数接收输入。这里无需读取参数，所以用 `struct{}`。返回的字符串会编码成 JSON，因此稍后会看到双引号。
 
 ## 替换 app.module.go
 
@@ -80,5 +88,23 @@ curl -i http://127.0.0.1:8080/api/hello/world
 ~~~
 
 将问候语改为 Hello, Nestix! 并保存。dev 会自动热更新，再次请求就能看到新内容。如果返回 404，先检查 /api 前缀和 Controllers 注册。未运行 dev 时可以单独执行 `nestix generate`，它只生成代码，不启动服务。
+
+## 自己加一个接口
+
+把以下方法追加到 `controller.go` 末尾，保留原来的 Hello 方法。保存后等终端再次显示 Ready。
+
+~~~go
+// @GET /morning
+func (*Controller) Morning(context.Context, struct{}) (string, error) {
+    return "Good morning!", nil
+}
+~~~
+
+~~~sh
+curl -i http://127.0.0.1:8080/api/hello/morning
+# 200 "Good morning!"
+~~~
+
+如果新接口返回 404，先看启动日志里是否出现 `GET /api/hello/morning`。没有这行时检查注解位置和终端里的编译错误。有这行时核对请求方法、端口和完整路径。
 
 [指南目录](README.md) · 下一篇 [控制器](controllers.md)

@@ -109,7 +109,7 @@ var Module = nestix.Module{
 使用 Go 1.26.4 或更高版本，确保 Go 的可执行文件安装目录（默认为 `$GOPATH/bin`）已加入 `PATH`。在存放项目的目录中安装 Nestix CLI、创建应用并生成用户模块。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.2
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
 nestix new shop
 cd shop
 nestix g module users

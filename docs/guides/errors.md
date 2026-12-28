@@ -1,26 +1,36 @@
 # HTTP 错误处理
 
-## 把业务错误转换为 404
+## 把访客不存在转换成有意义的 404
 
-业务代码知道访客不存在，HTTP 客户端需要稳定的错误码。用一个映射函数把两者关联起来。
+同样是找不到，访问不存在的 URL 和查询不到访客是两件事。这里让 `/hello/unknown` 正常匹配控制器，再由业务返回一个可识别的错误。通过错误映射器，客户端能获得稳定的错误码，服务内部的错误文本不会直接暴露。
 
-[示例 13](../../examples/13-errors/README.md) · [完整 main.go](../../examples/13-errors/main.go) · [所有指南](README.md)
+[完整项目](../../examples/13-errors/README.md) · [接入已有项目](#接入已有项目)
 
-## 第一步，编写处理逻辑
+## 创建练习项目
 
-声明 missing 并在找不到访客时返回它。mapError 使用 errors.Is 识别这个错误，返回对外公开的状态码和错误码。其他错误返回 nil，交给默认处理。
+准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
 
-下面两段依次组成同一个 `main.go`。示例已经包含完整代码，可以直接运行。
+~~~sh
+go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+nestix new lesson13
+cd lesson13
+~~~
+
+下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
+
+## 定义业务错误和公开错误码
+
+### 新建 `errors.go`
+
+控制器和映射器共用同一个 `missing`。即使用 `fmt.Errorf("lookup: %w", missing)` 添加上下文，`errors.Is` 仍能认出它。映射器返回 nil 表示交回框架处理，并不会把未知错误变成成功。
 
 ~~~go
 package main
 
 import (
-	"context"
 	"errors"
-	"github.com/1111mp/nestix"
+
 	"github.com/1111mp/nestix/route"
-	"log"
 )
 
 var missing = errors.New("guest missing")
@@ -31,6 +41,20 @@ func mapError(err error) *route.Error {
 	}
 	return nil
 }
+~~~
+
+## 定义接收请求的方法
+
+### 新建 `controller.go`
+
+用 unknown 模拟查不到访客。方法返回错误时，第一个返回值不会作为成功正文发出。正常姓名仍然返回 200。
+
+~~~go
+package main
+
+import (
+	"context"
+)
 
 // @Controller /hello
 type Controller struct{}
@@ -47,14 +71,34 @@ func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
 }
 ~~~
 
-## 第二步，接入应用
+## 把功能接到应用里
 
-在 Listen 前调用 app.SetErrorMapper(mapError)。控制器只需返回错误，无需写响应。
+模块注册控制器，入口用 SetErrorMapper 安装应用共用的映射器。只要其他方法返回同一个业务错误，客户端也会拿到相同的 404。
+
+### 替换 `app.module.go`
 
 ~~~go
+package main
+
+import (
+	"github.com/1111mp/nestix"
+)
+
 var AppModule = nestix.Module{
 	Controllers: []any{Controller{}},
 }
+~~~
+
+### 替换 `main.go`
+
+~~~go
+package main
+
+import (
+	"log"
+
+	"github.com/1111mp/nestix"
+)
 
 func main() {
 	app := nestix.New(AppModule)
@@ -68,13 +112,13 @@ func main() {
 
 ## 运行并验证
 
-在 Nestix 仓库根目录执行（macOS / Linux，Go 1.26.4+、Python 3.10+、curl）。首次运行需要下载依赖。一次只启动一个示例，看到 Ready 后保留终端。
+在项目根目录启动服务。如果上一章还在运行，先在原终端按 Ctrl+C 释放 8080 端口。
 
 ~~~sh
-python3 examples/run.py 13-errors
+nestix dev
 ~~~
 
-另开终端执行。注释列出预期状态码和正文。
+看到 Ready 后保留这个终端，在第二个终端执行以下请求。注释给出预期状态码和正文。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/hello/unknown
@@ -87,7 +131,11 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 移除映射后再请求 unknown，普通错误默认返回 500 INTERNAL。若包装后丢失 404，检查 fmt.Errorf 是否使用 %w。
 
-运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../../examples/README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
+运行中的 `nestix dev` 会在保存源码后自动热更新。未运行 dev 时，可在项目根目录单独执行 `nestix generate` 检查生成结果，它不会启动 HTTP 服务。
+
+## 接入已有项目
+
+复制 `errors.go` 到入口所在包，在 Listen 前调用 `app.SetErrorMapper(mapError)`。如果业务包已经提供 `ErrNotFound`，在映射器中直接用那个变量替换 `missing`，不要再用相同文字创建第二个错误。已有映射器时把判断加入原函数，保留其他业务分支。
 
 ## 响应规则
 

@@ -2,7 +2,11 @@
 
 让不同环境使用不同问候语。启动时读取一次配置，控制器只使用已经校验过的 Settings。
 
-[逐步教程](../../docs/guides/app-config.md) · [完整代码](main.go)
+[逐步教程](../../docs/guides/app-config.md) · [控制器](controller.go) · [模块](app.module.go) · [入口](main.go)
+
+先读 [settings.go](settings.go)。字段名 Prefix 给 Go 代码用，env 标签给部署者用。只有变量不存在时才会采用 default。读取到空字符串时，required 会拒绝这个值。NewSettings 把加载结果和错误一起交回应用。
+
+把函数本身放进 Providers。框架提供 lookup 并调用它，不需要自己构造 Lookup，也不用同时注册 Settings{}。
 
 ## 运行并验证
 
@@ -32,7 +36,6 @@ HELLO_PREFIX=Hola python3 examples/run.py 14-app-config
 
 运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
 
-## 读懂 main.go
+## 接入已有项目
 
-1. 在 Settings 上用 env 指定变量名，用 default 设置缺省值，用 validate 声明约束。NewSettings 接收框架提供的读取函数，直接返回 Load 的结果。
-2. 在 Providers 注册 NewSettings，给 Controller 加带 inject 标签的 Settings 字段。在方法中读取 c.Settings.Prefix。
+把 `settings.go` 放入业务模块所在包，在该模块的 `Providers` 追加 `NewSettings`。把示例中的 Settings 字段连同标签复制给需要配置的控制器或服务。环境变量由启动进程提供，不用写进 nestix.yaml。

@@ -2,7 +2,11 @@
 
 创建预览接口时，先确保请求里的姓名至少有两个字符。绑定负责把 JSON 填入 Go 字段，校验负责判断字段值能否使用。
 
-[逐步教程](../../docs/guides/binding.md) · [完整代码](main.go)
+[逐步教程](../../docs/guides/binding.md) · [控制器](controller.go) · [模块](app.module.go) · [入口](main.go)
+
+在 [controller.go](controller.go) 的 Input 结构体里，`json:"name"` 对应客户端的键，`required` 拒绝空字符串，`min=2` 要求至少两个字符。字段必须导出。先试一个字符，再试 Ada，可以单独验证长度规则。
+
+只需在 Controllers 列出控制器。绑定规则随方法的输入类型生效。客户端要向 /api/hello/preview 发送 POST 请求，浏览器地址栏发出的 GET 无法测试这个接口。
 
 ## 运行并验证
 
@@ -27,7 +31,6 @@ curl -i -H 'Content-Type: application/json' -d '{"name":"Ada"}' http://127.0.0.1
 
 运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
 
-## 读懂 main.go
+## 接入已有项目
 
-1. 在 Input 中导出 Name，用 json 指定外部字段名。required 拒绝空值，min=2 拒绝过短的字符串。
-2. 把 Input 作为控制器方法的第二个参数，用 @POST /preview 声明路由。校验通过后直接读取 in.Name，无需在方法里自行解析 JSON。
+把 `Input` 和 `Hello` 方法复制进自己的控制器文件，换成现有的接收者类型。给输入类型取业务名称，例如 `CreateGuestInput`，并同步修改方法参数。若已有同名 POST 路径，直接修改原方法。无需在 main 中安装额外的校验中间件。
