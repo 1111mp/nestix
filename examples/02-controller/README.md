@@ -74,6 +74,6 @@ app.UseInterceptorsFor("GET", "/hello/:name", func(ctx context.Context, next rou
 
 直接运行 `nestix dev`，请求 `curl http://127.0.0.1:8080/api/hello/Ada`。终端打印 hello，响应为 `{"data":"Hello, Ada!"}`。
 
-路径模板不含全局前缀。Guard 和绑定校验通过后，全局拦截器先进入，路由拦截器随后进入，结果按相反顺序返回。将路由拦截器的 `return next()` 改成 `return "cached", nil` 即可跳过控制器，外层仍会包装结果。只在当前调用中同步使用 `next()`，重复调用会复用首次结果。返回的错误交给[统一错误处理](../../docs/guides/errors.md)。
+路径模板不含全局前缀。Guard 放行后，全局拦截器先进入，路由拦截器随后进入，结果按相反顺序返回。将路由拦截器的 `return next()` 改成 `return "cached", nil` 即可跳过输入创建、绑定校验和控制器调用，外层仍会包装结果。只在当前调用中同步使用 `next()`，重复调用会复用首次结果。返回的错误交给[统一错误处理](../../docs/guides/errors.md)。
 
 继续练习[短路和错误传播](../../docs/guides/interceptors.md)。

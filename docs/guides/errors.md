@@ -25,7 +25,7 @@ app.SetErrorMapper(func(err error) *route.Error {
 
 ## 响应规则
 
-映射器先收到Guard 或拦截器链向外返回的错误（包括透传的控制器错误）或绑定阶段生成的安全 `*route.Error`。若未配置或返回 `nil`，框架按 `errors.As` 语义查找首个 `*route.Error`。响应只包含 `code`，内容类型为 `application/json; charset=utf-8`。
+映射器收到 Guard 拒绝请求时返回的错误，或拦截器链最终返回的错误（包括透传的绑定、校验和控制器错误）。若未配置或返回 `nil`，框架按 `errors.As` 语义查找首个 `*route.Error`。响应只包含 `code`，内容类型为 `application/json; charset=utf-8`。
 
 | 默认场景 | HTTP 状态 | code |
 | --- | --- | --- |
