@@ -37,7 +37,14 @@ func TestLayoutDecoratorHTTP(t *testing.T) {
 				t.Fatal("annotation bypassed generator")
 			}
 			keys := readSource(t, "testdata/decorators/policy/keys.go")
-			rebound := strings.Replace(strings.Replace(keys, "// @Decorator Roles\n", "", 1), "var Alternate", "// @Decorator Roles\nvar Alternate", 1)
+			// Move the declaration with its original LF or CRLF line ending.
+			const marker = "// @Decorator Roles"
+			before, rest, found := strings.Cut(keys, marker)
+			eol, rest, line := strings.Cut(rest, "\n")
+			if !found || !line || (eol != "" && eol != "\r") || !strings.Contains(rest, "var Alternate") {
+				t.Fatal("cannot relocate @Decorator Roles in policy fixture")
+			}
+			rebound := before + strings.Replace(rest, "var Alternate", marker+eol+"\nvar Alternate", 1)
 			if BusinessEdit("policy/keys.go", keys, rebound) {
 				t.Fatal("declaration bypassed generator")
 			}
