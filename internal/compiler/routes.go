@@ -9,8 +9,10 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/1111mp/nestix/route"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -20,6 +22,7 @@ type componentRef struct {
 }
 
 type endpoint struct {
+	response                             route.Response
 	path, method, verb                   string
 	pos                                  token.Position
 	dto                                  *types.Struct
@@ -50,7 +53,7 @@ func annotations(p *packages.Package, doc *ast.CommentGroup) iter.Seq2[string, t
 }
 
 // Accept one path annotation plus ordered, repeatable component declarations.
-func annotation(p *packages.Package, doc *ast.CommentGroup, defs map[string]decorator, metadata *[]metadataRef, guards, filters, interceptors, pipes *[]componentRef, allowed ...string) (string, string, token.Position, error) {
+func annotation(p *packages.Package, doc *ast.CommentGroup, defs map[string]decorator, metadata *[]metadataRef, guards, filters, interceptors, pipes *[]componentRef, response *route.Response, allowed ...string) (string, string, token.Position, error) {
 	var value, name string
 	var pos token.Position
 	for line, at := range annotations(p, doc) {
@@ -60,6 +63,15 @@ func annotation(p *packages.Package, doc *ast.CommentGroup, defs map[string]deco
 				return "", "", at, err
 			}
 			continue
+		}
+		if response != nil {
+			switch fields[0] {
+			case "@HttpCode", "@Redirect", "@Header":
+				if err := parseResponse(response, fields, line); err != nil {
+					return "", "", at, fmt.Errorf("%s: %w", at, err)
+				}
+				continue
+			}
 		}
 		var refs *[]componentRef
 		switch fields[0] {
@@ -194,7 +206,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 						doc = d.Doc
 					}
 					var err error
-					_, prefix, _, err = annotation(p, doc, defs, &class, &common, &commonFilters, &commonInterceptors, &commonPipes, "@Controller")
+					_, prefix, _, err = annotation(p, doc, defs, &class, &common, &commonFilters, &commonInterceptors, &commonPipes, nil, "@Controller")
 					if err != nil {
 						return nil, err
 					}
@@ -213,9 +225,13 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 				}
 				var guards, filters, interceptors, pipes []componentRef
 				var metadata []metadataRef
-				tag, sub, at, err := annotation(p, d.Doc, defs, &metadata, &guards, &filters, &interceptors, &pipes, "@GET", "@POST", "@PUT", "@DELETE")
+				var response route.Response
+				tag, sub, at, err := annotation(p, d.Doc, defs, &metadata, &guards, &filters, &interceptors, &pipes, &response, "@GET", "@POST", "@PUT", "@DELETE")
 				if err != nil {
 					return nil, err
+				}
+				if sub == "" && (response.Status != 0 || len(response.Headers) > 0) {
+					return nil, fmt.Errorf("%s: response annotation requires HTTP annotation", p.Fset.Position(d.Pos()))
 				}
 				if sub == "" && len(metadata) > 0 {
 					return nil, fmt.Errorf("%s: decorator requires HTTP annotation", metadata[0].Pos)
@@ -239,7 +255,7 @@ func discover(p *packages.Package, t *types.Named, ptr bool) ([]endpoint, error)
 					return nil, fmt.Errorf("%s: %s: expected accessible exported handler (context.Context, struct DTO) (result, error)", at, f.FullName())
 				}
 				dto := f.Signature().Params().At(1).Type().Underlying().(*types.Struct)
-				routes = append(routes, endpoint{metadata: metadata, guards: guards, filters: filters, interceptors: interceptors, pipes: pipes, dto: dto, path: sub, method: f.Name(), verb: tag[1:], pos: at})
+				routes = append(routes, endpoint{response: response, metadata: metadata, guards: guards, filters: filters, interceptors: interceptors, pipes: pipes, dto: dto, path: sub, method: f.Name(), verb: tag[1:], pos: at})
 			}
 		}
 	}
@@ -321,4 +337,36 @@ func checkBindingTags(fs *token.FileSet, r *endpoint) error {
 		}
 	}
 	return nil
+}
+
+func parseResponse(v *route.Response, fields []string, line string) error {
+	switch fields[0] {
+	case "@Header":
+		if len(fields) < 3 {
+			return fmt.Errorf("@Header requires name and value")
+		}
+		rest := strings.TrimSpace(strings.TrimPrefix(line, fields[0]))
+		value := strings.TrimSpace(strings.TrimPrefix(rest, fields[1]))
+		v.Headers = append(v.Headers, [2]string{fields[1], value})
+	case "@HttpCode", "@Redirect":
+		if v.Status != 0 {
+			return fmt.Errorf("duplicate or conflicting @HttpCode / @Redirect")
+		}
+		if len(fields) < 2 || len(fields) > 3 || fields[0] == "@HttpCode" && len(fields) != 2 {
+			return fmt.Errorf("invalid %s arguments", fields[0])
+		}
+		if fields[0] == "@Redirect" {
+			v.Redirect = fields[1]
+			v.Status = 302
+		}
+		if fields[0] == "@HttpCode" || len(fields) == 3 {
+			raw := fields[len(fields)-1]
+			n, err := strconv.Atoi(raw)
+			if err != nil || len(raw) != 3 || n < 100 {
+				return fmt.Errorf("invalid %s status", fields[0])
+			}
+			v.Status = n
+		}
+	}
+	return v.Validate()
 }

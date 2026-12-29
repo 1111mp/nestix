@@ -155,6 +155,10 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			err = fmt.Errorf("register %s %s: %v", method, path, cause)
 		}
 	}()
+	if err := r.Response.Validate(); err != nil {
+		return fmt.Errorf("register %s %s: %w", method, path, err)
+	}
+	r.Response.Headers = slices.Clone(r.Response.Headers)
 	for _, guard := range r.Guards {
 		if nilComponent(guard) {
 			return fmt.Errorf("nil guard for %s %s", method, path)
@@ -232,16 +236,43 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			respondError(c, mapper, err)
 			return
 		}
-		data, err := json.Marshal(out)
+		writeSuccess(c, r.Response, out)
+	}
+	group.Handle(method, path, append(slices.Clip(handlers), endpoint)...)
+	return nil
+}
+
+func writeSuccess(c *gin.Context, v route.Response, out any) {
+	status := v.Status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	var data []byte
+	var err error
+	if v.Redirect == "" && status != http.StatusNoContent && status != http.StatusResetContent {
+		data, err = json.Marshal(out)
 		if err != nil {
 			// A Marshaler may wrap a route.Error. It is never a business error.
 			respondError(c, nil, nil)
 			return
 		}
-		c.Data(200, "application/json; charset=utf-8", data)
 	}
-	group.Handle(method, path, append(slices.Clip(handlers), endpoint)...)
-	return nil
+	if c.Writer.Written() {
+		c.Abort()
+		return
+	}
+	for _, h := range v.Headers {
+		c.Header(h[0], h[1])
+	}
+	switch {
+	case v.Redirect != "":
+		c.Redirect(status, v.Redirect)
+	case data == nil:
+		c.Status(status)
+		c.Writer.WriteHeaderNow()
+	default:
+		c.Data(status, "application/json; charset=utf-8", data)
+	}
 }
 
 // Recover only the endpoint chain. A panic in a filter, mapper or encoder
