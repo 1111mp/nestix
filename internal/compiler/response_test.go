@@ -46,3 +46,37 @@ func TestResponseDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestLayoutBatchedAnnotations(t *testing.T) {
+	dir := responseFixture(t)
+	src := readSource(t, filepath.Join(dir, "orders/module.go")) + `
+// @Decorator Roles
+var Roles=route.ListKey[string]("roles")
+type hidden struct{}
+func role(ctx context.Context) (string,error) {
+ e,_:=route.ExecutionFrom(ctx)
+ roles,ok:=Roles.Get(e.Reflector(),e.Handler())
+ if !ok || len(roles)!=2 || roles[1]!="staff" {panic("missing roles")}
+ return roles[0]+e.Handler().Method,nil
+}
+`
+	for _, name := range []string{"First", "Second", "Third"} {
+		value := "admin"
+		if name == "Third" {
+			value = "guest"
+		}
+		src += "\n// @Roles " + value + ", staff\n// @HttpCode 201\n// @Header X-Result repeated\n// @GET /" + name + "\nfunc (*Controller) " + name + "(ctx context.Context,_ hidden)(string,error){return role(ctx)}\n"
+	}
+	write(t, dir, "orders/module.go", src)
+	write(t, dir, "main_test.go", `package main
+import("testing";"net/http/httptest"; app "github.com/1111mp/nestix")
+func TestRepeated(t *testing.T){
+ app.New(Root).Listen("success")
+ for name,role:=range map[string]string{"First":"admin","Second":"admin","Third":"guest"}{
+ w:=httptest.NewRecorder()
+ app.Probe.ServeHTTP(w,httptest.NewRequest("GET","/r/"+name,nil))
+ if w.Code!=201||w.Header().Get("X-Result")!="repeated"||w.Body.String()!="\""+role+name+"\""{t.Fatalf("%s: %d %s",name,w.Code,w.Body)}
+ }
+}`)
+	checkHTTPAssembly(t, dir, 1)
+}

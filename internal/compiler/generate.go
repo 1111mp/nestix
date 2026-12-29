@@ -222,15 +222,15 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 			batch := len(rs) >= 8
 			if slices.ContainsFunc(rs, func(r endpoint) bool { return len(r.class)+len(r.metadata) > 0 }) {
 				fmt.Fprintf(body, "Metadata:func()[]route.Metadata{target:=route.Controller[%s]();entries:=[]route.Metadata{", types.TypeString(t, qualifier))
-				emit := func(m metadataRef, target string) {
+				emit := func(dst *bytes.Buffer, m metadataRef, target string) {
 					key := m.Key
 					if m.Package != g.entry.PkgPath {
 						key = u.use(m.Package) + "." + key
 					}
-					fmt.Fprintf(body, "%s.On(%s,%s),", key, target, m.Value)
+					fmt.Fprintf(dst, "%s.On(%s,%s),", key, target, m.Value)
 				}
 				for _, m := range rs[0].class {
-					emit(m, "target")
+					emit(body, m, "target")
 				}
 				var repeated bytes.Buffer
 				for i := 0; i < len(rs); {
@@ -244,7 +244,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 					}
 					if end == i+1 {
 						for _, m := range rs[i].metadata {
-							emit(m, fmt.Sprintf("target.Handler(%q)", rs[i].method))
+							emit(body, m, fmt.Sprintf("target.Handler(%q)", rs[i].method))
 						}
 					} else {
 						fmt.Fprint(&repeated, "for _,name:=range []string{")
@@ -252,12 +252,9 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 							fmt.Fprintf(&repeated, "%q,", r.method)
 						}
 						fmt.Fprint(&repeated, "}{entries=append(entries,")
-						original := body
-						body = &repeated
 						for _, m := range rs[i].metadata {
-							emit(m, "target.Handler(name)")
+							emit(&repeated, m, "target.Handler(name)")
 						}
-						body = original
 						fmt.Fprintln(&repeated, ")}")
 					}
 					i = end
