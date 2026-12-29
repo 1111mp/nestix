@@ -5,6 +5,19 @@ set -euo pipefail
 export GOWORK=off
 tools=$(dirname "$0")
 case "${1:-all}" in
+  rehearsal)
+    # The candidate's file-only proxy must also serve dependencies of dependency
+    # tests. A warm setup-go cache can hide missing downloads after sharding.
+    if [[ -n ${RELEASE_SHA:-} ]]; then
+      test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+    fi
+    cache=$(mktemp -d)
+    trap 'chmod -R u+w "$cache"; rm -rf "$cache"' EXIT
+    export GOMODCACHE="$cache"
+    go mod download
+    go mod tidy -diff
+    python3 -B scripts/release_check.py
+    exit 0 ;;
   layouts|nonlayout) exec python3 -B "$tools/go_checks.py" "$1" ;;
   all|packages) ;;
   *) exit 2 ;;
