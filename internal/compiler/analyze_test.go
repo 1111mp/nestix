@@ -98,7 +98,7 @@ func TestMatrix(t *testing.T) {
 		{"unreachable", `var Bad=Factory()
  var Root=app.Module{}`, ""},
 		{"missing", `var Root=app.Module{Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider|hint: |register a local implementation"},
-		{"hidden", `var Root=app.Module{Imports:[]app.Module{Hidden},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider|hint: |Exports this exact interface to Imports"},
+		{"hidden", `var Root=app.Module{Imports:[]app.Module{Hidden},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider|hint: |not exported|Hidden.Exports"},
 		{"indirect", `var Root=app.Module{Imports:[]app.Module{Middle},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider"},
 		{"concrete", `func Use(*service)*int{return nil}
  var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, "Use|service|missing provider|hint: |use an exported interface"},
@@ -333,7 +333,7 @@ func Custom()*Service{return &Service{}}
 		{"mixed", "Custom,Service{}", "duplicate registration|Root.Custom"},
 		{"role", "Service{}},Controllers:[]any{Service{}", "Controllers|duplicate registration|Root.Service"},
 		{"missing", "Service{}", "Service.Dep|Lookup|missing provider|hint: |register a local implementation"},
-		{"hidden", "Service{}},Imports:[]app.Module{Hidden", "Service.Dep|missing provider|hint: |Exports this exact interface to Imports"},
+		{"hidden", "Service{}},Imports:[]app.Module{Hidden", "Service.Dep|missing provider|hint: |not exported|Hidden.Exports"},
 		{"transitive", "Service{}},Imports:[]app.Module{Middle", "Service.Dep|missing provider"},
 		{"ambiguous", "Service{},NewService,NewSecond", "Service.Dep|ambiguous|NewService|NewSecond|hint: |keep one matching provider"},
 		{"cycle", "type Bad struct{ Self *Bad `inject:\"\"` }", "dependency cycle|Bad.Self|Root.Bad|hint: |remove a dependency"},

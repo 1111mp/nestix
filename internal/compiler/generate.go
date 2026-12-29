@@ -141,9 +141,9 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 		ids[c] = i
 	}
 	for _, c := range order {
-		flag := ""
+		flag := fmt.Sprintf("Label:%q,", c.Module.ID+"."+c.name())
 		if c.globalMarker != "" {
-			flag = c.globalMarker + ":true,"
+			flag += c.globalMarker + ":true,"
 		}
 		if reg := c.Module.dynamic; c.fromSlot {
 			// Use the original declaration so options are evaluated only once,

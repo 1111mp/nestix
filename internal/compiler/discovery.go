@@ -24,7 +24,7 @@ func (m *Module) register(c *Constructor, role, chain string, discovered bool) e
 				if discovered {
 					hint = "remove the explicit registration or disable @Discover and register components explicitly"
 				}
-				return fmt.Errorf("%s: %s -> %s: duplicate registration of %s, already registered by %s\n  hint: %s", c.Pos, chain, role, c.Result, prev.label(), hint)
+				return fmt.Errorf("%s: %s -> %s: duplicate registration of %s by %s [generation], already registered by %s\n  hint: %s", c.Pos, chain, role, c.Result, m.ID+"."+c.name(), prev.label(), hint)
 			}
 		}
 	}

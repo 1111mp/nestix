@@ -120,6 +120,7 @@ func (c *Constructor) signature(sig *types.Signature, name string, provider bool
 	if provider && len(c.Params) > 0 {
 		if n, ok := types.Unalias(c.Params[0].Type()).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == framework+"/appconfig" && n.Obj().Name() == "Lookup" {
 			c.Params = c.Params[1:]
+			c.paramOffset = 1
 		}
 	}
 	return c, nil
