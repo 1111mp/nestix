@@ -70,23 +70,26 @@ func (p *projection) bind(dst reflect.Value, values map[string][]string, tag str
 func (p *fieldPlan) bind(c *gin.Context, in any) error {
 	dst := reflect.ValueOf(in).Elem()
 	p.once.Do(func() { p.init(dst.Type()) })
-	if p.query.typ == nil {
-		return c.ShouldBindUri(in)
-	}
-	values, err := url.ParseQuery(c.Request.URL.RawQuery)
-	if err != nil {
-		return err
-	}
-	if err := p.query.bind(dst, values, "query"); err != nil {
-		return err
+	if p.query.typ != nil {
+		values, err := url.ParseQuery(c.Request.URL.RawQuery)
+		if err != nil {
+			return err
+		}
+		if err := p.query.bind(dst, values, "query"); err != nil {
+			return err
+		}
 	}
 	params := make(map[string][]string, len(c.Params))
 	for _, param := range c.Params {
 		params[param.Key] = []string{param.Value}
 	}
-	if err := p.uri.bind(dst, params, "uri"); err != nil {
-		return err
+	if p.query.typ == nil {
+		return binding.MapFormWithTag(in, params, "uri")
 	}
+	return p.uri.bind(dst, params, "uri")
+}
+
+func validateInput(in any) error {
 	if binding.Validator == nil {
 		return nil
 	}

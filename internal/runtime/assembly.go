@@ -14,6 +14,7 @@ import (
 // Node describes one constructor in dependency-first order. Inputs index
 // earlier nodes, so two modules may independently provide the same Go type.
 type Node struct {
+	GlobalPipe        bool
 	GlobalGuard       bool
 	GlobalFilter      bool
 	GlobalInterceptor bool
@@ -95,6 +96,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		}
 	}
 	interceptors := make([]route.Interceptor, len(nodes))
+	pipes := make([]route.PipeTransform, len(nodes))
 	filters := make([]route.ExceptionFilter, len(nodes))
 	guards := make([]route.Guard, len(nodes))
 	var opts []fx.Option
@@ -130,6 +132,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 				if v, ok := args[0].Interface().(route.HTTPInterceptor); ok {
 					interceptors[i] = interceptorFunc(v)
 				}
+				if v, ok := args[0].Interface().(route.PipeTransform); ok && !nilComponent(v) {
+					pipes[i] = v
+				}
 				filters[i], _ = args[0].Interface().(route.ExceptionFilter)
 				guards[i], _ = args[0].Interface().(route.Guard)
 			} else {
@@ -143,6 +148,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 	// all constructor invokes have run, using the existing Fx instances.
 	if routes != nil {
 		opts = append(opts, fx.Invoke(func() error {
+			var globalPipes []route.PipeTransform
 			var registered []route.Guard
 			var registeredInterceptors []route.Interceptor
 			var registeredFilters []route.ExceptionFilter
@@ -152,6 +158,12 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 						return fmt.Errorf("invalid global interceptor node %d", i)
 					}
 					registeredInterceptors = append(registeredInterceptors, interceptors[i])
+				}
+				if node.GlobalPipe {
+					if pipes[i] == nil {
+						return fmt.Errorf("invalid global pipe node %d", i)
+					}
+					globalPipes = append(globalPipes, pipes[i])
 				}
 				if node.GlobalFilter {
 					if filters[i] == nil || globalFilters == nil {
@@ -186,6 +198,15 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 					}
 					r.Interceptors = append(r.Interceptors, interceptors[id])
 				}
+				if len(globalPipes) > 0 {
+					r.Pipes = slices.Concat(globalPipes, r.Pipes)
+				}
+				for _, id := range r.PipeNodes {
+					if id < 0 || id >= len(pipes) || pipes[id] == nil {
+						return fmt.Errorf("%s: invalid pipe node %d", r.Path, id)
+					}
+					r.Pipes = append(r.Pipes, pipes[id])
+				}
 				for _, id := range r.FilterNodes {
 					if id < 0 || id >= len(filters) || filters[id] == nil {
 						return fmt.Errorf("%s: invalid filter node %d", r.Path, id)
@@ -207,14 +228,19 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 
 // Reject typed nil providers before taking a non-nil method value.
 func interceptorFunc(v route.HTTPInterceptor) route.Interceptor {
+	if nilComponent(v) {
+		return nil
+	}
+	return v.Intercept
+}
+
+func nilComponent(v any) bool {
 	value := reflect.ValueOf(v)
 	switch value.Kind() {
 	case reflect.Pointer, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
-		if value.IsNil() {
-			return nil
-		}
+		return value.IsNil()
 	}
-	return v.Intercept
+	return false
 }
 
 // Merge before Fx exposes the result to any dependent, including consumers

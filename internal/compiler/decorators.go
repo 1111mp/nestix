@@ -62,7 +62,7 @@ func collectDecorators(p *packages.Package, out map[string]decorator) error {
 				}
 				name := "@" + fields[1]
 				switch name {
-				case "@Controller", "@GET", "@POST", "@PUT", "@DELETE", "@UseGuards", "@UseFilters", "@UseInterceptors", "@Decorator":
+				case "@Controller", "@GET", "@POST", "@PUT", "@DELETE", "@UseGuards", "@UseFilters", "@UseInterceptors", "@UsePipes", "@Decorator":
 					return fmt.Errorf("%s: reserved annotation %s", pos, name)
 				}
 				if first, exists := local[name]; exists {

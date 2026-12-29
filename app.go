@@ -36,6 +36,9 @@ func GlobalGuard(provider any) any { return provider }
 // resolve in the declaring module, as for GlobalGuard.
 func GlobalInterceptor(provider any) any { return provider }
 
+// GlobalPipe marks a provider for all HTTP inputs, before local pipes.
+func GlobalPipe(provider any) any { return provider }
+
 // GlobalFilter marks a struct or factory for app-wide exception handling.
 // Dependencies resolve in the declaring module, as for GlobalGuard.
 func GlobalFilter(provider any) any { return provider }

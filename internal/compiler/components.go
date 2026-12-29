@@ -122,6 +122,21 @@ func implementsInterceptor(t types.Type) bool {
 		types.Identical(r.At(0).Type(), types.Universe.Lookup("any").Type()) && types.Identical(r.At(1).Type(), types.Universe.Lookup("error").Type())
 }
 
+func implementsPipe(t types.Type) bool {
+	obj, _, _ := types.LookupFieldOrMethod(t, false, nil, "Transform")
+	fn, ok := obj.(*types.Func)
+	if !ok {
+		return false
+	}
+	s := fn.Signature()
+	p, r := s.Params(), s.Results()
+	return !s.Variadic() && p.Len() == 3 && r.Len() == 1 &&
+		namedType(p.At(0).Type(), "context", "Context") &&
+		types.Identical(p.At(1).Type(), types.Universe.Lookup("any").Type()) &&
+		namedType(p.At(2).Type(), framework+"/route", "ArgumentMetadata") &&
+		types.Identical(r.At(0).Type(), types.Universe.Lookup("error").Type())
+}
+
 func implementsFilter(t types.Type) bool {
 	obj, _, _ := types.LookupFieldOrMethod(t, false, nil, "Catch")
 	fn, ok := obj.(*types.Func)
@@ -152,6 +167,7 @@ func (g *Graph) bindComponents(routes map[*Constructor][]endpoint) ([]*Construct
 				}{
 					{r.guards, "@UseGuards", "route.Guard", implementsGuard},
 					{r.interceptors, "@UseInterceptors", "route.HTTPInterceptor", implementsInterceptor},
+					{r.pipes, "@UsePipes", "route.PipeTransform", implementsPipe},
 					{r.filters, "@UseFilters", "route.ExceptionFilter", implementsFilter},
 				} {
 					for _, ref := range group.refs {

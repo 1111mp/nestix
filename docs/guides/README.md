@@ -25,6 +25,7 @@ Nestix 用控制器接收 HTTP 请求，用服务处理业务，再用模块把�
 | [中间件](middleware.md) | 设置响应头，限制指定接口的访问 | [09-middleware](../../examples/09-middleware/README.md) |
 | [异常处理](errors.md) | 将业务错误映射为 HTTP 状态码 | [13-errors](../../examples/13-errors/README.md) |
 | [参数绑定与校验](binding.md) | 读取 JSON，拒绝无效输入 | [11-binding](../../examples/11-binding/README.md) |
+| [Pipes](pipes.md) | 在标签校验前转换 DTO 字段 | [去除姓名首尾空格](pipes.md#接入已有项目) |
 | [守卫](guards.md) | 为单个接口检查身份 | [10-guards](../../examples/10-guards/README.md) |
 | [拦截器](interceptors.md) | 给成功响应加上 data 字段 | [12-interceptors](../../examples/12-interceptors/README.md) |
 
