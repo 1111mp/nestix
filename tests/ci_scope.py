@@ -25,14 +25,17 @@ def commit(*names):
     return git("rev-parse", "HEAD")
 
 
-def verify(name, expected, data, event="pull_request", base="dev"):
+def verify(name, expected, data, event="pull_request", base="dev", layout=None):
     Path(".git/event.json").write_text(json.dumps(data))
     result = subprocess.run(
         ["python3", "-B", SCRIPT],
         env=dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_BASE_REF=base, GITHUB_EVENT_PATH=".git/event.json"),
         capture_output=True, text=True, check=True,
     )
-    if result.stdout.strip() != "scope=" + expected:
+    scope, flag = result.stdout.splitlines()
+    if layout is not None and flag != "layout=" + str(layout).lower():
+        raise AssertionError((name, flag))
+    if scope != "scope=" + expected:
         raise AssertionError((name, result.stdout, result.stderr))
     print("PASS", name, expected)
 
@@ -51,11 +54,11 @@ def run():
 
     verify("Markdown", "docs", pr(code, docs))
     verify("ready", "docs", pr(code, docs, "ready_for_review"))
-    verify("code", "code", pr(root, code))
+    verify("code", "code", pr(root, code), layout=False)
     verify("mixed", "code", pr(docs, mixed))
-    verify("workflow", "code", pr(mixed, workflow))
+    verify("workflow", "code", pr(mixed, workflow), layout=True)
     verify("rename code to Markdown", "code", pr(workflow, rename))
-    verify("unknown commit", "code", pr("a" * 40, docs))
+    verify("unknown commit", "code", pr("a" * 40, docs), layout=True)
     verify("empty", "code", pr(docs, docs))
     verify("missing fields", "code", {})
     verify("docs follow-up on code PR", "code", dict(pr(root, docs, "synchronize"),

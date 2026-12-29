@@ -1,28 +1,39 @@
 name: Release
 on:
+  # Only the default branch may recover the immutable v0.3.0 candidate.
+  workflow_dispatch:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && 'v0.3.0' || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
+env:
+  RELEASE_SHA: ${{ github.event_name == 'workflow_dispatch' && '6f09f6d10556e155f5e6a946bdbe2b6d9a6aa1d0' || github.sha }}
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && 'v0.3.0' || github.ref_name }}
+  GOWORK: "off"
+
 jobs:
   source:
-    if: github.repository == '1111mp/nestix' && github.event.created && !github.event.deleted
+    if: >-
+      github.repository == '1111mp/nestix' &&
+      ((github.event_name == 'push' && github.event.created && !github.event.deleted) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
       - name: Verify main HEAD, version and Changelog.md
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/release_check.py --verify-tag
+        run: GITHUB_SHA="$RELEASE_SHA" GITHUB_REF_NAME="$RELEASE_TAG" python3 -B scripts/release_check.py --verify-tag
 
   docs:
     needs: source
@@ -31,33 +42,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
       - run: python3 -B scripts/check_docs.py
 
-  linux:
-    needs: source
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      GOWORK: "off"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.5'
-      - run: bash scripts/linux_checks.sh
-
   regression:
     needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [packages, layouts, nonlayout, race-packages, race-layout-di, race-layout,
+                race-analysis, race-other, shop, examples, rehearsal, cross]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      GOWORK: "off"
+      SUITE: ${{ matrix.suite }}
+      TOOLS: ${{ github.event_name == 'workflow_dispatch' && '.ci-tools/scripts' || 'scripts' }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - name: Load only the test scheduler from the trusted workflow revision
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-tools
+          sparse-checkout: |
+            scripts/go_checks.py
+            scripts/linux_checks.sh
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -66,15 +81,23 @@ jobs:
         with:
           python-version: '3.13'
       - run: go mod download
-      - run: go mod tidy -diff
-      - run: make check
-      - name: Verify workspace, explicit registration, runtime dependencies and example HTTP
+      - name: Run candidate checks
         run: |
-          make examples
-          test -z "$(git status --porcelain -- examples)"
-      - name: Rehearse pinned installation from the checked-out commit
-        run: python3 -B scripts/release_check.py
-      - run: sh scripts/cross_check.sh
+          case "$SUITE" in
+            packages|layouts|nonlayout) bash "$TOOLS/linux_checks.sh" "$SUITE" ;;
+            race-*) python3 -B "$TOOLS/go_checks.py" --race "${SUITE#race-}" ;;
+            shop)
+              go mod tidy -diff
+              go build -mod=readonly ./...
+              ./tests/shop.sh
+              sh tests/try.sh ;;
+            examples)
+              make examples
+              test -z "$(git status --porcelain -- examples)" ;;
+            rehearsal) python3 -B scripts/release_check.py ;;
+            cross) sh scripts/cross_check.sh ;;
+            *) exit 2 ;;
+          esac
 
   native:
     needs: source
@@ -89,11 +112,10 @@ jobs:
           - {os: windows-latest, target: windows/amd64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
-    env:
-      GOWORK: "off"
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -117,19 +139,20 @@ jobs:
         run: python -B scripts/platform_check.py --cycles 2
 
   public:
-    needs: [docs, linux, regression, native]
+    needs: [docs, regression, native]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.5'
           cache: false
       - name: Verify public Go installation and module checksums
-        run: python3 -B scripts/release_check.py --public
+        run: GITHUB_SHA="$RELEASE_SHA" GITHUB_REF_NAME="$RELEASE_TAG" python3 -B scripts/release_check.py --public
 
   publish:
     needs: public
@@ -140,18 +163,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
       - name: Recheck refs and extract release notes from the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/release_check.py --verify-tag
+        run: GITHUB_SHA="$RELEASE_SHA" GITHUB_REF_NAME="$RELEASE_TAG" python3 -B scripts/release_check.py --verify-tag
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease' | grep -qx false; then
-            echo "Already published $GITHUB_REF_NAME"
+          if gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease' | grep -qx false; then
+            echo "Already published $RELEASE_TAG"
           else
-            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Nestix $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release create "$RELEASE_TAG" --verify-tag --title "Nestix $RELEASE_TAG" --notes-file "$RUNNER_TEMP/notes.md"
           fi

@@ -225,7 +225,7 @@ def check_guards(cli, port):
         print("PASS concurrent guards and CSRF", layout, flush=True)
 
 
-def check(tmp):
+def check(tmp, workspace_only=False):
     examples = example_dirs()
     # Simulate entering each example in a fresh shell before installing the
     # preview CLI. The Makefile and CI otherwise force GOWORK=off.
@@ -235,8 +235,12 @@ def check(tmp):
         framework = sp.check_output(["go", "list", "-m", "-f", "{{.Dir}}", MODULE], text=True).strip()
         if not framework or not Path(framework).samefile(ROOT):
             raise RuntimeError(f"{src.name} does not use the checked-out framework")
-        run("go", "test", "-count=1", "./...")
+    # Resolve the workspace once for all packages, retaining per-module checks above.
+    os.chdir(ROOT / "examples")
+    run("go", "test", "-count=1", *("./" + src.name + "/..." for src in examples))
     os.chdir(ROOT)
+    if workspace_only:
+        return
     cli = create(tmp)
     for src in examples:
         work, port = prepare_example(tmp, src)
@@ -280,6 +284,8 @@ def check(tmp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="nestix examples ") as root:
         try:
-            check(Path(root).resolve())
+            if sys.argv[1:] not in ([], ["--workspace-only"]):
+                raise SystemExit("usage: examples.py [--workspace-only]")
+            check(Path(root).resolve(), bool(sys.argv[1:]))
         finally:
             os.chdir(ROOT)
