@@ -70,6 +70,7 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 				drainDevPreconnects(httpServer)
 			}
 		}
+		shutdown := trackHandlers(httpServer)
 		lc.Append(fx.Hook{
 			OnStart: func(ctx context.Context) error {
 				ln, err := launch.Listen(ctx, addr, dev)
@@ -85,10 +86,7 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 			},
 			OnStop: func(ctx context.Context) error {
 				defer dev.Close()
-				err := httpServer.Shutdown(ctx)
-				if err != nil {
-					err = errors.Join(err, httpServer.Close())
-				}
+				err := shutdown(ctx)
 				// Even if Shutdown preceded Serve, wait for the listener to close.
 				<-s.served
 				return err
@@ -97,6 +95,71 @@ func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Opti
 		return nil
 	}))
 	return s
+}
+
+// Close interrupts I/O but does not wait for handlers. ConnState can lag
+// ServeHTTP (e.g. net/http delays closing a connection with an unread body).
+// Count handlers directly and block late dispatch once forced shutdown starts.
+func trackHandlers(s *http.Server) func(context.Context) error {
+	base, cancel := context.WithCancel(context.Background())
+	s.BaseContext = func(net.Listener) context.Context { return base }
+	handler := s.Handler
+	if handler == nil {
+		handler = http.DefaultServeMux
+	}
+	var mu sync.Mutex
+	var active int
+	var stopping bool
+	done := make(chan struct{})
+	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		if stopping {
+			mu.Unlock()
+			return
+		}
+		active++
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			active--
+			if stopping && active == 0 {
+				close(done)
+			}
+			mu.Unlock()
+		}()
+		handler.ServeHTTP(w, r)
+	})
+	return func(ctx context.Context) error {
+		defer cancel()
+		// Fx checks the parent deadline before every subsequent OnStop.
+		// Reserve up to 1s: half for cancellation, half for resource hooks.
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			return s.Shutdown(ctx)
+		}
+		reserve := min(max(time.Until(deadline), 0)/5, time.Second)
+		drain, finish := context.WithDeadline(ctx, deadline.Add(-reserve))
+		defer finish()
+		if err := s.Shutdown(drain); err != nil {
+			err = errors.Join(err, s.Close())
+			cancel() // also wake handlers with unread request bodies
+			mu.Lock()
+			stopping = true
+			if active == 0 {
+				close(done)
+			}
+			mu.Unlock()
+			wait, stop := context.WithDeadline(ctx, deadline.Add(-reserve/2))
+			defer stop()
+			select {
+			case <-done:
+			case <-wait.Done():
+				return errors.Join(err, errors.New("nestix: HTTP handlers still active after forced shutdown"))
+			}
+			return err
+		}
+		return nil
+	}
 }
 
 // Run handles cancellation after Start. Fx reuses the start context for
