@@ -8,27 +8,14 @@ import subprocess as sp
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from dev_trace import trace_go
 from platform_check import HOST, server
 
 tmp = Path(sys.argv[1]).resolve()
 if not __debug__ or not Path.cwd().samefile(tmp / "shop"):
     raise RuntimeError("run from shop.sh with assertions enabled")
 
-# Observe actual Go commands without adding a public debug mode.
-tools = tmp / "reuse-tools"
-tools.mkdir()
-stub = tools / "go"
-stub.write_text("""#!/bin/sh
-case "$1" in
-    list) case " $* " in *" -m "*) ;; *) echo load >>"$TRACE" ;; esac ;;
-    build) echo build >>"$TRACE" ;;
-esac
-exec "$REAL_GO" "$@"
-""")
-stub.chmod(0o755)
-trace = tools / "trace"
-env = dict(os.environ, TRACE=str(trace), REAL_GO=shutil.which("go"), GOFLAGS="",
-           PATH=str(tools) + os.pathsep + os.environ["PATH"], GIN_MODE="release", NO_COLOR="1")
+trace, env = trace_go(tmp / "reuse-tools")
 svc = Path("internal/users/service.go")
 ctl = Path("internal/users/controller.go")
 gen = Path(".nestix/generated")
