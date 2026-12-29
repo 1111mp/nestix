@@ -44,7 +44,7 @@ git push --no-follow-tags origin "refs/tags/$VERSION"
 
 ### v0.3.0 原标签恢复
 
-修复合入 dev 后，维护者在 Actions → Release → Run workflow 中选择 dev。手动入口只允许恢复 v0.3.0，固定检出 `6f09f6d10556e155f5e6a946bdbe2b6d9a6aa1d0`。仅分片调度脚本来自启动时的 dev 提交。源码、测试、工作流断言、安装演练与发布说明均取自原提交。开始时和发布前均要求 main 与标签仍指向该提交。不要重跑旧的标签工作流，旧运行仍使用原配置。
+修复合入 dev 后，维护者在 Actions → Release → Run workflow 中选择 dev。手动入口只允许恢复 v0.3.0，固定检出 `6f09f6d10556e155f5e6a946bdbe2b6d9a6aa1d0`。仅分片调度和依赖准备脚本来自启动时的 dev 提交。源码、测试、工作流断言、安装演练与发布说明均取自原提交。开始时和发布前均要求 main 与标签仍指向该提交。不要重跑旧的标签工作流，旧运行仍使用原配置。
 
 ### 分片与复现
 
@@ -76,9 +76,11 @@ go mod download
 go mod tidy -diff
 make check
 make examples
-python3 -B scripts/release_check.py
+bash scripts/linux_checks.sh rehearsal
 sh scripts/cross_check.sh
 ~~~
+
+rehearsal 分片从空模块缓存开始，独立执行 go mod download 和 go mod tidy -diff，补齐新项目所需的第三方测试依赖。不能依赖其他分片的缓存。随后执行原提交的 scripts/release_check.py。
 
 演练使用 x/mod/zip 从 Git HEAD 生成模块，按 Go 规则排除嵌套模块。未提交的框架代码不会进入候选包。脚本与示例片段取自当前工作区，因此应保持工作区干净。安装和建项目仅从临时文件代理和已有的第三方模块下载缓存取包，使用新的 GOBIN 和 GOMODCACHE。只在演练进程内为本框架设置 GONOSUMDB。退出后清理临时目录，不修改全局 Go 配置。
 
@@ -86,7 +88,7 @@ sh scripts/cross_check.sh
 - [ ] 空目录执行指定版本安装，确认 nestix --version、nestix.yaml 和 go list -m 均为 v0.1.0，无替换，go mod verify 通过。
 - [ ] 把 cliVersion 改成 v0.1.1 后构建退出码为 1，诊断列出三个版本，未创建 .nestix 和 bin。
 - [ ] 恢复配置，创建 users，按指南接入根模块，测试和构建成功。只复制可执行文件到空目录，清空 PATH 后 GET /api/users/u1 返回 200 和 `{"id":"u1"}`，退出后端口可复用。随后检查独立示例。
-- [ ] 看到 01–08 各一行 `PASS independent`，最后一行应为 `PASS local rehearsal v0.1.0`。保存每例的校验值差异，确认没有无关依赖变化。
+- [ ] 看到每个示例各一行 `PASS independent`，最后一行应为 `PASS local rehearsal v0.1.0`。保存每例的校验值差异，确认没有无关依赖变化。
 
 ## 示例独立交付
 

@@ -104,13 +104,51 @@ class Workflows(unittest.TestCase):
             "race-layout", "race-analysis", "race-other", "shop", "examples", "rehearsal", "cross"])
         for cmd in ("go mod tidy -diff", "go build -mod=readonly ./...", "./tests/shop.sh",
                     "sh tests/try.sh", "make examples", "git status --porcelain -- examples",
-                    "scripts/release_check.py", "scripts/cross_check.sh", "go_checks.py\" --race"):
+                    "scripts/cross_check.sh", "go_checks.py\" --race"):
             self.assertIn(cmd, regression)
         commands = subprocess.check_output(["make", "-n", "check"], cwd=ROOT, text=True)
         race = next(line.split() for line in commands.splitlines() if "-race" in line.split())
         self.assertIn("./...", race)
         self.assertIn("-count=1", race)
         self.assertIn("-timeout=20m", race)
+
+    def test_cold_rehearsal(self):
+        steps = self.jobs["regression"]
+        self.assertIn("scripts/linux_checks.sh", steps.split("sparse-checkout: |")[1])
+        self.assertIn("'.ci-tools/scripts'", steps)
+        dispatch = steps[steps.index('case "$SUITE"'):].split("esac")[0] + "esac"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "scripts").mkdir()
+            # Run the real dispatcher from outside the candidate. Only the Go
+            # downloads and the candidate's final check are stand-ins.
+            go = root / "go"
+            go.write_text("""#!/bin/bash
+set -eu
+test "$GOWORK" = off
+test "$GOMODCACHE" != "$PWD/warm"
+case "$*" in
+  "mod download") test -z "$(ls -A "$GOMODCACHE")"; touch "$GOMODCACHE/download" ;;
+  "mod tidy -diff") test -f "$GOMODCACHE/download"; exit "${TIDY_STATUS:-0}" ;;
+  *) exit 99 ;;
+esac
+""")
+            go.chmod(0o755)
+            (root / "scripts/release_check.py").write_text(
+                "import os, pathlib\npathlib.Path('ran').write_text(os.environ['GOMODCACHE'])\n"
+                "raise SystemExit(int(os.environ['CHECK_STATUS']))\n")
+            env = dict(os.environ, TOOLS=str(ROOT / "scripts"), SUITE="rehearsal",
+                       PATH=str(root) + os.pathsep + os.environ["PATH"],
+                       RELEASE_SHA="", GOMODCACHE=str(root / "warm"))
+            ran = root / "ran"
+            for tidy, check in ((42, 0), (0, 17), (0, 0)):
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", dispatch], cwd=root,
+                                        env=dict(env, TIDY_STATUS=str(tidy), CHECK_STATUS=str(check)))
+                self.assertEqual(result.returncode, tidy or check)
+                self.assertEqual(ran.exists(), tidy == 0)
+                if ran.exists():
+                    self.assertFalse(Path(ran.read_text()).exists())
+                    ran.unlink()
 
     def test_publish_dependencies(self):
         self.assertIn("--verify-tag", self.jobs["source"])
