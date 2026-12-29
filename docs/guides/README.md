@@ -22,11 +22,15 @@ Nestix 用控制器接收 HTTP 请求，用服务处理业务，再用模块把�
 | [模块](modules.md) | 将控制器和服务组织成可导入的业务模块 | [05-module](../../examples/05-module/README.md) |
 | [动态模块](dynamic-modules.md) | 用固定参数或配置工厂注册共享客户端 | [17-dynamic-modules](../../examples/17-dynamic-modules/README.md) |
 | [异常过滤器](filters.md) | 按方法、控制器和全局策略处理错误 | [18-filters](../../examples/18-filters/README.md) |
+| [读取请求快照](execution-context.md) | 读取请求头中的追踪编号 | [19-execution-context](../../examples/19-execution-context/README.md) |
+| [用方法策略覆盖控制器策略](metadata.md) | 在模块注册 Policy，注入 Reflector | [20-metadata](../../examples/20-metadata/README.md) |
+| [声明布尔注解](decorators.md) | 先用 @Decorator 声明键，再用 @Featured 标记方法 | [21-decorators](../../examples/21-decorators/README.md) |
+| [清理输入再校验](pipes.md) | 绑定 JSON 后，Trim 去掉首尾空格 | [22-pipes](../../examples/22-pipes/README.md) |
+| [创建资源并返回 201](http-response.md) | 用 curl 查看状态行和 X-Result 响应头 | [23-http-response](../../examples/23-http-response/README.md) |
+| [验证请求复用和瞬态隔离](injection-scopes.md) | 两个服务都注入同一个请求对象，各自获得独立的瞬态对象 | [24-injection-scopes](../../examples/24-injection-scopes/README.md) |
 | [中间件](middleware.md) | 设置响应头，限制指定接口的访问 | [09-middleware](../../examples/09-middleware/README.md) |
 | [异常处理](errors.md) | 将业务错误映射为 HTTP 状态码 | [13-errors](../../examples/13-errors/README.md) |
 | [参数绑定与校验](binding.md) | 读取 JSON，拒绝无效输入 | [11-binding](../../examples/11-binding/README.md) |
-| [HTTP 响应控制](http-response.md) | 设置成功状态码、响应头和站内重定向 | [创建订单返回 201](http-response.md#接入已有项目) |
-| [Pipes](pipes.md) | 在标签校验前转换 DTO 字段 | [去除姓名首尾空格](pipes.md#接入已有项目) |
 | [守卫](guards.md) | 为单个接口检查身份 | [10-guards](../../examples/10-guards/README.md) |
 | [拦截器](interceptors.md) | 给成功响应加上 data 字段 | [12-interceptors](../../examples/12-interceptors/README.md) |
 
@@ -38,8 +42,6 @@ Nestix 用控制器接收 HTTP 请求，用服务处理业务，再用模块把�
 | [依赖注入错误诊断](di-diagnostics.md) | 定位缺失、不可见、重复和循环依赖 | [复现并修复](di-diagnostics.md#复现并修复) |
 | [跨模块注入](components.md) | 在问候模块中使用另一个模块提供的称谓服务 | [06-multi-module](../../examples/06-multi-module/README.md) |
 | [Provider 初始化错误](provider-errors.md) | 在依赖不可用时停止启动 | [15-provider-errors](../../examples/15-provider-errors/README.md) |
-| [自定义注解](decorators.md) | 声明共享策略键，按控制器与方法授权 | [跨包测试应用](../../internal/compiler/testdata/decorators/main.go) |
-| [执行上下文与角色授权](execution-context.md) | 读取请求快照，按控制器和方法设置策略 | [授权测试应用](../../internal/compiler/testdata/authorization/orders/module.go) |
 | [请求生命周期](request-lifecycle.md) | 从日志判断请求在哪里停止 | [16-request-lifecycle](../../examples/16-request-lifecycle/README.md) |
 
 ## 应用 · Application

@@ -62,3 +62,50 @@ curl -i http://127.0.0.1:8080/api/orders/latest
 [拦截器](interceptors.md)退出后，框架按最终结果决定响应。拦截器短路并成功返回时也会应用方法的响应配置。中间件或拦截器已经写出响应时，框架不会追加正文。
 
 错误和 panic 沿用[异常过滤器](filters.md)及默认错误处理，不写入成功头或跳转地址。普通 JSON 响应先编码，再设置成功头。编码失败直接返回 500 和 `{"code":"INTERNAL"}`，不会再次进入过滤器。中间件自行设置的头由中间件管理。
+
+## 独立示例 · [23-http-response](../../examples/23-http-response/README.md)
+
+用 curl 查看状态行和 X-Result 响应头。移除 @HttpCode 后，同一 POST 默认返回 200。示例只演示响应，不保存数据。
+
+在仓库根目录执行 `python3 examples/run.py 23-http-response` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+
+```sh
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
+nestix new demo23
+cd demo23
+```
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/1111mp/nestix"
+)
+
+// @Controller /demo
+type Controller struct{}
+
+// @POST /check
+// @HttpCode 201
+// @Header X-Result created
+func (*Controller) Check(context.Context, struct{}) (string, error) { return "created", nil }
+
+var DemoModule = nestix.Module{Controllers: []any{Controller{}}}
+
+func main() {
+	if err := nestix.New(DemoModule).Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+运行 `nestix dev`，另开终端验证。
+
+```sh
+curl -i -H 'Content-Type: application/json' -d '{}' http://localhost:8080/demo/check
+```
+
+预期状态码为 201，响应头 X-Result 为 created，JSON 正文为 `"created"`。运行中的 `nestix dev` 会在保存后自动重新生成并热更新。未启动开发服务时，可单独执行 `nestix generate`。

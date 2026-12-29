@@ -27,6 +27,7 @@ def example_dirs():
         "01-hello-world", "07-rest-api", "08-shop", "09-middleware",
         "10-guards", "11-binding", "12-interceptors", "13-errors",
         "14-app-config", "16-request-lifecycle", "18-filters",
+        "19-execution-context", "20-metadata", "21-decorators", "22-pipes", "23-http-response", "24-injection-scopes",
     }
     actual = {p.name for p in examples}
     if actual != expected:
@@ -59,6 +60,8 @@ def exercise(name, port):
             conn.request(method, path, body, headers | (extra or {}))
             response = conn.getresponse()
             raw = response.read()
+            if name == "23-http-response" and response.getheader("X-Result") != "created":
+                raise AssertionError("missing creation header")
             if name == "09-middleware" and response.getheader("X-Example") != "hello":
                 raise AssertionError("missing middleware header")
             print(name, method, path, response.status, raw, flush=True)
@@ -119,6 +122,20 @@ def exercise(name, port):
         request("GET", "/orders/unknown", {"code": "INTERNAL"}, 500)
         request("GET", "/orders/panic", {"code": "REQUEST_FAILED"}, 500)
         request("GET", "/orders/ok", "ok")
+    elif name == "19-execution-context":
+        request("GET", "/demo/check", 'abc', extra={"X-Trace":"abc"})
+    elif name == "20-metadata":
+        request("GET", "/demo/check", 'owner')
+    elif name == "21-decorators":
+        request("GET", "/demo/check", True)
+    elif name == "22-pipes":
+        request("POST", "/demo/check", 'Ada', data={"name":" Ada "})
+        request("POST", "/demo/check", {"code": "INVALID_ARGUMENT"}, 400, {"name": "  "})
+    elif name == "23-http-response":
+        request("POST", "/demo/check", 'created', 201, {})
+    elif name == "24-injection-scopes":
+        request("GET", "/demo/check", 'A', extra={"X-ID":"A"})
+        request("GET", "/demo/check", "B", extra={"X-ID": "B"})
     elif name in GREETINGS:
         for who in ("Ada", "Lin"):
             request("GET", "/api/hello/" + who, GREETINGS[name] + who + "!")

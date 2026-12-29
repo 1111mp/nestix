@@ -31,6 +31,12 @@
 | [16-request-lifecycle](16-request-lifecycle/README.md) | 定位请求在哪一步停止 | [逐步教程](../docs/guides/request-lifecycle.md) |
 | [17-dynamic-modules](17-dynamic-modules/README.md) | 编写并注入全局客户端 | [逐步教程](../docs/guides/dynamic-modules.md) |
 | [18-filters](18-filters/README.md) | 处理订单冲突和未知异常 | [逐步教程](../docs/guides/filters.md) |
+| [19-execution-context](19-execution-context/README.md) | 读取请求快照 | [逐步教程](../docs/guides/execution-context.md) |
+| [20-metadata](20-metadata/README.md) | 用方法策略覆盖控制器策略 | [逐步教程](../docs/guides/metadata.md) |
+| [21-decorators](21-decorators/README.md) | 声明布尔注解 | [逐步教程](../docs/guides/decorators.md) |
+| [22-pipes](22-pipes/README.md) | 清理输入再校验 | [逐步教程](../docs/guides/pipes.md) |
+| [23-http-response](23-http-response/README.md) | 创建资源并返回 201 | [逐步教程](../docs/guides/http-response.md) |
+| [24-injection-scopes](24-injection-scopes/README.md) | 验证请求复用和瞬态隔离 | [逐步教程](../docs/guides/injection-scopes.md) |
 
 ## 先跑单测 · Unit tests
 

@@ -1,6 +1,6 @@
 # 执行上下文与角色授权
 
-升级时同步更新 Nestix 依赖和 CLI，重启 `nestix dev` 或执行 `nestix build` 重新生成。以下 API 适用于包含本功能的开发版本。
+升级时同步更新 Nestix 依赖和 CLI，重启 `nestix dev` 自动热更新，未运行时执行 `nestix generate`。
 
 ## 读取当前请求
 
@@ -74,3 +74,55 @@ func (g *RoleGuard) CanActivate(ctx context.Context, _ http.Header) (context.Con
 例如布尔键合并一个显式 false 得到 `[]bool{false}, true`。所有目标都缺失或未传目标时，合并返回结果类型的零值和 `false`，即 `nil, false`。显式声明 nil 列表则可得到 `nil, true`。
 
 [双布局授权测试应用](../../internal/compiler/testdata/authorization/orders/module.go) 展示了模块注入、方法覆盖和异常处理。测试用请求头模拟身份，仅用于测试。
+
+## 独立示例 · [19-execution-context](../../examples/19-execution-context/README.md)
+
+读取请求头中的追踪编号。修改请求头再试一次，观察返回值变化。追踪编号只用于关联日志，不能作为身份证明。
+
+在仓库根目录执行 `python3 examples/run.py 19-execution-context` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+
+```sh
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
+nestix new demo19
+cd demo19
+```
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/1111mp/nestix"
+	"github.com/1111mp/nestix/route"
+)
+
+// @Controller /demo
+type Controller struct{}
+
+// @GET /check
+func (*Controller) Check(ctx context.Context, _ struct{}) (string, error) {
+	ex, ok := route.ExecutionFrom(ctx)
+	if !ok {
+		return "", &route.Error{Status: 500, Code: "NO_CONTEXT"}
+	}
+	return ex.Request().Header.Get("X-Trace"), nil
+}
+
+var DemoModule = nestix.Module{Controllers: []any{Controller{}}}
+
+func main() {
+	if err := nestix.New(DemoModule).Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+运行 `nestix dev`，另开终端验证。
+
+```sh
+curl -i -H "X-Trace: abc" http://localhost:8080/demo/check
+```
+
+预期状态码为 200，JSON 正文为 `"abc"`。运行中的 `nestix dev` 会在保存后自动重新生成并热更新。未启动开发服务时，可单独执行 `nestix generate`。
