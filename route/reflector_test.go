@@ -5,6 +5,8 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -150,5 +152,43 @@ func TestExecutionContext(t *testing.T) {
 	cancel()
 	if view.Context().Err() != context.Canceled || child.Err() != context.Canceled {
 		t.Fatal("lost cancellation")
+	}
+}
+
+func TestExecutionRequestCopies(t *testing.T) {
+	for _, h := range []http.Header{nil, {}, {"X-Nil": nil, "X-Empty": {}, "X-Multi": {"first", "second"}, "X-Other": {"a"}}} {
+		req := &http.Request{Header: h}
+		if len(h) > 0 {
+			req.URL = &url.URL{User: url.UserPassword("original", "example"), Path: "/orders", RawQuery: "a=b"}
+		}
+		want := req.Clone(t.Context())
+		ctx := route.Route{}.RequestContext(req, "/orders")
+		ex, _ := route.ExecutionFrom(ctx)
+		if req.URL != nil {
+			*req.URL.User = *url.User("later")
+			h["X-Multi"][0] = "later"
+		}
+		check := func() *http.Request {
+			t.Helper()
+			r := ex.Request()
+			if !reflect.DeepEqual(r.Header, want.Header) || !reflect.DeepEqual(r.URL, want.URL) {
+				t.Fatal("snapshot differs from independent clone")
+			}
+			return r
+		}
+		r := check()
+		if r.URL != nil {
+			*r.URL.User = *url.User("changed")
+			r.Header["X-Multi"][1] = "changed"
+			if req.URL.User.Username() != "later" || h["X-Multi"][1] != "second" {
+				t.Fatal("mutation leaked into source")
+			}
+			for _, v := range r.Header {
+				if cap(v) != len(v) {
+					t.Fatal("header append could overwrite another field")
+				}
+			}
+		}
+		check()
 	}
 }

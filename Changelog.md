@@ -1,5 +1,9 @@
 # Nestix 更新日志
 
+## 未发布
+
+- 降低 HTTP 执行上下文的快照开销。首个 Guard 运行前保存请求信息，仅在调用 `ExecutionContext.Request()` 时构建独立的请求头映射。每次读取仍使用调用方上下文，隔离 URL 和请求头，且不暴露请求体。
+
 ## v0.3.0
 
 升级时将 CLI、go.mod 中的 Nestix 依赖和 nestix.yaml 中的 cliVersion 同步到 v0.3.0。启动 `nestix dev` 后自动生成并热更新，未启动时可执行 `nestix generate`。
