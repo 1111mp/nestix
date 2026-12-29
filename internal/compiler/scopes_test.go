@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +12,57 @@ func TestLayoutScopes(t *testing.T) {
 	for _, file := range []string{"main.go", "main_test.go", "orders/module.go"} {
 		write(t, dir, file, readSource(t, filepath.Join("testdata/scopes", file)))
 	}
+	checkHTTPAssembly(t, dir, 1)
+}
+
+func TestLayoutBatchedScopes(t *testing.T) {
+	dir := fixture(t)
+	write(t, dir, "main.go", readSource(t, "testdata/scopes/main.go"))
+	// Cross the batching threshold on a controller promoted by its dependencies.
+	module := readSource(t, "testdata/scopes/orders/module.go") + `
+// @Decorator Roles
+var Roles = route.ListKey[string]("roles")
+`
+	for i := range 10 {
+		module += fmt.Sprintf(`
+// @GET /extra%[1]d
+// @Roles admin, staff
+// @HttpCode 201
+// @Header X-Result batched
+func (c *Controller) Extra%[1]d(ctx context.Context, _ struct{}) (string, error) {
+	ex, _ := route.ExecutionFrom(ctx)
+	v, ok := Roles.Get(ex.Reflector(), ex.Handler())
+	if !ok || len(v) != 2 || v[0] != "admin" || v[1] != "staff" || ex.Handler().Method != "Extra%[1]d" {
+		panic("wrong handler metadata")
+	}
+	return c.Service.Local.ID, nil
+}
+`, i)
+	}
+	write(t, dir, "orders/module.go", module)
+	write(t, dir, "main_test.go", `package main
+import (
+	"fmt"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+	app "github.com/1111mp/nestix"
+)
+
+func TestBatchedScopes(t *testing.T) {
+	app.New(Root).Listen("success")
+	for i := range 10 {
+		id := fmt.Sprintf("request-%d", i)
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", fmt.Sprintf("/scope/extra%d", i), nil)
+		r.Header.Set("ID", id)
+		app.Probe.ServeHTTP(w, r)
+		if w.Code != 201 || w.Header().Get("X-Result") != "batched" || w.Body.String() != strconv.Quote(id) {
+			t.Fatal(id, w.Code, w.Body.String())
+		}
+	}
+}
+`)
 	checkHTTPAssembly(t, dir, 1)
 }
 
