@@ -68,3 +68,63 @@ func (*Orders) Create(_ context.Context, in CreateInput) (string, error) {
 返回错误会跳过后续 Pipe、标签校验和控制器。要向客户端说明输入问题，可返回 `&route.Error{Status: 400, Code: "BAD_ID"}`。错误经拦截器向外返回，最终未处理的错误进入[异常过滤器](filters.md)。普通错误默认返回 500 和 `INTERNAL`。有 Filter 时，未恢复的 panic 以 `route.PanicError{}` 交给 Filter，原始内容不会作为错误消息返回。
 
 手写 `route.Route.Pipes` 中的空接口或带类型的空指针会使应用在监听前启动失败，错误会指出 HTTP 方法和路径。
+
+## 独立示例 · [22-pipes](../../examples/22-pipes/README.md)
+
+绑定 JSON 后，Trim 去掉首尾空格。把名字改成纯空格，required 校验会返回 400 和 INVALID_ARGUMENT。
+
+在仓库根目录执行 `python3 examples/run.py 22-pipes` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+
+```sh
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
+nestix new demo22
+cd demo22
+```
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"strings"
+
+	"github.com/1111mp/nestix"
+	"github.com/1111mp/nestix/route"
+)
+
+type Input struct {
+	Name string `json:"name" binding:"required"`
+}
+type Trim struct{}
+
+func (*Trim) Transform(_ context.Context, v any, _ route.ArgumentMetadata) error {
+	if in, ok := v.(*Input); ok {
+		in.Name = strings.TrimSpace(in.Name)
+	}
+	return nil
+}
+
+// @Controller /demo
+type Controller struct{}
+
+// @POST /check
+// @UsePipes Trim
+func (*Controller) Check(_ context.Context, in Input) (string, error) { return in.Name, nil }
+
+var DemoModule = nestix.Module{Controllers: []any{Controller{}}}
+
+func main() {
+	if err := nestix.New(DemoModule).Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+运行 `nestix dev`，另开终端验证。
+
+```sh
+curl -i -H 'Content-Type: application/json' -d '{"name":" Ada "}' http://localhost:8080/demo/check
+```
+
+预期状态码为 200，JSON 正文为 `"Ada"`。运行中的 `nestix dev` 会在保存后自动重新生成并热更新。未启动开发服务时，可单独执行 `nestix generate`。

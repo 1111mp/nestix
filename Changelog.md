@@ -1,6 +1,12 @@
 # Nestix 更新日志
 
-## 未发布
+## v0.3.0
+
+升级时将 CLI、go.mod 中的 Nestix 依赖和 nestix.yaml 中的 cliVersion 同步到 v0.3.0。启动 `nestix dev` 后自动生成并热更新，未启动时可执行 `nestix generate`。
+
+- **源码兼容性**。手写 `route.Route` 的位置字面量会因新增字段而编译失败。请在升级前改用具名字段，例如 `route.Route{Path: path, NewInput: newInput, Invoke: invoke}`，并保留原有组件字段。使用 `route.Of` 的代码无需此项修改。
+- 优化大型控制器的代码生成，缩短 single 和 modular 布局的热更新编译时间，保留调试信息。
+- 新增[示例 19–24](examples/README.md)，覆盖执行上下文、元数据、自定义注解、Pipe、响应控制和依赖作用域。
 
 - 新增[请求级依赖与瞬态依赖](docs/guides/injection-scopes.md)。支持 RequestScoped、Transient 和请求作用域传播，默认单例仍由 Fx 管理。
 

@@ -58,3 +58,74 @@ var Module = nestix.Module{
 ## 实现与边界
 
 编译期按消费者分配瞬态节点，跨模块可见性和循环依赖仍由现有模块图检查。单例交给 Fx，运行时按需调用请求级工厂，不创建 dig 子容器。未启用请求级依赖的应用没有请求缓存。启用后每个 HTTP 端点都会创建独立缓存。这里的传播和按消费者隔离参考 [NestJS 作用域](https://docs.nestjs.com/fundamentals/injection-scopes)、[InstanceWrapper](https://github.com/nestjs/nest/blob/master/packages/core/injector/instance-wrapper.ts) 和 [Injector](https://github.com/nestjs/nest/blob/master/packages/core/injector/injector.ts)。不提供跨请求复用的 durable scope 或 INQUIRER 令牌。
+
+## 独立示例 · [24-injection-scopes](../../examples/24-injection-scopes/README.md)
+
+两个服务都注入同一个请求对象，各自获得独立的瞬态对象。控制器因依赖请求对象自动转为请求级。将编号改为 B 再请求，结果应为 B。若两种实例关系有误，示例返回 500。
+
+在仓库根目录执行 `python3 examples/run.py 24-injection-scopes` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+
+```sh
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
+nestix new demo24
+cd demo24
+```
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/1111mp/nestix"
+	"github.com/1111mp/nestix/route"
+)
+
+type Info struct{ ID string }
+
+func NewInfo(ctx context.Context) *Info {
+	ex, _ := route.ExecutionFrom(ctx)
+	return &Info{ID: ex.Request().Header.Get("X-ID")}
+}
+
+type Counter struct{ Count int }
+type Left struct {
+	Info    *Info    `inject:""`
+	Counter *Counter `inject:""`
+}
+type Right struct {
+	Info    *Info    `inject:""`
+	Counter *Counter `inject:""`
+}
+
+// @Controller /demo
+type Controller struct {
+	Left  *Left  `inject:""`
+	Right *Right `inject:""`
+}
+
+// @GET /check
+func (c *Controller) Check(context.Context, struct{}) (string, error) {
+	if c.Left.Info != c.Right.Info || c.Left.Counter == c.Right.Counter {
+		return "", &route.Error{Status: 500, Code: "WRONG_SCOPE"}
+	}
+	return c.Left.Info.ID, nil
+}
+
+var DemoModule = nestix.Module{Providers: []any{nestix.RequestScoped(NewInfo), nestix.Transient(Counter{}), Left{}, Right{}}, Controllers: []any{Controller{}}}
+
+func main() {
+	if err := nestix.New(DemoModule).Listen(":8080"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+运行 `nestix dev`，另开终端验证。
+
+```sh
+curl -i -H "X-ID: A" http://localhost:8080/demo/check
+```
+
+预期状态码为 200，JSON 正文为 `"A"`。运行中的 `nestix dev` 会在保存后自动重新生成并热更新。未启动开发服务时，可单独执行 `nestix generate`。

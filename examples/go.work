@@ -20,6 +20,12 @@ use (
 	./16-request-lifecycle
 	./17-dynamic-modules
 	./18-filters
+	./19-execution-context
+	./20-metadata
+	./21-decorators
+	./22-pipes
+	./23-http-response
+	./24-injection-scopes
 )
 
 replace github.com/1111mp/nestix v0.1.0 => ..
