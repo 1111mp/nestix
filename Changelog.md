@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 改进[依赖注入错误诊断](docs/guides/di-diagnostics.md)。生成时定位缺失依赖、可见性、重复注册和循环依赖，多候选按模块标识排序。启动时指出失败的构造函数并保留原始错误链。配置错误继续脱敏，依赖解析规则不变。
+
 - 新增 [HTTP 响应控制](docs/guides/http-response.md)。方法支持 `@HttpCode`、`@Header` 和静态站内 `@Redirect`。POST 默认仍为 200，可逐个接口显式改为 201。204 和 205 不写正文，异常及 JSON 编码失败不写成功头。
 
 - 新增 [Pipes](docs/guides/pipes.md)。支持通过 `GlobalPipe` 和 `@UsePipes` 注入请求转换逻辑，在绑定后、标签校验前原地修改单个 DTO。手写路由中的空 Pipe 会在监听前报错。

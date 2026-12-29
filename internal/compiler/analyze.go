@@ -37,6 +37,7 @@ type Graph struct {
 type Module struct {
 	ID                     string
 	Global                 bool
+	known                  []*Module // diagnostic candidates only
 	scope                  []*Module // direct imports plus reachable global modules
 	dynamic                *registration
 	Package                *packages.Package
@@ -59,7 +60,8 @@ type Constructor struct {
 	Pos    token.Position
 	Result types.Type
 	// Params holds function parameters or, when Func is nil, tagged fields.
-	Params []*types.Var
+	Params      []*types.Var
+	paramOffset int // application-supplied parameters omitted from Params
 	// Inputs maps each parameter to its resolved provider.
 	Inputs       []*Constructor
 	globalMarker string

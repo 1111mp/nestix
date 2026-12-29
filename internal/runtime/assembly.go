@@ -14,6 +14,7 @@ import (
 // Node describes one constructor in dependency-first order. Inputs index
 // earlier nodes, so two modules may independently provide the same Go type.
 type Node struct {
+	Label             string
 	GlobalPipe        bool
 	GlobalGuard       bool
 	GlobalFilter      bool
@@ -121,7 +122,11 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 				annotations = append(annotations, fx.As(reflect.New(v).Interface()))
 			}
 		}
-		opts = append(opts, fx.Provide(fx.Annotate(n.New, annotations...)))
+		ctor := n.New
+		if n.Label != "" && reflect.TypeOf(ctor).NumOut() == 2 {
+			ctor = withProviderContext(nodes, i)
+		}
+		opts = append(opts, fx.Provide(fx.Annotate(ctor, annotations...)))
 		// Force even leaf providers in graph order, before HTTP starts.
 		input := reflect.TypeOf(n.New).Out(0)
 		invoke := reflect.MakeFunc(reflect.FuncOf([]reflect.Type{input}, nil, false), func(args []reflect.Value) []reflect.Value {
@@ -260,5 +265,41 @@ func withMetadata(factory any, entries []route.Metadata) any {
 		}
 		merged, err := out[0].Interface().(*route.Reflector).WithMetadata(entries...)
 		return []reflect.Value{reflect.ValueOf(merged), reflect.ValueOf(&err).Elem()}
+	}).Interface()
+}
+
+// ProviderError carries a user-facing diagnostic through the Fx error chain.
+type ProviderError struct {
+	context string
+	cause   error
+}
+
+func (e *ProviderError) Error() string {
+	return fmt.Sprintf("%s: check the constructor and its configuration: %v", e.context, e.cause)
+}
+func (e *ProviderError) Unwrap() error { return e.cause }
+
+// Annotate the original error before Fx/dig wraps it. Build the consumer
+// description only on failure; eager providers can have no consumers.
+func withProviderContext(nodes []Node, index int) any {
+	n := nodes[index]
+	fn := reflect.ValueOf(n.New)
+	return reflect.MakeFunc(fn.Type(), func(args []reflect.Value) []reflect.Value {
+		out := fn.Call(args)
+		if !out[1].IsNil() {
+			context := fmt.Sprintf("nestix [startup]: %s provides %s", n.Label, fn.Type().Out(0))
+			for _, consumer := range nodes[index+1:] {
+				j := slices.Index(consumer.Inputs, index)
+				if j < 0 {
+					continue
+				}
+				typ := reflect.TypeOf(consumer.New)
+				context += fmt.Sprintf("; required by %s as %s", consumer.Label, typ.In(j+typ.NumIn()-len(consumer.Inputs)))
+				break
+			}
+			err := &ProviderError{context: context, cause: out[1].Interface().(error)}
+			out[1] = reflect.ValueOf(err)
+		}
+		return out
 	}).Interface()
 }

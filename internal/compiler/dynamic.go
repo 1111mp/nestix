@@ -48,7 +48,7 @@ func (g *Graph) visibility() error {
 			for _, x := range m.Exports {
 				for _, y := range prev.Exports {
 					if types.Identical(x.Type, y.Type) {
-						return fmt.Errorf("%s: duplicate global export %s in %s and %s at %s", x.Pos, x.Type, m.ID, prev.ID, y.Pos)
+						return fmt.Errorf("%s: duplicate global export %s in %s and %s at %s\n  hint: keep only one global export for this type", x.Pos, x.Type, m.ID, prev.ID, y.Pos)
 					}
 				}
 			}
@@ -56,6 +56,7 @@ func (g *Graph) visibility() error {
 		globals = append(globals, m)
 	}
 	for _, m := range g.Modules {
+		m.known = g.Modules
 		m.scope = slices.Clone(m.Imports)
 		for _, other := range globals {
 			if other != m && !slices.Contains(m.Imports, other) {

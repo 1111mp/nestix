@@ -35,18 +35,20 @@ func (m *Module) visible(t types.Type) []*Constructor {
 	return matches
 }
 
-func unique(matches []*Constructor, at token.Position, chain string, t types.Type, exporting bool) (*Constructor, error) {
+func (m *Module) unique(matches []*Constructor, at token.Position, chain string, t types.Type, exporting bool) (*Constructor, error) {
 	switch len(matches) {
 	case 0:
 		hint := "register the requested type in this module's Providers"
 		if exporting {
 			hint = "register a local implementation in Providers before exporting this interface"
+		} else if specific := m.visibilityHint(t); specific != "" {
+			hint = specific
 		} else if types.IsInterface(t) {
 			hint = "register a local implementation in Providers or add the module that Exports this exact interface to Imports"
 		} else {
 			hint += "; for cross-module injection use an exported interface or export the exact public type"
 		}
-		return nil, fmt.Errorf("%s: %s -> %s: missing provider\n  hint: %s", at, chain, t, hint)
+		return nil, fmt.Errorf("%s: %s -> %s: missing provider [generation]\n  hint: %s", at, chain, t, hint)
 	case 1:
 		return matches[0], nil
 	}
@@ -54,7 +56,7 @@ func unique(matches []*Constructor, at token.Position, chain string, t types.Typ
 	for _, c := range matches {
 		labels = append(labels, c.label())
 	}
-	return nil, fmt.Errorf("%s: %s -> %s: ambiguous providers: %s\n  hint: keep one matching provider or narrow the interface to select one implementation", at, chain, t, strings.Join(labels, ", "))
+	return nil, fmt.Errorf("%s: %s -> %s: ambiguous providers [generation]: %s\n  hint: keep one matching provider or narrow the interface to select one implementation", at, chain, t, strings.Join(labels, ", "))
 }
 
 func (g *Graph) resolve() error {
@@ -76,7 +78,7 @@ func (g *Graph) resolve() error {
 		}
 		for i := range m.Exports {
 			ex := &m.Exports[i]
-			provider, err := unique(m.local(ex.Type), ex.Pos, m.ID+" -> Export", ex.Type, true)
+			provider, err := m.unique(m.local(ex.Type), ex.Pos, m.ID+" -> Export", ex.Type, true)
 			if err != nil {
 				return err
 			}
@@ -96,7 +98,7 @@ func (g *Graph) resolve() error {
 			return nil
 		}
 		if active[c] {
-			return fmt.Errorf("%s: dependency cycle: %s\n  hint: remove a dependency in this chain or extract shared logic into a separate provider", c.Pos, chain)
+			return fmt.Errorf("%s: dependency cycle [generation]: %s\n  hint: remove a dependency in this chain or extract shared logic into a separate provider", c.Pos, chain)
 		}
 		active[c] = true
 		for i, param := range c.Params {
@@ -107,7 +109,7 @@ func (g *Graph) resolve() error {
 				}
 				continue
 			}
-			dep, edge, err := c.input(param, chain)
+			dep, edge, err := c.input(i, param, chain)
 			if err != nil {
 				return err
 			}
@@ -152,7 +154,7 @@ func (g *Graph) resolve() error {
 	return nil
 }
 
-func (c *Constructor) input(param *types.Var, chain string) (*Constructor, string, error) {
+func (c *Constructor) input(i int, param *types.Var, chain string) (*Constructor, string, error) {
 	at := c.Module.Package.Fset.Position(param.Pos())
 	if !at.IsValid() {
 		at = c.Pos
@@ -160,9 +162,11 @@ func (c *Constructor) input(param *types.Var, chain string) (*Constructor, strin
 	edge := chain
 	if c.Func == nil && !c.fromSlot {
 		edge += fmt.Sprintf(" -> %s.%s (%s)", c.name(), param.Name(), at)
+	} else {
+		edge += fmt.Sprintf(" -> argument[%d]", i+c.paramOffset)
 	}
 	matches := c.Module.visible(param.Type())
-	dep, err := unique(matches, at, edge, param.Type(), false)
+	dep, err := c.Module.unique(matches, at, edge, param.Type(), false)
 	if err != nil {
 		return nil, edge, err
 	}
@@ -172,8 +176,8 @@ func (c *Constructor) input(param *types.Var, chain string) (*Constructor, strin
 // Request components consume ordinary providers without becoming providers
 // themselves. Bind them after the provider graph has been checked for cycles.
 func (c *Constructor) bindInputs(chain string) error {
-	for _, param := range c.Params {
-		dep, _, err := c.input(param, chain)
+	for i, param := range c.Params {
+		dep, _, err := c.input(i, param, chain)
 		if err != nil {
 			return err
 		}

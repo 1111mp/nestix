@@ -178,20 +178,24 @@ func (a *App) run(ctx context.Context, addr string) error {
 	err = runtime.NewHTTP(addr, func() (http.Handler, error) { return a.handler(routes) }, options).Run(ctx)
 	var configErr *appconfig.Error
 	if errors.As(err, &configErr) && configErr != nil {
-		return &configStartupError{configErr, err}
+		return &startupError{configErr, err}
+	}
+	var providerErr *runtime.ProviderError
+	if errors.As(err, &providerErr) && providerErr != nil {
+		return &startupError{providerErr, err}
 	}
 	return err
 }
 
-// Hide Fx diagnostics and any text added by provider wrappers, while
+// Show only the relevant diagnostic (configuration errors take priority), while
 // preserving the original chain for errors.Is and errors.As.
-type configStartupError struct {
-	diagnostic *appconfig.Error
+type startupError struct {
+	diagnostic error
 	cause      error
 }
 
-func (e *configStartupError) Error() string { return e.diagnostic.Error() }
-func (e *configStartupError) Unwrap() error { return e.cause }
+func (e *startupError) Error() string { return e.diagnostic.Error() }
+func (e *startupError) Unwrap() error { return e.cause }
 
 func (a *App) handler(routes []route.Route) (http.Handler, error) {
 	return adapter.BuildWithMapper(a.prefix, routes, a.mapper, a.middleware)
