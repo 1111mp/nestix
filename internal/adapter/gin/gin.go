@@ -160,6 +160,11 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			return fmt.Errorf("nil guard for %s %s", method, path)
 		}
 	}
+	for _, pipe := range r.Pipes {
+		if nilComponent(pipe) {
+			return fmt.Errorf("nil pipe for %s %s", method, path)
+		}
+	}
 	for _, filter := range r.Filters {
 		if nilComponent(filter) {
 			return fmt.Errorf("nil filter for %s %s", method, path)
@@ -177,6 +182,17 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			}
 		}
 		if err := fields.bind(c, in); err != nil {
+			return nil, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
+		}
+		if len(r.Pipes) > 0 {
+			metadata := route.ArgumentMetadata{Metatype: reflect.TypeOf(in).Elem()}
+			for _, pipe := range r.Pipes {
+				if err := pipe.Transform(ctx, in, metadata); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if err := validateInput(in); err != nil {
 			return nil, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
 		}
 		return r.Invoke(ctx, in)

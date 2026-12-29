@@ -91,13 +91,13 @@ func (u *unit) use(path string) string {
 // boundaries matter even if a provider implements more than one contract.
 func componentRun(rs []endpoint, ids []int) int {
 	first := rs[0]
-	width := len(first.guards) + len(first.interceptors) + len(first.filters)
+	width := len(first.guards) + len(first.interceptors) + len(first.pipes) + len(first.filters)
 	if width == 0 {
 		return 1
 	}
 	for i := 1; i < len(rs); i++ {
 		r := rs[i]
-		if len(r.guards) != len(first.guards) || len(r.interceptors) != len(first.interceptors) || len(r.filters) != len(first.filters) ||
+		if len(r.guards) != len(first.guards) || len(r.interceptors) != len(first.interceptors) || len(r.pipes) != len(first.pipes) || len(r.filters) != len(first.filters) ||
 			!slices.Equal(ids[:width], ids[i*width:(i+1)*width]) {
 			return i
 		}
@@ -295,10 +295,11 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 				}
 				emitNodes("Guard", len(r.guards))
 				emitNodes("Interceptor", len(r.interceptors))
+				emitNodes("Pipe", len(r.pipes))
 				emitNodes("Filter", len(r.filters))
 				if dst == &loops {
 					fmt.Fprintln(dst, "}")
-					offset += (next - index - 1) * (len(r.guards) + len(r.interceptors) + len(r.filters))
+					offset += (next - index - 1) * (len(r.guards) + len(r.interceptors) + len(r.pipes) + len(r.filters))
 				}
 				fmt.Fprintln(body, ",")
 			}

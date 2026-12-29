@@ -134,7 +134,7 @@ curl -i -X PUT -H 'Content-Type: application/json' -d '{"title":"Read"}' 'http:/
 1. POST 和 PUT 先解码 JSON 对象，要求 `Content-Type: application/json`，最多 1 MiB（含）。GET 和 DELETE 跳过这一步。
 2. 只有显式声明非空查询名的顶层导出字段接收查询参数。`query:"-"` 禁用查询绑定。`?Title=x` 无法替代正文中的标题。建议给查询字段加 `json:"-"`，以免 JSON 解码阶段因同名值类型不符而失败。
 3. 路径参数最后绑定，覆盖同字段的 JSON 值。建议给路径字段也加 `json:"-"`。同一字段不能同时设置有效的 `query` 和 `uri`，生成时会报告文件和行号，关闭警告也会失败。
-4. 全部绑定成功后，Gin 按 `binding` 标签校验一次。绑定或校验失败时不会调用控制器，默认响应见[错误处理](errors.md)。
+4. 全部绑定成功后，框架先执行已配置的 [Pipes](pipes.md)，再由 Gin 按 `binding` 标签校验一次。绑定或校验失败时不会调用控制器，默认响应见[错误处理](errors.md)。
 
 查询字段支持基础类型、指针和切片。省略 `dryRun` 时指针为 `nil`，显式传入 `false` 时指针指向 `false`。对于 `Tags []string`，声明 `query:"tag" json:"-"` 后，`?tag=a&tag=b` 按顺序得到 `[]string{"a", "b"}`。嵌套对象不在首版支持范围。
 

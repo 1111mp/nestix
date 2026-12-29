@@ -17,6 +17,8 @@ func (e *Error) Error() string { return e.Code }
 type Route struct {
 	reflector        *Reflector
 	Handler          Target
+	PipeNodes        []int
+	Pipes            []PipeTransform
 	InterceptorNodes []int
 	Interceptors     []Interceptor
 	FilterNodes      []int

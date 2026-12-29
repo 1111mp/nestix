@@ -476,6 +476,8 @@ func (a *analyzer) readModule(m *Module, lit *ast.CompositeLit, chain string, ro
 						markerName = "GlobalGuard"
 					case frameworkFunc(p, call.Fun, "GlobalInterceptor"):
 						markerName = "GlobalInterceptor"
+					case frameworkFunc(p, call.Fun, "GlobalPipe"):
+						markerName = "GlobalPipe"
 					case frameworkFunc(p, call.Fun, "GlobalFilter"):
 						markerName = "GlobalFilter"
 					}
@@ -500,6 +502,9 @@ func (a *analyzer) readModule(m *Module, lit *ast.CompositeLit, chain string, ro
 				if global {
 					if markerName == "GlobalInterceptor" && !implementsInterceptor(c.Result) {
 						return fmt.Errorf("%s: %s -> GlobalInterceptor: %s does not implement route.HTTPInterceptor", at, chain, c.Result)
+					}
+					if markerName == "GlobalPipe" && !implementsPipe(c.Result) {
+						return fmt.Errorf("%s: %s -> GlobalPipe: %s does not implement route.PipeTransform", at, chain, c.Result)
 					}
 					if markerName == "GlobalFilter" && !implementsFilter(c.Result) {
 						return fmt.Errorf("%s: %s -> GlobalFilter: %s does not implement route.ExceptionFilter", at, chain, c.Result)
