@@ -1,5 +1,9 @@
 # Nestix 更新日志
 
+## 未发布
+
+- 降低请求级依赖注入的内存分配。请求结束后清空并复用小型依赖缓存，每次请求仍独立创建作用域，已结束的请求上下文无法访问后续请求的实例。
+
 ## v0.3.0
 
 升级时将 CLI、go.mod 中的 Nestix 依赖和 nestix.yaml 中的 cliVersion 同步到 v0.3.0。启动 `nestix dev` 后自动生成并热更新，未启动时可执行 `nestix generate`。

@@ -101,3 +101,29 @@ func BenchmarkScopedResolve(b *testing.B) {
 		release()
 	}
 }
+
+// Even when a cache is recycled, a retained context or a second release
+// must never expose or invalidate a later request's values.
+func TestScopedCacheIsolation(t *testing.T) {
+	g := requestGraph{nodes: []Node{{Request: true, New: func() *scopedComponent { return &scopedComponent{} }}}}
+	r := scopedRef{0}
+	old, release := g.begin(t.Context())
+	first, err := r.resolve(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	next, finish := g.begin(t.Context())
+	defer finish()
+	second, err := r.resolve(next)
+	if err != nil || first == second {
+		t.Fatal("request value leaked", err)
+	}
+	release()
+	if _, err := r.resolve(old); err == nil {
+		t.Fatal("released context became active")
+	}
+	if again, err := r.resolve(next); err != nil || again != second {
+		t.Fatal("active cache corrupted", err)
+	}
+}
