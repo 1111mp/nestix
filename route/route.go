@@ -41,3 +41,16 @@ func Of[I, O any](path string, fn func(context.Context, I) (O, error)) Route {
 		},
 	}
 }
+
+// Method binds a generated method expression without requiring a separate
+// compiler-generated method value wrapper for every endpoint.
+func Method[C, I, O any](path, name string, controller C, fn func(C, context.Context, I) (O, error)) Route {
+	return Route{
+		Path:     path,
+		Handler:  Controller[C]().Handler(name),
+		NewInput: func() any { return new(I) },
+		Invoke: func(ctx context.Context, input any) (any, error) {
+			return fn(controller, ctx, *input.(*I))
+		},
+	}
+}

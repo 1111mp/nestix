@@ -218,8 +218,10 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 			if ptr {
 				typ = types.NewPointer(t)
 			}
+			// Amortize generic instantiation and loop setup on larger controllers.
+			batch := len(rs) >= 8
 			if slices.ContainsFunc(rs, func(r endpoint) bool { return len(r.class)+len(r.metadata) > 0 }) {
-				fmt.Fprintf(body, "Metadata:func()[]route.Metadata{target:=route.Controller[%s]();return []route.Metadata{", types.TypeString(t, qualifier))
+				fmt.Fprintf(body, "Metadata:func()[]route.Metadata{target:=route.Controller[%s]();entries:=[]route.Metadata{", types.TypeString(t, qualifier))
 				emit := func(m metadataRef, target string) {
 					key := m.Key
 					if m.Package != g.entry.PkgPath {
@@ -230,15 +232,42 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 				for _, m := range rs[0].class {
 					emit(m, "target")
 				}
-				for _, r := range rs {
-					for _, m := range r.metadata {
-						emit(m, fmt.Sprintf("target.Handler(%q)", r.method))
+				var repeated bytes.Buffer
+				for i := 0; i < len(rs); {
+					end := i + 1
+					if batch && len(rs[i].metadata) > 0 {
+						for end < len(rs) && slices.EqualFunc(rs[i].metadata, rs[end].metadata, func(a, b metadataRef) bool {
+							return a.Key == b.Key && a.Package == b.Package && a.Value == b.Value
+						}) {
+							end++
+						}
 					}
+					if end == i+1 {
+						for _, m := range rs[i].metadata {
+							emit(m, fmt.Sprintf("target.Handler(%q)", rs[i].method))
+						}
+					} else {
+						fmt.Fprint(&repeated, "for _,name:=range []string{")
+						for _, r := range rs[i:end] {
+							fmt.Fprintf(&repeated, "%q,", r.method)
+						}
+						fmt.Fprint(&repeated, "}{entries=append(entries,")
+						original := body
+						body = &repeated
+						for _, m := range rs[i].metadata {
+							emit(m, "target.Handler(name)")
+						}
+						body = original
+						fmt.Fprintln(&repeated, ")}")
+					}
+					i = end
 				}
-				fmt.Fprint(body, "}},")
+				fmt.Fprintln(body, "}")
+				body.Write(repeated.Bytes())
+				fmt.Fprint(body, "return entries},")
 			}
 			fmt.Fprintf(body, "Routes:func(v any)[]route.Route{c:=v.(%s);", types.TypeString(typ, qualifier))
-			compact := !modular && len(componentIDs) > 0 && len(rs) > 1
+			compact := batch || !modular && len(componentIDs) > 0 && len(rs) > 1
 			if compact {
 				fmt.Fprint(body, "rs:=")
 			} else {
@@ -261,9 +290,23 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 						return p.Name()
 					}) + "." + r.method
 				}
-				fmt.Fprintf(body, "route.Of(%q,c.%s).WithHandler(c,%q)", pattern, r.method, r.method)
+				if batch {
+					fmt.Fprintf(body, "route.Method(%q,%q,c,(%s).%s)", pattern, r.method, types.TypeString(typ, qualifier), r.method)
+				} else {
+					fmt.Fprintf(body, "route.Of(%q,c.%s).WithHandler(c,%q)", pattern, r.method, r.method)
+				}
 				if v := r.response; v.Status != 0 || len(v.Headers) > 0 {
-					fmt.Fprintf(body, ".WithResponse(route.Response{Status:%d,Redirect:%q,Headers:%#v})", v.Status, v.Redirect, v.Headers)
+					if batch {
+						if index == 0 || !sameResponse(rs[index-1], r) {
+							end := index + 1
+							for end < len(rs) && sameResponse(rs[end], r) {
+								end++
+							}
+							fmt.Fprintf(&loops, "for i:=%d;i<%d;i++{rs[i].Response=route.Response{Status:%d,Redirect:%q,Headers:%#v}}\n", index, end, v.Status, v.Redirect, v.Headers)
+						}
+					} else {
+						fmt.Fprintf(body, ".WithResponse(route.Response{Status:%d,Redirect:%q,Headers:%#v})", v.Status, v.Redirect, v.Headers)
+					}
 				}
 				if index < next {
 					fmt.Fprintln(body, ",")
@@ -479,4 +522,9 @@ type buildFailure struct{ error }
 
 func publish(ctx context.Context, dir string, src []byte, output string) (string, error) {
 	return publishFiles(ctx, dir, assembly{virtual: src}, output, false)
+}
+
+func sameResponse(a, b endpoint) bool {
+	x, y := a.response, b.response
+	return x.Status == y.Status && x.Redirect == y.Redirect && slices.Equal(x.Headers, y.Headers)
 }
