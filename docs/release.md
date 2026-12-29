@@ -1,6 +1,6 @@
 # Nestix 发布指南
 
-日常向 dev 提交 PR，或由有权限的维护者直接推送。[PR checks](../.github/workflows/pr-checks.yml) 只检查目标为 dev 的非草稿 PR。纯 Markdown 变更检查文档，其他变更再跑 Linux 检查。涉及编译器、CLI、平台验证脚本或 PR 工作流的代码变更还会在 Windows 原生环境验证生成布局。合并、直推 dev 和同步 main 均不启动发布。
+日常向 dev 提交 PR，或由有权限的维护者直接推送。[PR checks](../.github/workflows/pr-checks.yml) 只检查目标为 dev 的非草稿 PR。纯 Markdown 变更检查文档，其他变更再跑 Linux 检查。涉及编译器、CLI、检查脚本或 PR 工作流的代码变更还会在 Windows 原生环境验证生成布局。合并、直推 dev 和同步 main 均不启动发布。
 
 ## 准备版本
 
@@ -33,7 +33,7 @@ git push --no-follow-tags origin "refs/tags/$VERSION"
 
 ## 自动检查与发布
 
-[Release](../.github/workflows/release.yml) 只响应新建的版本标签。
+[Release](../.github/workflows/release.yml) 自动发布只响应新建的版本标签。
 
 1. 核对标签提交与远端 main HEAD 一致。精确匹配 Changelog 中唯一的版本标题，提取到下一个二级标题或文件末尾，缺失、重复或正文为空立即失败。
 2. 执行文档和 Linux 检查、race、示例、安装演练、交叉编译及五平台原生回归（Linux amd64/arm64、macOS amd64/arm64、Windows amd64）。
@@ -41,6 +41,22 @@ git push --no-follow-tags origin "refs/tags/$VERSION"
 4. 发布作业再次核对 main 和标签，直接用该提交的版本正文创建 GitHub Release。只有该作业有仓库内容写权限。
 
 推送标签后 Go 代理就可能缓存该版本，即使后续检查失败也不要覆盖或移动标签。网络或代理同步延迟可在 Actions 中重跑失败作业。已发布的正式版本不会重复创建。代码或说明需要修改时，准备新版本并重新发布。
+
+### v0.3.0 原标签恢复
+
+修复合入 dev 后，维护者在 Actions → Release → Run workflow 中选择 dev。手动入口只允许恢复 v0.3.0，固定检出 `6f09f6d10556e155f5e6a946bdbe2b6d9a6aa1d0`。仅分片调度脚本来自启动时的 dev 提交。源码、测试、工作流断言、安装演练与发布说明均取自原提交。开始时和发布前均要求 main 与标签仍指向该提交。不要重跑旧的标签工作流，旧运行仍使用原配置。
+
+### 分片与复现
+
+PR 的 Linux 检查分为 packages、layouts、nonlayout。Windows 分别检查布局 DI、其余布局和 CLI。发布回归复用 Linux 分组，另跑五个 race 分组、shop 与 try、示例、独立安装演练、交叉编译。原生平台矩阵与这些任务并行，公开安装等待所有任务成功。工作区示例在 PR 的 packages 和发布的 examples 中各跑一次。
+
+~~~sh
+bash scripts/linux_checks.sh
+python3 -B scripts/go_checks.py --race layout-di
+python3 -B tests/go_checks.py
+~~~
+
+分片只按顶层测试名筛选，未分类的编译器用例自动进入 other，其他包由 go list 发现。Go 构建缓存由工具链按输入校验，所有分片强制重新执行测试。不要共享临时安装的候选模块缓存或覆盖公开代理校验。
 
 ## 仓库保护
 

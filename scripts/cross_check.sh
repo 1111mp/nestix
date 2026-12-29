@@ -24,8 +24,8 @@ for target in darwin/amd64 linux/arm64 linux/amd64 windows/amd64; do
     out="$tmp/$target"
     mkdir -p "$out"
     echo "Building $target"
-    go build -mod=readonly ./...
-    go build -mod=readonly -o "$out/" ./cmd/nestix
+    go build -mod=readonly -o "$out/" ./...
+    test -s "$out/nestix$(go env GOEXE)"
     go build -o "$out/" scripts/testdata/go.go
     go test -mod=readonly -c -o "$out/" ./internal/cli ./internal/runtime ./internal/watcher
     (cd "$tmp/shop" && go build -mod=readonly -overlay=.nestix/generated/overlay.json -o "$out/" .)

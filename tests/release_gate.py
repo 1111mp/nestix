@@ -1,4 +1,4 @@
-"""Offline checks for tag-only releases and the notes passed to GitHub."""
+"""Offline checks for tag releases and pinned recovery and the notes passed to GitHub."""
 import os
 from pathlib import Path
 import re
@@ -83,18 +83,43 @@ class Workflows(unittest.TestCase):
         self.assertIn("on:\n  pull_request:\n    branches: [dev]", pr)
         self.assertNotIn("  push:", pr)
         self.assertIn("name: Nestix required", pr)
-        self.assertEqual(self.release.split("on:\n", 1)[1].split("\n\n", 1)[0],
-                         "  push:\n    tags: ['v[0-9]+.[0-9]+.[0-9]+']")
+        self.assertIn("  push:\n    tags: ['v[0-9]+.[0-9]+.[0-9]+']", self.release)
         self.assertIn("github.event.created && !github.event.deleted", self.jobs["source"])
+        self.assertIn("  workflow_dispatch:\n  push:", self.release)
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'",
+                      self.jobs["source"])
+        self.assertIn("&& '6f09f6d10556e155f5e6a946bdbe2b6d9a6aa1d0' || github.sha", self.release)
+        self.assertIn("&& 'v0.3.0' || github.ref_name", self.release)
+        for job, steps in self.jobs.items():
+            self.assertIn("ref: ${{ env.RELEASE_SHA }}", steps, job)
+        for job in ("source", "public", "publish"):
+            self.assertIn('GITHUB_SHA="$RELEASE_SHA" GITHUB_REF_NAME="$RELEASE_TAG"', self.jobs[job])
+
+    def test_regression(self):
+        regression = self.jobs["regression"]
+        self.assertIn("runs-on: ubuntu-latest", regression)
+        suites = re.search(r"suite: \[([^]]+)\]", regression)[1]
+        self.assertCountEqual(suites.replace(",", " ").split(), [
+            "packages", "layouts", "nonlayout", "race-packages", "race-layout-di",
+            "race-layout", "race-analysis", "race-other", "shop", "examples", "rehearsal", "cross"])
+        for cmd in ("go mod tidy -diff", "go build -mod=readonly ./...", "./tests/shop.sh",
+                    "sh tests/try.sh", "make examples", "git status --porcelain -- examples",
+                    "scripts/release_check.py", "scripts/cross_check.sh", "go_checks.py\" --race"):
+            self.assertIn(cmd, regression)
+        commands = subprocess.check_output(["make", "-n", "check"], cwd=ROOT, text=True)
+        race = next(line.split() for line in commands.splitlines() if "-race" in line.split())
+        self.assertIn("./...", race)
+        self.assertIn("-count=1", race)
+        self.assertIn("-timeout=20m", race)
 
     def test_publish_dependencies(self):
         self.assertIn("--verify-tag", self.jobs["source"])
-        for job in ("docs", "linux", "regression", "native"):
+        for job in ("docs", "regression", "native"):
             self.assertIn("needs: source", self.jobs[job])
         self.assertCountEqual(re.findall(r"target: ([\w/]+)", self.jobs["native"]),
                               ["linux/amd64", "linux/arm64", "darwin/arm64",
                                "darwin/amd64", "windows/amd64"])
-        self.assertIn("needs: [docs, linux, regression, native]", self.jobs["public"])
+        self.assertIn("needs: [docs, regression, native]", self.jobs["public"])
         self.assertIn("--public", self.jobs["public"])
         self.assertIn("needs: public", self.jobs["publish"])
         self.assertIn("--verify-tag", self.jobs["publish"])
@@ -108,7 +133,7 @@ class Workflows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             notes = Path(tmp) / "notes.md"
             notes.write_text(NOTES, encoding="utf-8")
-            env = dict(os.environ, GITHUB_REF_NAME="v1.2.3", RUNNER_TEMP=tmp)
+            env = dict(os.environ, RELEASE_TAG="v1.2.3", RUNNER_TEMP=tmp)
             stub = """
 gh() {
   case "$2" in
