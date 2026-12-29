@@ -51,7 +51,7 @@ jobs:
 
   regression:
     needs: source
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       GOWORK: "off"
