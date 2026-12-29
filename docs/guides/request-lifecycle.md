@@ -176,6 +176,29 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 | 6 | 拦截器退出 | 路由先处理返回值，再交给全局。 |
 | 7 | HTTP 响应 | 写出成功结果或执行[错误映射](errors.md)，随后逐层返回中间件。 |
 
+## 上下文怎样传到 Filter
+
+中间件在路由执行上下文创建前进入。要传递请求 ID，可在 `c.Next()` 前用 `c.Request = c.Request.WithContext(ctx)` 写回从请求派生的上下文。此时不要依赖控制器或方法信息。中间件自身的 panic 不进入路由的 Filter。
+
+进入 Guard 后，使用 [route.ExecutionFrom(ctx)](execution-context.md) 读取当前目标、Reflector 和请求快照。Guard 放行时返回原 `ctx` 或从它派生的子上下文。比如认证 Guard 验证身份后返回 `context.WithValue(ctx, userKey{}, user), nil`，授权 Guard 就能读取该用户。请勿用 `context.Background()` 替换请求上下文，否则会丢失目标、身份和取消信号。
+
+### 错误什么时候进入 Filter？
+
+以先认证、后授权的接口为例，注册[异常过滤器](filters.md)后，可以按出错阶段判断它能读取哪些信息。
+
+| 请求停在哪里 | Filter 收到的上下文 |
+| --- | --- |
+| 第一个 Guard 拒绝或 panic | 路由初始上下文，保留中间件传入的请求 ID，没有认证身份。 |
+| 认证通过，授权 Guard 拒绝或 panic | 认证 Guard 放行时返回的上下文。即使授权 Guard 同时返回子上下文和错误，也不会传入该子上下文。 |
+| 所有 Guard 通过，拦截器或控制器抛出未恢复的 panic | 最后一个 Guard 放行时返回的上下文，错误为 `route.PanicError{}`。 |
+| 绑定校验、控制器或拦截器返回错误 | 同样使用最后一次放行的上下文。Filter 收到的是最外层拦截器最终返回的错误。 |
+
+Guard 拒绝时不进入拦截器。拦截器从内向外返回，若其中一层短路或把错误转成成功结果，且外层也返回成功，Filter 不会执行。`next()` 不接收上下文参数，拦截器内自行派生的子上下文只影响显式使用它的调用。
+
+### 取消和超时
+
+请求取消或超过截止时间时，派生上下文仍能通过 `ctx.Done()` 和 `ctx.Err()` 感知。框架不会自动跳过后续组件或指定超时响应。将 `ctx` 传给数据库和下游调用，及时返回错误，再按业务需要映射响应。客户端断开后可能收不到响应。
+
 ## 排查重复响应
 
 中间件自行响应时要 Abort 并返回。拦截器短路时直接返回值或错误，由框架写响应。控制器返回错误时，外层拦截器可检查并透传错误。未配置异常过滤器时，未恢复的 panic 由框架处理，响应尚未写出时返回 500 INTERNAL，已经写出时不会再追加一份 JSON。
@@ -185,7 +208,3 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 ---
 
 [指南目录](README.md) · 上一篇 [Provider 初始化错误](provider-errors.md) · 下一篇 [应用配置](app-config.md)
-
-### 错误什么时候进入 Filter？
-
-Guard 拒绝请求时，拦截器还没开始执行，错误可以直接进入[异常过滤器](filters.md)。绑定校验或控制器返回错误时，先由已经进入的拦截器从内向外处理。如果拦截器返回成功结果，Filter 不会运行。如果它改写并继续返回错误，Filter 收到的是改写后的错误。中间件自身的 panic 不进入这条处理链。

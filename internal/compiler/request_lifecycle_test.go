@@ -156,3 +156,12 @@ func TestSingleRepeatedComponents(t *testing.T) {
 		t.Fatalf("expected two runs and one method addition, got %s", code)
 	}
 }
+
+func TestLayoutComponentContext(t *testing.T) {
+	dir := fixture(t)
+	write(t, dir, "main.go", readSource(t, "testdata/authorization/main.go"))
+	for _, file := range []string{"main_test.go", "orders/module.go"} {
+		write(t, dir, file, readSource(t, filepath.Join("testdata/components", file)))
+	}
+	checkHTTPAssembly(t, dir, 1)
+}
