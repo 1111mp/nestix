@@ -116,6 +116,13 @@ func checkListenOverlay(t *testing.T, dir string, successes int, extra map[strin
 				cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-timeout=30s", "-overlay=probe.json", "-mod=readonly", "-v", ".")
 				cmd.Dir = dir
 				out, err := cmd.CombinedOutput()
+				if testing.Verbose() {
+					for line := range strings.SplitSeq(string(out), "\n") {
+						if strings.Contains(line, "requests=") && strings.Contains(line, "heap=") {
+							t.Log(line)
+						}
+					}
+				}
 				if err != nil || strings.Count(string(out), "listen-attempt") != successes || strings.Count(string(out), "listen-attempt success") != successes {
 					t.Fatalf("expected only the successful graph to attempt listening: %v\n%s", err, out)
 				}

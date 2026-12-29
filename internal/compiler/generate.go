@@ -116,6 +116,11 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 	if err != nil {
 		return nil, err
 	}
+	plan, err := planScopes(order, bindings)
+	if err != nil {
+		return nil, err
+	}
+	order = plan.order
 	if display != nil {
 		*display = Display{Modules: g.moduleNames(), Handlers: map[string]string{}}
 	}
@@ -142,6 +147,10 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 	}
 	for _, c := range order {
 		flag := fmt.Sprintf("Label:%q,", c.Module.ID+"."+c.name())
+		if plan.request[c] {
+			flag += "Request:true,"
+		}
+		inputs := plan.inputs[c]
 		if c.globalMarker != "" {
 			flag += c.globalMarker + ":true,"
 		}
@@ -153,7 +162,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 				name = root.use(g.Root.Package.PkgPath) + "." + name
 			}
 			fmt.Fprintf(&root.body, "{%sNew:%s.Imports[%d].Providers[%d],Inputs:[]int{", flag, name, reg.index, c.slot)
-			for _, dep := range c.Inputs {
+			for _, dep := range inputs {
 				fmt.Fprintf(&root.body, "%d,", ids[dep])
 			}
 			fmt.Fprintln(&root.body, "}},")
@@ -184,7 +193,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 				}
 				fmt.Fprint(&root.body, "},")
 			}
-			for _, dep := range c.Inputs {
+			for _, dep := range inputs {
 				fmt.Fprintf(&root.body, "%d,", ids[dep])
 			}
 			fmt.Fprintln(&root.body, "),")
@@ -205,9 +214,9 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 		fmt.Fprintf(body, "{%sNew:%s,", flag, expr)
 		if u != root {
 			fmt.Fprint(body, "Inputs:inputs,")
-		} else if len(c.Inputs) > 0 {
+		} else if len(inputs) > 0 {
 			fmt.Fprint(body, "Inputs:[]int{")
-			for _, dep := range c.Inputs {
+			for _, dep := range inputs {
 				fmt.Fprintf(body, "%d,", ids[dep])
 			}
 			fmt.Fprint(body, "},")
@@ -263,7 +272,11 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 				body.Write(repeated.Bytes())
 				fmt.Fprint(body, "return entries},")
 			}
-			fmt.Fprintf(body, "Routes:func(v any)[]route.Route{c:=v.(%s);", types.TypeString(typ, qualifier))
+			controller := types.TypeString(typ, qualifier)
+			if plan.request[c] {
+				controller = "nestix.ResolveV1"
+			}
+			fmt.Fprintf(body, "Routes:func(v any)[]route.Route{c:=v.(%s);", controller)
 			compact := batch || !modular && len(componentIDs) > 0 && len(rs) > 1
 			if compact {
 				fmt.Fprint(body, "rs:=")
@@ -287,7 +300,10 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 						return p.Name()
 					}) + "." + r.method
 				}
-				if batch {
+				if plan.request[c] {
+					typName := types.TypeString(typ, qualifier)
+					fmt.Fprintf(body, "nestix.ScopedMethodV1(%q,c,(%s).%s).WithHandler(*new(%s),%q)", pattern, typName, r.method, typName, r.method)
+				} else if batch {
 					fmt.Fprintf(body, "route.Method(%q,%q,c,(%s).%s)", pattern, r.method, types.TypeString(typ, qualifier), r.method)
 				} else {
 					fmt.Fprintf(body, "route.Of(%q,c.%s).WithHandler(c,%q)", pattern, r.method, r.method)

@@ -213,6 +213,11 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			return
 		}
 		initial := r.RequestContext(c.Request, c.FullPath())
+		if r.BeginScope != nil {
+			scoped, release := r.BeginScope(initial)
+			defer release()
+			initial = scoped
+		}
 		ctx, out, err, panicked := execute(initial, c, r.Guards, run, len(r.Filters) != 0)
 		if c.Writer.Written() {
 			c.Abort()

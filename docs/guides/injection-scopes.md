@@ -1,0 +1,60 @@
+# 依赖注入作用域
+
+默认情况下，Fx 在每个应用启动时构造一次 Provider 和 Controller。数据库连接池、配置和并发安全的服务适合保持默认值。
+
+## 请求级
+
+在模块里标记需要隔离的依赖。显式标记的工厂可以把 context.Context 放在第一位。首次使用时传入当前请求链的上下文，可以从中读取执行信息。
+
+```go
+package tenant
+
+import (
+    "context"
+
+    "github.com/1111mp/nestix"
+    "github.com/1111mp/nestix/route"
+)
+
+type RequestInfo struct{ ID string }
+
+func NewInfo(ctx context.Context) *RequestInfo {
+    ex, _ := route.ExecutionFrom(ctx)
+    return &RequestInfo{ID: ex.Request().Header.Get("X-Request-ID")}
+}
+
+type Service struct {
+    Info *RequestInfo `inject:""`
+}
+
+// @Controller /tenant
+type Controller struct {
+    Service *Service `inject:""`
+}
+
+// @GET /request
+func (c *Controller) Get(context.Context, struct{}) (string, error) {
+    return c.Service.Info.ID, nil
+}
+
+var Module = nestix.Module{
+    Providers: []any{nestix.RequestScoped(NewInfo), Service{}},
+    Controllers: []any{Controller{}},
+}
+```
+
+将 tenant.Module 放进根模块的 Imports，运行 `nestix dev`。请求 GET /tenant/request 会回显 X-Request-ID。该值来自客户端，不能用作身份凭证。
+
+生成器按依赖顺序传播作用域。这里 Service 和 Controller 都会按请求创建。显式声明也可以写成 `nestix.RequestScoped(Controller{})`。同一请求中的 Guard、Interceptor、Pipe、Controller 和 Filter 共享同一注册的实例。全局组件可写成 `nestix.GlobalGuard(nestix.RequestScoped(AuthGuard{}))`。
+
+构造是惰性的。先在 Guard 中使用的依赖看不到后续 Guard 才写入的值。Guard 返回的上下文应从传入的上下文派生。构造错误保留错误链并进入请求异常处理。请求结束时框架解除缓存引用，包括提前返回和 panic。资源关闭仍由业务管理。不要让后台任务持有请求对象。
+
+## 按消费者创建瞬态实例
+
+将 `nestix.Transient(NewLogger)` 放入 Providers。两个服务各有自己的 Logger。同一个服务通过两个参数注入同一注册时复用一个 Logger。单例服务保留自己的实例，只有消费者本身按请求创建时才在不同请求间获得新实例。若 Logger 又依赖 RequestInfo，整条依赖链会传播为请求级。
+
+瞬态面向构造器注入。直接用于路由注解的组件请使用默认作用域或 RequestScoped。动态模块中请传入真实工厂，Value 包装的指针不会自动复制。生成的元数据需要共享的 Reflector。修改注册后重新生成，CLI 与运行库应使用匹配的版本。
+
+## 实现与边界
+
+编译期按消费者分配瞬态节点，跨模块可见性和循环依赖仍由现有模块图检查。单例交给 Fx，运行时按需调用请求级工厂，不创建 dig 子容器。未启用请求级依赖的应用没有请求缓存。启用后每个 HTTP 端点都会创建独立缓存。这里的传播和按消费者隔离参考 [NestJS 作用域](https://docs.nestjs.com/fundamentals/injection-scopes)、[InstanceWrapper](https://github.com/nestjs/nest/blob/master/packages/core/injector/instance-wrapper.ts) 和 [Injector](https://github.com/nestjs/nest/blob/master/packages/core/injector/injector.ts)。不提供跨请求复用的 durable scope 或 INQUIRER 令牌。
