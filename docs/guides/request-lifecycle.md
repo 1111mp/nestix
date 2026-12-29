@@ -174,7 +174,7 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 | 4 | [参数绑定](binding.md) | 按方法读取 JSON，再绑定查询和路径字段，执行 [Pipes](pipes.md) 后统一校验。 |
 | 5 | 控制器 | 调用业务服务，返回结果和错误。 |
 | 6 | 拦截器退出 | 路由先处理返回值，再交给全局。 |
-| 7 | HTTP 响应 | 写出成功结果或执行[错误映射](errors.md)，随后逐层返回中间件。 |
+| 7 | [HTTP 响应](http-response.md) | 写出成功结果或执行[错误映射](errors.md)，随后逐层返回中间件。 |
 
 ## 上下文怎样传到 Filter
 

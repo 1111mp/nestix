@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增 [HTTP 响应控制](docs/guides/http-response.md)。方法支持 `@HttpCode`、`@Header` 和静态站内 `@Redirect`。POST 默认仍为 200，可逐个接口显式改为 201。204 和 205 不写正文，异常及 JSON 编码失败不写成功头。
+
 - 新增 [Pipes](docs/guides/pipes.md)。支持通过 `GlobalPipe` 和 `@UsePipes` 注入请求转换逻辑，在绑定后、标签校验前原地修改单个 DTO。手写路由中的空 Pipe 会在监听前报错。
 
 - 补充[请求生命周期](docs/guides/request-lifecycle.md)中的上下文传播说明，并在 single、modular 两种布局下并发验证 Guard 拒绝、拦截器短路、panic 和取消时的行为。组件签名和运行时行为保持不变。

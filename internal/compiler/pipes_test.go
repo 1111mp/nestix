@@ -67,16 +67,21 @@ var Module=app.Module{Providers:[]any{Hidden{}}}
 }
 
 func TestLayoutPipeCache(t *testing.T) {
+	checkAnnotationCache(t, pipeFixture, "@UsePipes Trim, Upper", "@UsePipes Trim")
+}
+
+func checkAnnotationCache(t *testing.T, setup func(*testing.T) string, old, replacement string) {
+	t.Helper()
 	for _, layout := range []string{"single", "modular"} {
 		t.Run(layout, func(t *testing.T) {
 			modular := layout == "modular"
-			dir := pipeFixture(t)
+			dir := setup(t)
 			const file = "orders/module.go"
 			path := filepath.Join(dir, file)
 			src := readSource(t, path)
-			edited := strings.Replace(src, "@UsePipes Trim, Upper", "@UsePipes Trim", 1)
+			edited := strings.Replace(src, old, replacement, 1)
 			if edited == src || BusinessEdit(file, src, edited) {
-				t.Fatal("pipe edit bypassed generation")
+				t.Fatal("annotation edit bypassed generation")
 			}
 			var snap Snapshot
 			g, err := loadSnapshot(t.Context(), dir, &snap)
@@ -113,7 +118,7 @@ func TestLayoutPipeCache(t *testing.T) {
 					t.Fatal(err)
 				}
 				if readCache(dir, key, modular) == nil || edit == file && readCache(dir, prior, modular) != nil {
-					t.Fatal("stale pipe cache")
+					t.Fatal("stale annotation cache")
 				}
 				prior = key
 			}

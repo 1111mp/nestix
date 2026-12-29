@@ -262,6 +262,9 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 					}) + "." + r.method
 				}
 				fmt.Fprintf(body, "route.Of(%q,c.%s).WithHandler(c,%q)", pattern, r.method, r.method)
+				if v := r.response; v.Status != 0 || len(v.Headers) > 0 {
+					fmt.Fprintf(body, ".WithResponse(route.Response{Status:%d,Redirect:%q,Headers:%#v})", v.Status, v.Redirect, v.Headers)
+				}
 				if index < next {
 					fmt.Fprintln(body, ",")
 					continue
