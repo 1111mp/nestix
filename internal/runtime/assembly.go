@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"reflect"
@@ -14,6 +15,7 @@ import (
 // Node describes one constructor in dependency-first order. Inputs index
 // earlier nodes, so two modules may independently provide the same Go type.
 type Node struct {
+	Request           bool
 	Label             string
 	GlobalPipe        bool
 	GlobalGuard       bool
@@ -33,17 +35,18 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
-	var needsLookup bool
+	var needsLookup, hasRequests bool
 	views := make([][]reflect.Type, len(nodes))
 	for i, n := range nodes {
 		t := reflect.TypeOf(n.New)
 		if t == nil || t.Kind() != reflect.Func || t.IsVariadic() || reflect.ValueOf(n.New).IsNil() {
 			return nil, fmt.Errorf("invalid constructor at node %d", i)
 		}
+		hasRequests = hasRequests || n.Request
 		offset := t.NumIn() - len(n.Inputs)
 		if offset == 1 && n.Routes == nil && t.In(0) == reflect.TypeFor[appconfig.Lookup]() {
 			needsLookup = true
-		} else if offset != 0 {
+		} else if offset != 0 && !(offset == 1 && n.Request && t.In(0) == reflect.TypeFor[context.Context]()) {
 			return nil, fmt.Errorf("invalid constructor inputs at node %d", i)
 		}
 		// Only providers may return an error. Fx handles it directly, so
@@ -55,6 +58,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			if k < 0 || k >= i {
 				return nil, fmt.Errorf("invalid dependency %d at node %d", k, i)
 			}
+			if !n.Request && nodes[k].Request {
+				return nil, fmt.Errorf("node %d cannot retain request dependency %d", i, k)
+			}
 			from, to := reflect.TypeOf(nodes[k].New).Out(0), t.In(j+offset)
 			if from == to {
 				continue
@@ -62,7 +68,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			if to.Kind() != reflect.Interface || !from.Implements(to) {
 				return nil, fmt.Errorf("node %d: cannot inject %s as %s", i, from, to)
 			}
-			if !slices.Contains(views[k], to) {
+			if !n.Request && !slices.Contains(views[k], to) {
 				views[k] = append(views[k], to)
 			}
 		}
@@ -78,6 +84,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 	if len(entries) > 0 {
 		for i, n := range nodes {
 			if reflect.TypeOf(n.New).Out(0) == reflect.TypeFor[*route.Reflector]() {
+				if n.Request {
+					return nil, fmt.Errorf("generated metadata requires a singleton reflector")
+				}
 				if provider >= 0 {
 					return nil, fmt.Errorf("generated metadata requires one shared *route.Reflector provider, found nodes %d and %d", provider, i)
 				}
@@ -104,7 +113,32 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 	if needsLookup {
 		opts = append(opts, fx.Supply(lookup))
 	}
+	var graph *requestGraph
+	if hasRequests {
+		graph = &requestGraph{nodes: nodes, shared: make([]reflect.Value, len(nodes)), lookup: lookup}
+	}
 	for i, n := range nodes {
+		if n.Request {
+			ref := scopedRef{i}
+			if n.Routes != nil {
+				opts = append(opts, fx.Invoke(func() { *routes = append(*routes, n.Routes(ref.resolve)...) }))
+			} else {
+				t := reflect.TypeOf(n.New).Out(0)
+				if t.Implements(reflect.TypeFor[route.Guard]()) {
+					guards[i] = ref
+				}
+				if t.Implements(reflect.TypeFor[route.HTTPInterceptor]()) {
+					interceptors[i] = ref.Intercept
+				}
+				if t.Implements(reflect.TypeFor[route.ExceptionFilter]()) {
+					filters[i] = ref
+				}
+				if t.Implements(reflect.TypeFor[route.PipeTransform]()) {
+					pipes[i] = ref
+				}
+			}
+			continue
+		}
 		var tags []string
 		if needsLookup && reflect.TypeOf(n.New).NumIn() > len(n.Inputs) {
 			tags = append(tags, "")
@@ -130,6 +164,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		// Force even leaf providers in graph order, before HTTP starts.
 		input := reflect.TypeOf(n.New).Out(0)
 		invoke := reflect.MakeFunc(reflect.FuncOf([]reflect.Type{input}, nil, false), func(args []reflect.Value) []reflect.Value {
+			if graph != nil {
+				graph.shared[i] = args[0]
+			}
 			if i == provider {
 				policy = args[0].Interface().(*route.Reflector)
 			}
@@ -194,6 +231,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			}
 			for i := range *routes {
 				r := &(*routes)[i]
+				if graph != nil {
+					r.BeginScope = graph.begin
+				}
 				if policy != nil {
 					*r = r.WithReflector(policy)
 				}

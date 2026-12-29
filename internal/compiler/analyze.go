@@ -63,8 +63,9 @@ type Constructor struct {
 	Params      []*types.Var
 	paramOffset int // application-supplied parameters omitted from Params
 	// Inputs maps each parameter to its resolved provider.
-	Inputs       []*Constructor
-	globalMarker string
+	Inputs             []*Constructor
+	globalMarker       string
+	request, transient bool
 	// A dynamic factory uses its original slot even when mixed with markers.
 	slot     int
 	fromSlot bool
@@ -488,6 +489,17 @@ func (a *analyzer) readModule(m *Module, lit *ast.CompositeLit, chain string, ro
 				if global {
 					item = call.Args[0]
 				}
+				var request, transient bool
+				if wrapper, ok := ast.Unparen(item).(*ast.CallExpr); ok {
+					request = frameworkFunc(p, wrapper.Fun, "RequestScoped")
+					transient = frameworkFunc(p, wrapper.Fun, "Transient")
+					if transient && (name != "Providers" || global) {
+						return fmt.Errorf("%s: Transient requires an injectable provider", at)
+					}
+					if request || transient {
+						item = wrapper.Args[0]
+					}
+				}
 				_, marker := ast.Unparen(item).(*ast.CompositeLit)
 				if factory != nil && !(global && marker) {
 					c, err = factory(item)
@@ -500,6 +512,11 @@ func (a *analyzer) readModule(m *Module, lit *ast.CompositeLit, chain string, ro
 				}
 				if err != nil {
 					return fmt.Errorf("%s: %s -> %s: %w", at, chain, name, err)
+				}
+				c.request, c.transient = request, transient
+				if request && c.paramOffset == 0 && (c.Func != nil || c.fromSlot) && len(c.Params) > 0 && namedType(c.Params[0].Type(), "context", "Context") {
+					c.Params = c.Params[1:]
+					c.paramOffset = 1
 				}
 				if global {
 					if markerName == "GlobalInterceptor" && !implementsInterceptor(c.Result) {

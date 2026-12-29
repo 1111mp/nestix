@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增[请求级依赖与瞬态依赖](docs/guides/injection-scopes.md)。支持 RequestScoped、Transient 和请求作用域传播，默认单例仍由 Fx 管理。
+
 - 改进[依赖注入错误诊断](docs/guides/di-diagnostics.md)。生成时定位缺失依赖、可见性、重复注册和循环依赖，多候选按模块标识排序。启动时指出失败的构造函数并保留原始错误链。配置错误继续脱敏，依赖解析规则不变。
 
 - 新增 [HTTP 响应控制](docs/guides/http-response.md)。方法支持 `@HttpCode`、`@Header` 和静态站内 `@Redirect`。POST 默认仍为 200，可逐个接口显式改为 201。204 和 205 不写正文，异常及 JSON 编码失败不写成功头。
