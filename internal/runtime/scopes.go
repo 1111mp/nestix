@@ -63,8 +63,15 @@ func (s *requestScope) get(ctx context.Context, id int) (result resolution) {
 	}()
 	n := s.graph.nodes[id]
 	f := reflect.ValueOf(n.New)
-	args := make([]reflect.Value, 0, f.Type().NumIn())
-	if f.Type().NumIn() > len(n.Inputs) {
+	// Keep common constructor arguments on this call's stack. Recursive
+	// resolution needs independent storage for each level of the graph.
+	var local [4]reflect.Value
+	args := local[:0]
+	numIn := f.Type().NumIn()
+	if numIn > len(local) {
+		args = make([]reflect.Value, 0, numIn)
+	}
+	if numIn > len(n.Inputs) {
 		if f.Type().In(0) == reflect.TypeFor[context.Context]() {
 			args = append(args, reflect.ValueOf(ctx))
 		} else {
