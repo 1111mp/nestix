@@ -15,7 +15,76 @@ import (
 // A route has one input type. Cache only its metadata, never request values.
 type fieldPlan struct {
 	once       sync.Once
+	strings    []stringField
+	hasQuery   bool
 	query, uri projection
+}
+
+// Only built-in strings without binding options can bypass Gin's parsers.
+// If any field needs the general mapper, keep the entire original order.
+type stringField struct {
+	index int
+	name  string
+	query bool
+}
+
+func (p *fieldPlan) planStrings(t reflect.Type) bool {
+	var fields []stringField
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if !f.IsExported() || f.Anonymous || f.Type != reflect.TypeFor[string]() {
+			return false
+		}
+		name := f.Tag.Get("query")
+		query := name != "" && name != "-"
+		if !query {
+			name = f.Tag.Get("uri")
+			if name == "-" {
+				continue
+			}
+			if name == "" {
+				name = f.Name
+			}
+		}
+		if strings.Contains(name, ",") {
+			return false
+		}
+		fields = append(fields, stringField{i, name, query})
+	}
+	p.strings = fields
+	for _, field := range fields {
+		if field.query {
+			p.hasQuery = true
+			break
+		}
+	}
+	return len(fields) > 0
+}
+
+func (p *fieldPlan) bindStrings(c *gin.Context, dst reflect.Value) error {
+	var values url.Values
+	if p.hasQuery {
+		var err error
+		values, err = url.ParseQuery(c.Request.URL.RawQuery)
+		if err != nil {
+			return err
+		}
+	}
+	for _, f := range p.strings {
+		if f.query {
+			// Missing query values clear JSON input. Get takes the first value.
+			dst.Field(f.index).SetString(values.Get(f.name))
+			continue
+		}
+		// The old URI map kept the last duplicate and left absent fields intact.
+		for i := len(c.Params) - 1; i >= 0; i-- {
+			if param := c.Params[i]; param.Key == f.name {
+				dst.Field(f.index).SetString(param.Value)
+				break
+			}
+		}
+	}
+	return nil
 }
 
 type projection struct {
@@ -24,7 +93,7 @@ type projection struct {
 }
 
 func (p *fieldPlan) init(t reflect.Type) {
-	if t.Kind() != reflect.Struct {
+	if t.Kind() != reflect.Struct || p.planStrings(t) {
 		return
 	}
 	var query, uri []reflect.StructField
@@ -75,6 +144,9 @@ func (p *fieldPlan) bind(c *gin.Context, in any) error {
 		return nil
 	}
 	p.once.Do(func() { p.init(dst.Type()) })
+	if len(p.strings) > 0 {
+		return p.bindStrings(c, dst)
+	}
 	if p.query.typ != nil {
 		values, err := url.ParseQuery(c.Request.URL.RawQuery)
 		if err != nil {
