@@ -114,8 +114,7 @@ type requestSnapshot struct {
 	hasURL      bool
 	smallHeader bool // Non-nil, empty or stored in pairs.
 	pairCount   uint8
-	pairs       *[inlineHeaders]headerPair
-	packed      *packedHeaders
+	headers     any // *[2]headerPair, *[4]headerPair or *packedHeaders
 }
 
 // Keep the context and its immutable metadata in one allocation.
@@ -130,7 +129,10 @@ func (s *requestSnapshot) Value(key any) any {
 func (*requestSnapshot) String() string     { return "route.RequestContext" }
 func (s *requestSnapshot) GoString() string { return s.String() }
 
-const inlineHeaders = 2
+const (
+	inlineHeaders = 2
+	mediumHeaders = 4
+)
 
 type headerPair struct{ name, value string }
 
@@ -195,8 +197,8 @@ func captureRequest(h http.Header) *requestSnapshot {
 	if len(h) == 0 {
 		return &requestSnapshot{smallHeader: h != nil}
 	}
-	if len(h) <= inlineHeaders {
-		var pairs [inlineHeaders]headerPair
+	if len(h) <= mediumHeaders {
+		var pairs [mediumHeaders]headerPair
 		n := 0
 		for name, values := range h {
 			if len(values) != 1 {
@@ -206,12 +208,20 @@ func captureRequest(h http.Header) *requestSnapshot {
 			n++
 		}
 		if n == len(h) {
+			// Keep the smaller allocation for requests with one or two headers.
+			if n <= inlineHeaders {
+				s := &struct {
+					requestSnapshot
+					storage [inlineHeaders]headerPair
+				}{storage: [inlineHeaders]headerPair(pairs[:inlineHeaders])}
+				s.headers, s.pairCount, s.smallHeader = &s.storage, uint8(n), true
+				return &s.requestSnapshot
+			}
 			s := &struct {
 				requestSnapshot
-				storage [inlineHeaders]headerPair
+				storage [mediumHeaders]headerPair
 			}{storage: pairs}
-			s.pairs, s.pairCount = &s.storage, uint8(n)
-			s.smallHeader = true
+			s.headers, s.pairCount, s.smallHeader = &s.storage, uint8(n), true
 			return &s.requestSnapshot
 		}
 	}
@@ -219,8 +229,8 @@ func captureRequest(h http.Header) *requestSnapshot {
 		requestSnapshot
 		storage packedHeaders
 	})
-	s.packed = &s.storage
-	s.packed.captureHeaders(h)
+	s.headers = &s.storage
+	s.storage.captureHeaders(h)
 	return &s.requestSnapshot
 }
 
@@ -289,26 +299,32 @@ func (execution ExecutionContext) requestView(h http.Header) http.Request {
 	r.RequestURI, r.Proto = s.requestURI, s.proto.name
 	r.ProtoMajor, r.ProtoMinor = s.proto.major, s.proto.minor
 	r.Pattern, r.Body = s.pattern, http.NoBody
-	if s.pairs != nil {
-		// One fresh allocation per view, never shared across Request calls.
+	var pairs []headerPair
+	var values []string
+	switch headers := s.headers.(type) {
+	case *[inlineHeaders]headerPair:
 		view := new(struct {
 			uri    url.URL
 			values [inlineHeaders]string
 		})
-		if s.hasURL {
-			r.URL = &view.uri
-		}
-		for i, pair := range s.pairs[:s.pairCount] {
-			view.values[i] = pair.value
-			r.Header[pair.name] = view.values[i : i+1 : i+1]
-		}
-	} else {
-		if s.hasURL {
-			r.URL = new(url.URL)
-		}
-		if s.packed != nil {
-			r.Header = s.packed.headers()
-		}
+		r.URL, pairs, values = &view.uri, headers[:s.pairCount], view.values[:]
+	case *[mediumHeaders]headerPair:
+		view := new(struct {
+			uri    url.URL
+			values [mediumHeaders]string
+		})
+		r.URL, pairs, values = &view.uri, headers[:s.pairCount], view.values[:]
+	case *packedHeaders:
+		r.Header = headers.headers()
+	}
+	for i, pair := range pairs {
+		values[i] = pair.value
+		r.Header[pair.name] = values[i : i+1 : i+1]
+	}
+	if !s.hasURL {
+		r.URL = nil
+	} else if r.URL == nil {
+		r.URL = new(url.URL)
 	}
 	if s.fullURL != nil {
 		*r.URL = snapshotURL(*s.fullURL)
