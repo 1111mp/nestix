@@ -248,6 +248,25 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 	return nil
 }
 
+// Short plain strings need only quotes. Bound the extra scan and leave
+// escaping, invalid UTF-8 and all custom marshalers to encoding/json.
+func marshalResponse(out any) ([]byte, error) {
+	s, ok := out.(string)
+	if !ok || len(s) > 64 {
+		return json.Marshal(out)
+	}
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < 0x20 || b >= 0x7f || b == '"' || b == '\\' || b == '&' || b == '<' || b == '>' {
+			return json.Marshal(out)
+		}
+	}
+	data := make([]byte, len(s)+2)
+	data[0], data[len(data)-1] = '"', '"'
+	copy(data[1:], s)
+	return data, nil
+}
+
 func writeSuccess(c *gin.Context, v route.Response, out any) {
 	status := v.Status
 	if status == 0 {
@@ -256,7 +275,7 @@ func writeSuccess(c *gin.Context, v route.Response, out any) {
 	var data []byte
 	var err error
 	if v.Redirect == "" && status != http.StatusNoContent && status != http.StatusResetContent {
-		data, err = json.Marshal(out)
+		data, err = marshalResponse(out)
 		if err != nil {
 			// A Marshaler may wrap a route.Error. It is never a business error.
 			respondError(c, nil, nil)

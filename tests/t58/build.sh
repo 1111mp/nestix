@@ -3,7 +3,7 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 d=$root/tests/t58/testdata
 out=$1
-for pair in original:e71a14b first:2b47465 third:96da661 candidate:HEAD; do
+for pair in original:e71a14b first:2b47465 fourth:93fccea candidate:HEAD; do
  name=${pair%:*}
  rev=${pair#*:}
  tree=$out/$name
