@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"sync"
 
 	"github.com/1111mp/nestix/appconfig"
 	"github.com/1111mp/nestix/route"
@@ -27,9 +28,23 @@ type requestScope struct {
 	values map[int]resolution
 }
 
+// Only the cleared cache can be reused. A retained context must keep
+// pointing at its original, permanently released requestScope.
+var requestCaches = sync.Pool{New: func() any { return make(map[int]resolution) }}
+
 func (g *requestGraph) begin(ctx context.Context) (context.Context, func()) {
-	s := &requestScope{g, make(map[int]resolution)}
-	return context.WithValue(ctx, scopeKey{}, s), func() { s.values = nil; s.graph = nil }
+	s := &requestScope{g, requestCaches.Get().(map[int]resolution)}
+	return context.WithValue(ctx, scopeKey{}, s), s.release
+}
+
+func (s *requestScope) release() {
+	values := s.values
+	s.values, s.graph = nil, nil
+	// Avoid retaining large maps from unusually deep request graphs.
+	if values != nil && len(values) <= 8 {
+		clear(values)
+		requestCaches.Put(values)
+	}
 }
 
 func (s *requestScope) get(ctx context.Context, id int) (result resolution) {
