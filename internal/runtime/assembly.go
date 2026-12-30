@@ -121,7 +121,14 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		if n.Request {
 			ref := scopedRef{i}
 			if n.Routes != nil {
-				opts = append(opts, fx.Invoke(func() { *routes = append(*routes, n.Routes(ref.resolve)...) }))
+				// Request includes controllers with transitive scoped dependencies.
+				opts = append(opts, fx.Invoke(func() {
+					start := len(*routes)
+					*routes = append(*routes, n.Routes(ref.resolve)...)
+					for j := start; j < len(*routes); j++ {
+						(*routes)[j].BeginScope = graph.begin
+					}
+				}))
 			} else {
 				t := reflect.TypeOf(n.New).Out(0)
 				if t.Implements(reflect.TypeFor[route.Guard]()) {
@@ -194,7 +201,13 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			var registered []route.Guard
 			var registeredInterceptors []route.Interceptor
 			var registeredFilters []route.ExceptionFilter
+			// A scoped filter needs the original scope even if it runs only
+			// on an exception. Decide before serving, never inside the chain.
+			globalScope := false
 			for i, node := range nodes {
+				if node.Request && (node.GlobalGuard || node.GlobalPipe || node.GlobalInterceptor || node.GlobalFilter) {
+					globalScope = true
+				}
 				if node.GlobalInterceptor {
 					if interceptors[i] == nil || globalInterceptors == nil {
 						return fmt.Errorf("invalid global interceptor node %d", i)
@@ -231,9 +244,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 			}
 			for i := range *routes {
 				r := &(*routes)[i]
-				if graph != nil {
-					r.BeginScope = graph.begin
-				}
+				needsScope := globalScope
 				if policy != nil {
 					*r = r.WithReflector(policy)
 				}
@@ -241,6 +252,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 					if id < 0 || id >= len(interceptors) || interceptors[id] == nil {
 						return fmt.Errorf("%s: invalid interceptor node %d", r.Path, id)
 					}
+					needsScope = needsScope || nodes[id].Request
 					r.Interceptors = append(r.Interceptors, interceptors[id])
 				}
 				if len(globalPipes) > 0 {
@@ -250,19 +262,25 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 					if id < 0 || id >= len(pipes) || pipes[id] == nil {
 						return fmt.Errorf("%s: invalid pipe node %d", r.Path, id)
 					}
+					needsScope = needsScope || nodes[id].Request
 					r.Pipes = append(r.Pipes, pipes[id])
 				}
 				for _, id := range r.FilterNodes {
 					if id < 0 || id >= len(filters) || filters[id] == nil {
 						return fmt.Errorf("%s: invalid filter node %d", r.Path, id)
 					}
+					needsScope = needsScope || nodes[id].Request
 					r.Filters = append(r.Filters, filters[id])
 				}
 				for _, id := range r.GuardNodes {
 					if id < 0 || id >= len(guards) || guards[id] == nil {
 						return fmt.Errorf("%s: invalid guard node %d", r.Path, id)
 					}
+					needsScope = needsScope || nodes[id].Request
 					r.Guards = append(r.Guards, guards[id])
+				}
+				if needsScope {
+					r.BeginScope = graph.begin
 				}
 			}
 			return nil

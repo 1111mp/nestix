@@ -52,3 +52,19 @@ python3 tests/t60/report.py "$out/repeat/samples.jsonl"
 | Nestix | /echo | 3 | 4 | 138821 | 592/1333/1893 | 0 | 2.79/3.53 | 940/94.5 | 436.9 | 2.1/3.7/26.3 |
 
 三轮复测中位数，Gin 与 Nestix 分别为 143730 和 138821 req/s，P99 为 1.787 和 1.833 ms。首轮尖峰未在三轮 Nestix 中重现，Gin 也出现过 4.252 ms。不能据此断定原因。所有测量阶段的五类错误事件均为 0。
+
+## 固定速率短测
+
+复用上述 server。以下选择为本机负载探测参数。客户端与服务端均为独立 Go 进程，服务端 GOMAXPROCS 固定为 4。客户端只改 GOMAXPROCS，不绑核，也不保证独占 CPU。每轮交替实现及客户端设置顺序。
+
+```bash
+go build -o "$out/fixed" ./tests/t60/testdata/client
+python3 tests/t60/run.py "$out" --rate 20000 --warm 1 --seconds 3 --rounds 3 --threads 2 4 --connections 100
+python3 tests/t60/fixed_report.py "$out/fixed.jsonl"
+python3 tests/t60/report.py "$out/fixed.jsonl"
+```
+
+- --connections 在固定速率下为最大并发数。100 个 worker 按计划序号轮流发起请求，单个 worker 串行执行。落后时保留原定时刻并追赶，不丢弃计划。每个请求校验 HTTP 200、JSON 类型与正文，超时 2 秒，失败按请求去重。预热为同一服务进程，测量重新启动客户端，包含建连开销。
+- fixed.log 记录每次调用，fixed.jsonl 含预热、测量、每秒采样和起止快照。in_window_ratio 为计划窗口结束前的成功数除以计划数，late_success 是窗口后完成的成功数。QPS 为成功数除以包含尾部排空的时长，时长至少为计划窗口。客户端 CPU 包含启动及排序开销。
+- P99 从计划时刻到响应校验结束。lag_p99_us 为计划至开始执行的延迟，wire_p99_us 从开始构造请求计到校验结束，包含客户端开销。各分位数独立计算。max_us 保留最慢请求。三轮短测只用于确定负载和观察调度影响。
+- 客户端为短测保存每个请求的三项微秒记录，内存随计划请求总量增长。长测应改用有界直方图或分窗口记录，不能直接把本命令延长至一小时。
