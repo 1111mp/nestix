@@ -23,7 +23,10 @@ type resolution struct {
 	value reflect.Value
 	err   error
 }
+type scopeParent interface{ context.Context }
+
 type requestScope struct {
+	scopeParent
 	graph  *requestGraph
 	values map[int]resolution
 }
@@ -33,8 +36,25 @@ type requestScope struct {
 var requestCaches = sync.Pool{New: func() any { return make(map[int]resolution) }}
 
 func (g *requestGraph) begin(ctx context.Context) (context.Context, func()) {
-	s := &requestScope{g, requestCaches.Get().(map[int]resolution)}
-	return context.WithValue(ctx, scopeKey{}, s), s.release
+	if ctx == nil {
+		panic("cannot create context from nil parent")
+	}
+	s := &requestScope{ctx, g, requestCaches.Get().(map[int]resolution)}
+	return s, s.release
+}
+
+// Only the parent is visible to ordinary context lookups, even after release.
+func (s *requestScope) Value(key any) any {
+	if _, ok := key.(scopeKey); ok {
+		return s
+	}
+	return s.scopeParent.Value(key)
+}
+
+// Never format the mutable cache or the request graph.
+func (*requestScope) String() string { return "nestix.requestScope" }
+func (s *requestScope) GoString() string {
+	return s.String()
 }
 
 func (s *requestScope) release() {
@@ -61,7 +81,18 @@ func (s *requestScope) get(ctx context.Context, id int) (result resolution) {
 			s.values[id] = result
 		}
 	}()
-	n := s.graph.nodes[id]
+	n := &s.graph.nodes[id]
+	if n.Direct != nil {
+		var deps [4]any
+		for i, dep := range n.Inputs {
+			got := s.get(ctx, dep)
+			if got.err != nil {
+				return got
+			}
+			deps[i] = got.value.Interface()
+		}
+		return n.checked(reflect.ValueOf(n.Direct(n.New, deps)))
+	}
 	f := reflect.ValueOf(n.New)
 	// Keep common constructor arguments on this call's stack. Recursive
 	// resolution needs independent storage for each level of the graph.
@@ -89,8 +120,11 @@ func (s *requestScope) get(ctx context.Context, id int) (result resolution) {
 	if len(out) == 2 && !out[1].IsNil() {
 		return resolution{err: fmt.Errorf("nestix [request]: %s: %w", n.Label, out[1].Interface().(error))}
 	}
-	v := out[0]
-	if v.Interface() == nil || nilComponent(v.Interface()) {
+	return n.checked(out[0])
+}
+
+func (n *Node) checked(v reflect.Value) resolution {
+	if !v.IsValid() || v.Interface() == nil || nilComponent(v.Interface()) {
 		return resolution{err: fmt.Errorf("nestix [request]: %s returned nil", n.Label)}
 	}
 	return resolution{value: v}

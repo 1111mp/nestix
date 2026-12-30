@@ -121,11 +121,10 @@ type execution func(context.Context, *gin.Context) (any, error)
 type interceptorCall struct {
 	once      sync.Once
 	completed bool
-	cause     any
 	run       execution
 	ctx       context.Context
 	c         *gin.Context
-	value     any
+	result    any // returned value when completed, otherwise the recovered panic
 	err       error
 }
 
@@ -134,17 +133,17 @@ func (call *interceptorCall) next() (any, error) {
 		defer func() {
 			call.run, call.ctx, call.c = nil, nil, nil
 			if !call.completed {
-				call.cause = recover()
-				panic(call.cause)
+				call.result = recover()
+				panic(call.result)
 			}
 		}()
-		call.value, call.err = call.run(call.ctx, call.c)
+		call.result, call.err = call.run(call.ctx, call.c)
 		call.completed = true
 	})
 	if !call.completed {
-		panic(call.cause)
+		panic(call.result)
 	}
-	return call.value, call.err
+	return call.result, call.err
 }
 
 func wrapInterceptor(intercept route.Interceptor, run execution) execution {
