@@ -26,6 +26,10 @@ var cases = []scenario{
 	{"Path", "path", "expand=items", "42", 200}, {"Query", "query", "expand=items", "items", 200},
 	{"DTO", "dto", "expand=items", "42/items", 200}, {"Validate", "validate", "expand=items", "items", 200},
 	{"Request", "request", "expand=items", "GET", 200}, {"Header", "header", "expand=items", "application/json", 200},
+	{"Twice", "twice", "expand=items", "application/json", 200},
+	{"MultiUnread", "unread", "expand=items", "ok", 200},
+	{"MultiHeader", "header", "expand=items", "application/json", 200},
+	{"MultiTwice", "twice", "expand=items", "application/json", 200},
 	{"Read", "read", "expand=items", "42/items/application/json", 200},
 	{"Malformed", "read", "expand=%zz", "", 400}, {"Invalid", "validate", "expand=other", "", 400},
 	{"Missing", "read", "", "", 400},
@@ -39,6 +43,10 @@ func (s scenario) req() *http.Request {
 	r := httptest.NewRequest("GET", p+"/42?"+s.query, nil)
 	r.Header.Set("Authorization", "Bearer example")
 	r.Header.Set("Accept", "application/json")
+	switch s.name {
+	case "MultiUnread", "MultiHeader", "MultiTwice":
+		r.Header.Add("Accept", "text/plain")
+	}
 	return r
 }
 func ginHandler(equiv bool) http.Handler {
@@ -116,6 +124,19 @@ func ginHandler(equiv bool) http.Handler {
 				out = expand
 			case "dto":
 				out = id + "/" + expand
+			case "twice":
+				if equiv {
+					ex, _ := route.ExecutionFrom(ctx)
+					out = ex.Request().Header.Get("Accept")
+					if out != ex.Request().Header.Get("Accept") {
+						panic("inconsistent snapshot")
+					}
+				} else {
+					out = c.Request.Header.Get("Accept")
+					if out != c.Request.Header.Get("Accept") {
+						panic("inconsistent header")
+					}
+				}
 			case "request", "header", "read":
 				r := c.Request
 				if equiv {

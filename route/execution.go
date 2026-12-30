@@ -114,7 +114,8 @@ type requestSnapshot struct {
 	hasURL      bool
 	smallHeader bool // Non-nil, empty or stored in pairs.
 	pairCount   uint8
-	headers     any // *[2]headerPair, *[4]headerPair or *packedHeaders
+	counts      [mediumHeaders]uint8 // Values per field, in map iteration order.
+	headers     any                  // *[2]headerPair, *[4]headerPair or *packedHeaders
 }
 
 // Keep the context and its immutable metadata in one allocation.
@@ -191,40 +192,50 @@ func (s *packedHeaders) headers() http.Header {
 	return h
 }
 
-// Small single-valued headers need neither a counting pass nor separate
-// field and value allocations. Keep the general representation for repeats.
+// Pack up to four values in one pass. A field name is stored only at
+// its first value. Nil and empty slices retain the general representation.
 func captureRequest(h http.Header) *requestSnapshot {
 	if len(h) == 0 {
 		return &requestSnapshot{smallHeader: h != nil}
 	}
 	if len(h) <= mediumHeaders {
 		var pairs [mediumHeaders]headerPair
+		var counts [mediumHeaders]uint8
 		n := 0
 		for name, values := range h {
-			if len(values) != 1 {
-				break
+			if len(values) == 0 || len(values) > mediumHeaders-n {
+				return capturePacked(h)
 			}
-			pairs[n] = headerPair{name, values[0]}
-			n++
+			counts[n] = uint8(len(values))
+			pairs[n].name = name
+			for _, value := range values {
+				pairs[n].value = value
+				n++
+			}
 		}
-		if n == len(h) {
-			// Keep the smaller allocation for requests with one or two headers.
-			if n <= inlineHeaders {
-				s := &struct {
-					requestSnapshot
-					storage [inlineHeaders]headerPair
-				}{storage: [inlineHeaders]headerPair(pairs[:inlineHeaders])}
-				s.headers, s.pairCount, s.smallHeader = &s.storage, uint8(n), true
-				return &s.requestSnapshot
-			}
+		var snapshot *requestSnapshot
+		if n <= inlineHeaders {
+			s := &struct {
+				requestSnapshot
+				storage [inlineHeaders]headerPair
+			}{storage: [inlineHeaders]headerPair(pairs[:inlineHeaders])}
+			snapshot = &s.requestSnapshot
+			snapshot.headers = &s.storage
+		} else {
 			s := &struct {
 				requestSnapshot
 				storage [mediumHeaders]headerPair
 			}{storage: pairs}
-			s.headers, s.pairCount, s.smallHeader = &s.storage, uint8(n), true
-			return &s.requestSnapshot
+			snapshot = &s.requestSnapshot
+			snapshot.headers = &s.storage
 		}
+		snapshot.pairCount, snapshot.smallHeader, snapshot.counts = uint8(n), true, counts
+		return snapshot
 	}
+	return capturePacked(h)
+}
+
+func capturePacked(h http.Header) *requestSnapshot {
 	s := new(struct {
 		requestSnapshot
 		storage packedHeaders
@@ -317,9 +328,13 @@ func (execution ExecutionContext) requestView(h http.Header) http.Request {
 	case *packedHeaders:
 		r.Header = headers.headers()
 	}
-	for i, pair := range pairs {
-		values[i] = pair.value
-		r.Header[pair.name] = values[i : i+1 : i+1]
+	for i := 0; i < len(pairs); {
+		end := i + int(s.counts[i])
+		name := pairs[i].name
+		r.Header[name] = values[i:end:end]
+		for ; i < end; i++ {
+			values[i] = pairs[i].value
+		}
 	}
 	if !s.hasURL {
 		r.URL = nil
