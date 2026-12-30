@@ -139,3 +139,81 @@ func TestMixedURIConversionFailure(t *testing.T) {
 		t.Fatalf("HTTP %d %s validations=%d", w.Code, w.Body, counter.count)
 	}
 }
+
+type emptyInput struct{}
+
+type emptyPipe struct{ calls int }
+
+func (p *emptyPipe) Transform(_ context.Context, input any, _ route.ArgumentMetadata) error {
+	_ = input.(*emptyInput)
+	p.calls++
+	return nil
+}
+
+func TestEmptyInputPipeline(t *testing.T) {
+	counter := countValidations(t)
+	pipe := new(emptyPipe)
+	r := route.Of("PUT /items/:id", func(ctx context.Context, _ emptyInput) (string, error) {
+		ex, ok := route.ExecutionFrom(ctx)
+		if !ok || ex.Pattern() != "/items/:id" {
+			t.Fatal("missing execution context")
+		}
+		return ex.Request().URL.Path, nil
+	})
+	r.Pipes = []route.PipeTransform{pipe}
+	h, err := gin.Build("", []route.Route{r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body          string
+		status, calls int
+	}{
+		{"{", 400, 0}, {"{}", 200, 1},
+	} {
+		req := httptest.NewRequest("PUT", "/items/7", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.status || pipe.calls != tc.calls || counter.count != tc.calls || (tc.status == 200 && w.Body.String() != `"/items/7"`) {
+			t.Fatalf("response=%d %s pipe=%d validations=%d", w.Code, w.Body, pipe.calls, counter.count)
+		}
+	}
+}
+
+func TestConcurrentEmptyInputSnapshots(t *testing.T) {
+	type key struct{}
+	r := route.Of("/items/:id", func(ctx context.Context, _ struct{}) (string, error) {
+		ex, ok := route.ExecutionFrom(ctx)
+		if !ok {
+			return "", fmt.Errorf("no execution context")
+		}
+		first := ex.Request()
+		first.Header.Set("X-ID", "mutated")
+		first.URL.Path = "/mutated"
+		next := ex.Request()
+		id := next.Header.Get("X-ID")
+		if next.URL.Path != "/items/"+id || next.Context().Value(key{}) != id {
+			return "", fmt.Errorf("inconsistent request %q", id)
+		}
+		return id, nil
+	})
+	h, err := gin.Build("", []route.Route{r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 64 {
+		wg.Go(func() {
+			id := fmt.Sprint(i)
+			req := httptest.NewRequestWithContext(context.WithValue(t.Context(), key{}, id), "GET", "/items/"+id, nil)
+			req.Header.Set("X-ID", id)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != 200 || w.Body.String() != fmt.Sprintf("%q", id) || req.Header.Get("X-ID") != id || req.URL.Path != "/items/"+id {
+				t.Errorf("id=%s response=%d %s", id, w.Code, w.Body)
+			}
+		})
+	}
+	wg.Wait()
+}
