@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"reflect"
 )
 
@@ -46,19 +47,89 @@ type ExecutionContext struct {
 	reflector *Reflector
 	handler   Target
 	pattern   string
-	request   *http.Request
+	request   *requestSnapshot
 	ctx       context.Context
+}
+
+// Store only the fields exposed by Request. The URL and headers must be
+// copied before guards run, even when no guard ends up reading them.
+type requestSnapshot struct {
+	method, host, remoteAddr, requestURI, proto string
+	major, minor                                int
+	uri                                         url.URL
+	hasURL                                      bool
+	fields                                      []headerField
+	values                                      []string
+}
+
+type headerField struct {
+	name  string
+	count int // -1 preserves nil slices, distinct from empty slices.
+}
+
+// Copy Userinfo too: a caller can overwrite the value through its pointer.
+func snapshotURL(u url.URL) url.URL {
+	if u.User != nil {
+		user := *u.User
+		u.User = &user
+	}
+	return u
+}
+
+// Pack values in field order so each Request needs just one slice copy
+// and no map iteration over the original headers.
+func (s *requestSnapshot) captureHeaders(h http.Header) {
+	if h == nil {
+		return
+	}
+	n := 0
+	for _, values := range h {
+		n += len(values)
+	}
+	s.values = make([]string, 0, n)
+	s.fields = make([]headerField, 0, len(h))
+	for name, values := range h {
+		count := len(values)
+		if values == nil {
+			count = -1
+		}
+		s.fields = append(s.fields, headerField{name, count})
+		s.values = append(s.values, values...)
+	}
+}
+
+func (s *requestSnapshot) headers() http.Header {
+	if s.fields == nil {
+		return nil
+	}
+	h := make(http.Header, len(s.fields))
+	values := make([]string, len(s.values))
+	copy(values, s.values)
+	for _, f := range s.fields {
+		n := f.count
+		if n < 0 {
+			h[f.name] = nil
+			continue
+		}
+		// Appending to one header must not overwrite the next header.
+		h[f.name] = values[:n:n]
+		values = values[n:]
+	}
+	return h
 }
 
 // RequestContext captures request metadata before the first guard runs.
 func (endpoint Route) RequestContext(request *http.Request, pattern string) context.Context {
-	view := http.Request{
-		Method: request.Method, URL: request.URL, Header: request.Header,
-		Host: request.Host, RemoteAddr: request.RemoteAddr, RequestURI: request.RequestURI,
-		Proto: request.Proto, ProtoMajor: request.ProtoMajor, ProtoMinor: request.ProtoMinor,
-		Pattern: pattern, Body: http.NoBody,
+	s := &requestSnapshot{
+		method: request.Method, host: request.Host, remoteAddr: request.RemoteAddr, requestURI: request.RequestURI,
+		proto: request.Proto, major: request.ProtoMajor, minor: request.ProtoMinor,
+		hasURL: request.URL != nil,
 	}
-	execution := ExecutionContext{reflector: endpoint.reflector, handler: endpoint.Handler, pattern: pattern, request: view.Clone(context.Background())}
+	if s.hasURL {
+		s.uri = snapshotURL(*request.URL)
+	}
+	s.captureHeaders(request.Header)
+	execution := ExecutionContext{reflector: endpoint.reflector, handler: endpoint.Handler, pattern: pattern, request: s}
 	return context.WithValue(request.Context(), executionKey{}, execution)
 }
 
@@ -89,7 +160,17 @@ func (execution ExecutionContext) Pattern() string { return execution.pattern }
 // Request returns an independent snapshot with the caller's context, no body
 // and no access to the response writer.
 func (execution ExecutionContext) Request() *http.Request {
-	return execution.request.Clone(execution.ctx)
+	s := execution.request
+	r := http.Request{
+		Method: s.method, Host: s.host, RemoteAddr: s.remoteAddr, RequestURI: s.requestURI,
+		Proto: s.proto, ProtoMajor: s.major, ProtoMinor: s.minor,
+		Pattern: execution.pattern, Body: http.NoBody, Header: s.headers(),
+	}
+	if s.hasURL {
+		u := snapshotURL(s.uri)
+		r.URL = &u
+	}
+	return r.WithContext(execution.ctx)
 }
 
 // WithReflector attaches generated controller and handler metadata at startup.
