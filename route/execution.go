@@ -112,7 +112,7 @@ type requestSnapshot struct {
 	path, query string
 	fullURL     *url.URL
 	hasURL      bool
-	nilHeader   bool
+	smallHeader bool // Non-nil, empty or stored in pairs.
 	pairCount   uint8
 	pairs       *[inlineHeaders]headerPair
 	packed      *packedHeaders
@@ -193,7 +193,7 @@ func (s *packedHeaders) headers() http.Header {
 // field and value allocations. Keep the general representation for repeats.
 func captureRequest(h http.Header) *requestSnapshot {
 	if len(h) == 0 {
-		return &requestSnapshot{nilHeader: h == nil}
+		return &requestSnapshot{smallHeader: h != nil}
 	}
 	if len(h) <= inlineHeaders {
 		var pairs [inlineHeaders]headerPair
@@ -211,6 +211,7 @@ func captureRequest(h http.Header) *requestSnapshot {
 				storage [inlineHeaders]headerPair
 			}{storage: pairs}
 			s.pairs, s.pairCount = &s.storage, uint8(n)
+			s.smallHeader = true
 			return &s.requestSnapshot
 		}
 	}
@@ -269,8 +270,21 @@ func (execution ExecutionContext) Pattern() string { return execution.pattern }
 // Request returns an independent snapshot with the caller's context, no body
 // and no access to the response writer.
 func (execution ExecutionContext) Request() *http.Request {
+	var h http.Header
+	if execution.request.smallHeader {
+		h = make(http.Header)
+	}
+	r := execution.requestView(h)
+	return &r
+}
+
+// Keep Request small enough to inline. Returning by value lets the caller
+// keep both the request and its small header map on the stack for reads
+// such as Request().Header.Get(...). Escaping views still own their data.
+func (execution ExecutionContext) requestView(h http.Header) http.Request {
 	s := execution.request
-	r := new(http.Request).WithContext(execution.ctx)
+	r := *new(http.Request).WithContext(execution.ctx)
+	r.Header = h
 	r.Method, r.Host, r.RemoteAddr = s.method, s.host, s.remoteAddr
 	r.RequestURI, r.Proto = s.requestURI, s.proto.name
 	r.ProtoMajor, r.ProtoMinor = s.proto.major, s.proto.minor
@@ -284,7 +298,6 @@ func (execution ExecutionContext) Request() *http.Request {
 		if s.hasURL {
 			r.URL = &view.uri
 		}
-		r.Header = make(http.Header, s.pairCount)
 		for i, pair := range s.pairs[:s.pairCount] {
 			view.values[i] = pair.value
 			r.Header[pair.name] = view.values[i : i+1 : i+1]
@@ -295,8 +308,6 @@ func (execution ExecutionContext) Request() *http.Request {
 		}
 		if s.packed != nil {
 			r.Header = s.packed.headers()
-		} else if !s.nilHeader {
-			r.Header = make(http.Header)
 		}
 	}
 	if s.fullURL != nil {
