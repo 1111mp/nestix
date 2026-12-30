@@ -22,9 +22,13 @@ type Node struct {
 	GlobalFilter      bool
 	GlobalInterceptor bool
 	New               any
-	Inputs            []int
-	Routes            func(any) []route.Route
-	Metadata          func() []route.Metadata
+	// Direct is an optional generated call for simple request constructors.
+	// New remains the source of type information for graph validation.
+	Direct     func(any, [4]any) any
+	DirectType any // typed nil matching the generated assertion
+	Inputs     []int
+	Routes     func(any) []route.Route
+	Metadata   func() []route.Metadata
 }
 
 func tag(i int) string { return fmt.Sprintf(`name:"nestix%d"`, i) }
@@ -35,7 +39,7 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
-	var needsLookup, hasRequests bool
+	var needsLookup, hasRequests, cloned bool
 	views := make([][]reflect.Type, len(nodes))
 	for i, n := range nodes {
 		t := reflect.TypeOf(n.New)
@@ -53,6 +57,17 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		// only the first result participates in dependency resolution.
 		if t.NumOut() != 1 && (n.Routes != nil || t.NumOut() != 2 || t.Out(1) != reflect.TypeFor[error]()) {
 			return nil, fmt.Errorf("invalid constructor results at node %d", i)
+		}
+		// A replacement may have a different valid signature or a named
+		// function type. Only use the generated assertion on an exact match.
+		if n.Direct != nil && reflect.TypeOf(n.DirectType) != t {
+			if !cloned {
+				nodes = slices.Clone(nodes)
+				cloned = true
+			}
+			nodes[i].Direct = nil
+		} else if n.Direct != nil && (!n.Request || offset != 0 || len(n.Inputs) > 4 || t.NumOut() != 1 || t.Out(0).Kind() != reflect.Pointer) {
+			return nil, fmt.Errorf("invalid direct constructor at node %d", i)
 		}
 		for j, k := range n.Inputs {
 			if k < 0 || k >= i {

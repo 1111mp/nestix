@@ -237,3 +237,26 @@ func TestConcreteOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRequestConstructorReplacement(t *testing.T) {
+	type factory func() *Token
+	graph := generatedNodes()
+	graph[4].New = func() (*Token, error) { return &Token{N: 41}, nil }
+	graph[6].New = factory(func() *Token { return &Token{N: 42} })
+	a, err := start(t.Context(), graph, "instance", "A", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.stop(t)
+	if err := a.check(t.Context(), "user", a.repo.Name); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.seen) != 1 || a.seen[0].Left.Token.N != 41 || a.seen[0].Right.Token.N != 42 {
+		t.Fatal("request constructor replacement missed")
+	}
+	if graph[4].Direct == nil || graph[6].Direct == nil {
+		t.Fatal("modified caller's graph")
+	}
+}

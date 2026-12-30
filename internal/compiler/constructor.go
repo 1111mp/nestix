@@ -107,6 +107,46 @@ func (c *Constructor) expression(q types.Qualifier) (string, error) {
 	return fmt.Sprintf("func(%s)*%s{return &%s{%s}}", strings.Join(params, ","), typ, typ, strings.Join(fields, ",")), nil
 }
 
+// Generate a typed invocation only when every type can safely be named.
+// Keep New as the sole constructor, including when an assembly replaces it.
+// Handwritten factories may expose private types from other packages.
+func (c *Constructor) directCall(q types.Qualifier) string {
+	if len(c.Params) > 4 {
+		return ""
+	}
+	if c.Func != nil {
+		sig := c.Func.Signature()
+		if sig.Params().Len() != len(c.Params) || sig.Results().Len() != 1 {
+			return ""
+		}
+	}
+	visible := func(t types.Type) bool {
+		ptr, ok := t.(*types.Pointer)
+		if !ok {
+			return false
+		}
+		n, ok := ptr.Elem().(*types.Named)
+		return ok && n.Obj().Exported() && n.TypeArgs().Len() == 0 &&
+			(c.Func == nil || n.Obj().Pkg() == c.Func.Pkg())
+	}
+	if !visible(c.Result) {
+		return ""
+	}
+	for _, p := range c.Params {
+		if !visible(p.Type()) {
+			return ""
+		}
+	}
+	var params, args []string
+	for i, p := range c.Params {
+		typ := types.TypeString(p.Type(), q)
+		params = append(params, typ)
+		args = append(args, fmt.Sprintf("deps[%d].(%s)", i, typ))
+	}
+	signature := fmt.Sprintf("func(%s)%s", strings.Join(params, ","), types.TypeString(c.Result, q))
+	return fmt.Sprintf("DirectType:(%[1]s)(nil),Direct:func(fn any,deps [4]any)any{return fn.(%[1]s)(%[2]s)}", signature, strings.Join(args, ","))
+}
+
 func (c *Constructor) signature(sig *types.Signature, name string, provider bool) (*Constructor, error) {
 	results := sig.Results()
 	fallible := provider && results.Len() == 2 && types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())
