@@ -11,7 +11,7 @@ select_impl(){
  impl=Generated
  case "$1" in Gin|Equivalent) bin=first;impl=$1;; esac
 }
-for ((round=0;round<10;round++));do
+for ((round=0;round<15;round++));do
  for ((i=0;i<5;i++));do
  name=${names[$(((round+i)%5))]}
  select_impl "$name"

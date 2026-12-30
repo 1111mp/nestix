@@ -10,7 +10,7 @@ done
 names=(Gin Equivalent original third candidate)
 for name in "${names[@]}";do : > "out/legacy/$name.txt";done
 : > out/legacy/raw.log
-for ((round=0;round<10;round++));do
+for ((round=0;round<15;round++));do
  for ((i=0;i<5;i++));do
  name=${names[$(((round+i)%5))]}
  bin=$name
