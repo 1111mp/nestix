@@ -27,6 +27,9 @@ def build(tmp):
     run("go", "mod", "edit", "-dropreplace=" + MODULE, "-require=" + MODULE + "@" + VERSION)
     run("go", "mod", "tidy")
     Path("nestix.yaml").write_text(f"cliVersion: {VERSION}\ngenerate:\n  layout: modular\n")
+    # Only the entry package compiled with the generated assembly can use TestHandler.
+    shutil.copyfile("testdata/override_test.go", "override_test.go")
+    run(cli, "test")
     run(cli, "build")
     return str(Path("bin", "t56" + EXE).resolve())
 
