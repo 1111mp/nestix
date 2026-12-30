@@ -74,3 +74,13 @@ func (*Controller) Header(ctx context.Context, _ struct{}) (string, error) { ret
 func (*Controller) Read(ctx context.Context, in DTO) (string, error) {
 	return result(in.ID, in.Expand, snapshot(ctx))
 }
+
+// @GET /twice/:id
+func (*Controller) Twice(ctx context.Context, _ struct{}) (string, error) {
+	ex, _ := route.ExecutionFrom(ctx)
+	first := ex.Request().Header.Get("Accept")
+	if first != ex.Request().Header.Get("Accept") {
+		return "", &route.Error{Status: 500}
+	}
+	return first, nil
+}

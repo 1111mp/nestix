@@ -22,6 +22,9 @@ func TestSnapshotVariants(t *testing.T) {
 	} {
 		for _, h := range []http.Header{
 			nil, {}, {"X": nil}, {"X": {}}, {"X": {"a", "b"}}, {"X": {""}},
+			{"X": {"1", "2"}, "Y": {"3"}}, {"X": {"1", "2"}, "Y": {"3", "4"}},
+			{"X": {"1", "2", "3", "4"}}, {"X": {"1", "2", "3", "4"}, "Y": {"5"}},
+			{"X": {"1", "2"}, "Y": {}}, {"X": {"1", "2"}, "Y": nil},
 			{"X": {"1"}, "Y": {"2"}}, {"X": {"1"}, "Y": nil}, {"X": {"1"}, "Y": {"2"}, "Z": {"3"}},
 		} {
 			req := httptest.NewRequest("PATCH", "/x", nil)
@@ -49,12 +52,22 @@ func TestSnapshotVariants(t *testing.T) {
 }
 
 func TestSnapshotAfterHandler(t *testing.T) {
+	for _, accept := range [][]string{{"json"}, {"json", "xml"}} {
+		t.Run(strings.Join(accept, "-"), func(t *testing.T) {
+			testSnapshotAfterHandler(t, accept)
+		})
+	}
+}
+
+func testSnapshotAfterHandler(t *testing.T, accept []string) {
 	type key struct{}
 	parent, cancel := context.WithCancelCause(context.WithValue(t.Context(), key{}, "parent"))
 	defer cancel(nil)
 	req := httptest.NewRequestWithContext(parent, "GET", "/orders?x=1", nil)
 	req.Header.Set("Authorization", "private-token")
-	req.Header.Set("Accept", "json")
+	for _, value := range accept {
+		req.Header.Add("Accept", value)
+	}
 	ctx := route.Route{}.RequestContext(req, "/orders")
 	if strings.Contains(fmt.Sprintf("%v %#v", ctx, ctx), "private-token") {
 		t.Fatal("context exposed headers")
@@ -68,17 +81,19 @@ func TestSnapshotAfterHandler(t *testing.T) {
 	cause := errors.New("finished")
 	cancel(cause)
 	req.Header["Authorization"][0] = "later"
+	req.Header["Accept"][len(accept)-1] = "later"
 	*req.URL = url.URL{}
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
 			r := ex.Request()
-			if r.Context() != child || context.Cause(r.Context()) != cause || r.URL.Path != "/orders" || r.URL.RawQuery != "x=1" || r.Header.Get("Authorization") != "private-token" || r.Header.Get("Accept") != "json" {
+			if r.Context() != child || context.Cause(r.Context()) != cause || r.URL.Path != "/orders" || r.URL.RawQuery != "x=1" || r.Header.Get("Authorization") != "private-token" || !reflect.DeepEqual(r.Header.Values("Accept"), accept) {
 				t.Error("lost captured state")
 				return
 			}
 			r.URL.Path = "/changed"
 			r.Header["Authorization"][0] = "changed"
+			r.Header["Accept"][len(accept)-1] = "changed"
 			r.Header.Add("Accept", "new")
 		})
 	}
