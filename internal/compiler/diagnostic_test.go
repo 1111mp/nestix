@@ -72,3 +72,50 @@ func TestLayoutDICandidates(t *testing.T) {
 		}
 	}
 }
+
+func TestLayoutDIConsumerOwnedInterface(t *testing.T) {
+	const products = `package products
+import app "github.com/1111mp/nestix"
+type Stock interface{ Reserve() }
+type Inventory struct{}
+func (*Inventory) Reserve(){}
+var Module = app.Module{Providers:[]any{Inventory{}}, Exports:[]any{app.Export[%s]()}}
+`
+	const orders = `package orders
+import (
+ app "github.com/1111mp/nestix"
+ "shop.test/store/products"
+)
+type Stock %s
+type SQLite struct { Inventory Stock ` + "`inject:\"\"`" + ` }
+var Module = app.Module{Imports:[]app.Module{products.Module}, Providers:[]any{SQLite{}}}
+`
+	for _, layout := range []string{"single", "modular"} {
+		t.Run(layout, func(t *testing.T) {
+			dir := fixture(t)
+			write(t, dir, "main.go", `package main
+import (
+ app "github.com/1111mp/nestix"
+ "shop.test/store/orders"
+)
+func main(){app.New(orders.Module)}
+`)
+			write(t, dir, "orders/orders.go", fmt.Sprintf(orders, "interface{ Reserve() }"))
+			for _, export := range []string{"*Inventory", "Stock"} {
+				write(t, dir, "products/products.go", fmt.Sprintf(products, export))
+				err := WithAssembly(t.Context(), dir, layout == "modular", nil, func(string, string) error {
+					t.Fatal("structural match crossed module boundary")
+					return nil
+				})
+				const want = "not exported: shop.test/store/orders.Module requires shop.test/store/orders.Stock; use an interface defined in shop.test/store/products or a shared package, export it in shop.test/store/products.Module.Exports and inject that exact type"
+				if err == nil || !strings.Contains(err.Error(), "SQLite.Inventory") || !strings.HasSuffix(err.Error(), want) {
+					t.Fatalf("export %s: %v", export, err)
+				}
+			}
+			write(t, dir, "orders/orders.go", fmt.Sprintf(orders, "= products.Stock"))
+			if err := WithAssembly(t.Context(), dir, layout == "modular", nil, func(string, string) error { return nil }); err != nil {
+				t.Fatalf("injecting the exact exported interface via alias: %v", err)
+			}
+		})
+	}
+}
