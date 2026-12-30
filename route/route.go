@@ -18,7 +18,7 @@ type Route struct {
 	// BeginScope is installed by generated request-scoped graphs only.
 	BeginScope       func(context.Context) (context.Context, func())
 	Response         Response
-	reflector        *Reflector
+	metadata         *endpointMetadata
 	Handler          Target
 	PipeNodes        []int
 	Pipes            []PipeTransform
@@ -47,9 +47,11 @@ func Of[I, O any](path string, fn func(context.Context, I) (O, error)) Route {
 // Method binds a generated method expression without requiring a separate
 // compiler-generated method value wrapper for every endpoint.
 func Method[C, I, O any](path, name string, controller C, fn func(C, context.Context, I) (O, error)) Route {
+	handler := Controller[C]().Handler(name)
 	return Route{
 		Path:     path,
-		Handler:  Controller[C]().Handler(name),
+		Handler:  handler,
+		metadata: &endpointMetadata{handler: handler},
 		NewInput: func() any { return new(I) },
 		Invoke: func(ctx context.Context, input any) (any, error) {
 			return fn(controller, ctx, *input.(*I))

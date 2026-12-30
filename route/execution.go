@@ -37,7 +37,7 @@ func (target Target) Handler(method string) Target {
 // WithHandler associates a generated endpoint with its controller method.
 func (endpoint Route) WithHandler(controller any, method string) Route {
 	endpoint.Handler = controllerTarget(reflect.TypeOf(controller)).Handler(method)
-	return endpoint
+	return endpoint.WithReflector(endpoint.routeReflector())
 }
 
 type executionKey struct{}
@@ -53,15 +53,59 @@ type ExecutionContext struct {
 
 type parentContext interface{ context.Context }
 
+// Generated routes share immutable metadata across requests. Handler is
+// public, so a copied route may have been edited after construction.
+type endpointMetadata struct {
+	handler   Target
+	reflector *Reflector
+}
+
+func (endpoint *Route) routeReflector() *Reflector {
+	if endpoint.metadata == nil {
+		return nil
+	}
+	return endpoint.metadata.reflector
+}
+
+func (endpoint *Route) snapshotMetadata() *endpointMetadata {
+	if endpoint.metadata != nil && endpoint.metadata.handler == endpoint.Handler {
+		return endpoint.metadata
+	}
+	if endpoint.metadata == nil && endpoint.Handler == (Target{}) {
+		return &legacyMetadata
+	}
+	return &endpointMetadata{handler: endpoint.Handler, reflector: endpoint.routeReflector()}
+}
+
+var legacyMetadata endpointMetadata
+
+type protocol struct {
+	name         string
+	major, minor int
+}
+
+var standardProtocols = [...]protocol{
+	{"HTTP/1.0", 1, 0}, {"HTTP/1.1", 1, 1}, {"HTTP/2.0", 2, 0}, {"HTTP/3.0", 3, 0},
+}
+
+func snapshotProtocol(r *http.Request) *protocol {
+	for i := range standardProtocols {
+		p := &standardProtocols[i]
+		if r.ProtoMajor == p.major && r.ProtoMinor == p.minor && r.Proto == p.name {
+			return p
+		}
+	}
+	return &protocol{r.Proto, r.ProtoMajor, r.ProtoMinor}
+}
+
 // Store only the fields exposed by Request. The URL and headers must be
 // copied before guards run, even when no guard ends up reading them.
 type requestSnapshot struct {
 	parentContext
-	reflector                                   *Reflector
-	handler                                     Target
-	pattern                                     string
-	method, host, remoteAddr, requestURI, proto string
-	major, minor                                int
+	metadata                             *endpointMetadata
+	pattern                              string
+	method, host, remoteAddr, requestURI string
+	proto                                *protocol
 
 	// Ordinary origin-form URLs need only Path and RawQuery. Preserve
 	// every field of unusual URLs (including RawPath and ForceQuery).
@@ -69,7 +113,8 @@ type requestSnapshot struct {
 	fullURL     *url.URL
 	hasURL      bool
 	nilHeader   bool
-	pairs       []headerPair
+	pairCount   uint8
+	pairs       *[inlineHeaders]headerPair
 	packed      *packedHeaders
 }
 
@@ -165,7 +210,7 @@ func captureRequest(h http.Header) *requestSnapshot {
 				requestSnapshot
 				storage [inlineHeaders]headerPair
 			}{storage: pairs}
-			s.pairs = s.storage[:n]
+			s.pairs, s.pairCount = &s.storage, uint8(n)
 			return &s.requestSnapshot
 		}
 	}
@@ -182,10 +227,9 @@ func captureRequest(h http.Header) *requestSnapshot {
 func (endpoint Route) RequestContext(request *http.Request, pattern string) context.Context {
 	s := captureRequest(request.Header)
 	s.parentContext = request.Context()
-	s.reflector, s.handler, s.pattern = endpoint.reflector, endpoint.Handler, pattern
+	s.metadata, s.pattern = endpoint.snapshotMetadata(), pattern
 	s.method, s.host, s.remoteAddr = request.Method, request.Host, request.RemoteAddr
-	s.requestURI, s.proto = request.RequestURI, request.Proto
-	s.major, s.minor = request.ProtoMajor, request.ProtoMinor
+	s.requestURI, s.proto = request.RequestURI, snapshotProtocol(request)
 	if u := request.URL; u != nil {
 		s.hasURL = true
 		if *u == (url.URL{Path: u.Path, RawQuery: u.RawQuery}) {
@@ -204,7 +248,7 @@ func ExecutionFrom(ctx context.Context) (ExecutionContext, bool) {
 	if !ok {
 		return ExecutionContext{}, false
 	}
-	return ExecutionContext{reflector: s.reflector, handler: s.handler, pattern: s.pattern, request: s, ctx: ctx}, true
+	return ExecutionContext{reflector: s.metadata.reflector, handler: s.metadata.handler, pattern: s.pattern, request: s, ctx: ctx}, true
 }
 
 // HasHandler reports whether the route supplied a controller and method.
@@ -228,10 +272,10 @@ func (execution ExecutionContext) Request() *http.Request {
 	s := execution.request
 	r := new(http.Request).WithContext(execution.ctx)
 	r.Method, r.Host, r.RemoteAddr = s.method, s.host, s.remoteAddr
-	r.RequestURI, r.Proto = s.requestURI, s.proto
-	r.ProtoMajor, r.ProtoMinor = s.major, s.minor
+	r.RequestURI, r.Proto = s.requestURI, s.proto.name
+	r.ProtoMajor, r.ProtoMinor = s.proto.major, s.proto.minor
 	r.Pattern, r.Body = s.pattern, http.NoBody
-	if len(s.pairs) > 0 {
+	if s.pairs != nil {
 		// One fresh allocation per view, never shared across Request calls.
 		view := new(struct {
 			uri    url.URL
@@ -240,8 +284,8 @@ func (execution ExecutionContext) Request() *http.Request {
 		if s.hasURL {
 			r.URL = &view.uri
 		}
-		r.Header = make(http.Header, len(s.pairs))
-		for i, pair := range s.pairs {
+		r.Header = make(http.Header, s.pairCount)
+		for i, pair := range s.pairs[:s.pairCount] {
 			view.values[i] = pair.value
 			r.Header[pair.name] = view.values[i : i+1 : i+1]
 		}
@@ -265,7 +309,7 @@ func (execution ExecutionContext) Request() *http.Request {
 
 // WithReflector attaches generated controller and handler metadata at startup.
 func (endpoint Route) WithReflector(r *Reflector) Route {
-	endpoint.reflector = r
+	endpoint.metadata = &endpointMetadata{handler: endpoint.Handler, reflector: r}
 	return endpoint
 }
 
