@@ -57,7 +57,7 @@ func (*Orders) Create(_ context.Context, in CreateInput) (string, error) {
 
 三层逐层追加。全部通过后，框架对转换后的 DTO 执行一次标签校验，再将 DTO 值传入控制器。Guard 拒绝或拦截器未调用 `next()` 时，绑定、Pipe 和标签校验都会跳过。没有配置 Pipe 的项目沿用原有绑定和校验流程。
 
-同包的局部 Pipe 可自动构造，支持通过 `inject:""` 字段注入宿主模块可见的依赖。也可以注册工厂。跨包引用如 `@UsePipes shared.Normalize` 使用当前文件的 Go 导入名，并要求对应类型已注册且对宿主模块可见。仅在注释里使用包名无法满足 Go 对导入的使用要求。
+同包的局部 Pipe 可自动构造，支持通过 `inject:""` 字段注入宿主模块可见的依赖。也可以注册工厂。跨包引用如 `@UsePipes shared.Normalize` 使用当前文件的 Go 导入名。未注册的公开非泛型结构体可自动构造。也可以使用[本地类型别名](guards.md#跨包组件)。仅在注释里使用包名无法满足 Go 对导入的使用要求。
 
 ## 输入、并发与错误
 

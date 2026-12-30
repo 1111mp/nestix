@@ -129,7 +129,7 @@ var AppModule = nestix.Module{
 
 ## 哪些依赖需要注册？
 
-这里的 MethodFilter 和 OrderFilter 都不用写入 Providers。同包公开具体结构体可由宿主模块自动构造，同一模块复用。已有唯一可见注册时优先复用它。跨包类型要显式提供并导出，需要自定义工厂时也要注册工厂。
+这里的 MethodFilter 和 OrderFilter 都不用写入 Providers。同包公开具体结构体可由宿主模块自动构造，同一模块复用。已有唯一可见注册时优先复用它。跨包可用[类型别名或限定名](guards.md#跨包组件)自动构造。需要自定义工厂时请注册工厂。
 
 字段依赖仍须由本模块、直接导入模块的导出或全局导出提供。删除 NewPolicy 后生成会失败。模块内的 GlobalFilter 由声明模块解析依赖，相当于 NestJS 的 APP_FILTER。单独设置 Global 只共享导出。
 

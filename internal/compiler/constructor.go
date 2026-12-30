@@ -29,10 +29,15 @@ func (m *Module) constructor(item ast.Expr, provider bool) (*Constructor, error)
 }
 
 func (c *Constructor) automatic(obj *types.TypeName) (*Constructor, error) {
-	p := c.Module.Package
-	if obj == nil || obj.IsAlias() || obj.Pkg() != p.Types || !obj.Exported() {
+	if obj == nil || obj.IsAlias() || obj.Pkg() != c.Module.Package.Types || !obj.Exported() {
 		return nil, fmt.Errorf("expected local exported non-generic struct T{} (no aliases)")
 	}
+	return c.structConstructor(obj)
+}
+
+// The caller validates the declaration's visibility and registration policy.
+func (c *Constructor) structConstructor(obj *types.TypeName) (*Constructor, error) {
+	p := c.Module.Package
 	named, ok := obj.Type().(*types.Named)
 	if !ok || named.TypeParams().Len() != 0 {
 		return nil, fmt.Errorf("expected non-generic named type T{}")

@@ -8,7 +8,7 @@
 
 ## Guard 必须放进 Providers 吗？
 
-**局部使用通常不用注册 Guard。** 在方法或控制器上写 `@UseGuards TokenGuard` 即可。框架优先使用唯一可见的 Provider，否则自动创建宿主包内公开的非泛型结构体。同一模块复用实例。跨包 Guard 必须有可见注册。
+**局部使用通常不用注册 Guard。** 在方法或控制器上写 `@UseGuards TokenGuard` 即可。框架优先使用唯一可见的 Provider，否则自动创建宿主包内公开的非泛型结构体。同一模块复用实例。跨包 Guard 可以使用[本地类型别名](#跨包组件)。
 
 **依赖仍须可见。** 宿主模块可以自己提供依赖，也可以直接导入导出该依赖的模块，或使用全局模块的导出。缺失或仅在其他模块私有时，生成失败，开发服务无法加载这次改动。需要调用自定义构造函数时，将函数放入 Providers，框架不会根据函数名猜测构造函数。
 
@@ -318,16 +318,42 @@ Providers: []any{nestix.GlobalGuard(NewTokenGuard)},
 
 如果再删除提供 Settings 的 Imports 和不再使用的 appconfig 导入，且没有其他可见来源，生成会失败。恢复 Imports 后再启动。模块的 Global 字段控制导出的可见性，不能开启全局认证。
 
+## 跨包组件
+
+假设应用模块路径是 `nestix-app`，Guard 定义在 `internal/guard`。在控制器所在的 users 包新增 `components.go`，原有控制器或方法上的 `// @UseGuards TokenGuard` 保持不变。
+
+~~~go
+package users
+
+import "nestix-app/internal/guard"
+
+type TokenGuard = guard.TokenGuard
+~~~
+
+`@UseInterceptors`、`@UsePipes`、`@UseFilters` 同样适用。如果注解所在文件的 Go 代码已经使用该包，也可以写 `// @UseGuards guard.TokenGuard`，包名按该文件的导入别名解析。只有注释引用会导致 Go 报未使用导入。短名不会在整个项目中搜索。
+
+- 有唯一可见注册时沿用原工厂和作用域。短名有多个候选时，使用别名或限定名区分不同类型。完全相同的类型仍需消除重复来源。
+- 未注册的公开非泛型结构体由消费模块自动创建，`inject:""` 字段只使用该模块可见的依赖。别名和限定名共享同一模块内的构造节点，请求级依赖会传播作用域。
+- 如果应用模块图中的其他模块已注册该具体类型，不能通过别名或限定名重新创建私有实例。请导出并引用可见的组件接口，或使用已有的精确导出。
+
+在 v0.3.0，可在 users 包定义工厂并把 `NewTokenGuard` 加入 `users.Module` 的 `Providers`。直接写 `guard.TokenGuard{}` 不符合本包结构体标记要求。
+
+~~~go
+func NewTokenGuard() *guard.TokenGuard {
+    return &guard.TokenGuard{}
+}
+~~~
+
 ## 实现与注入
 
-- 注解按当前模块的 Provider 结果类型名解析，指针使用基础类型名。支持显式构造、自动构造和模块发现。多个请求共享 Fx 实例，请勿把身份写入实例字段。
+- 注解按当前模块的 Provider 结果类型名解析，指针使用基础类型名。支持显式构造、自动构造和模块发现。默认单例时多个请求共享 Fx 实例，请勿把身份写入实例字段。
 - 跨模块使用直接导入模块导出的具名接口。例见 [CookieSessionGuard](../../examples/08-shop/internal/orders/auth/session.go)。导出接口本身须包含 Guard 方法。找不到可见名称、名称歧义、签名不符时，两种布局都会在生成阶段报告注解位置。
 - 成功时返回原上下文或通过 `context.WithValue` 派生的新上下文，保留取消信号与截止时间。使用包内私有键保存身份，后续 Guard 和控制器从上下文读取。
 - 首个错误会停止整条链，跳过读取请求体、绑定、校验和业务调用，进入[错误处理](errors.md)。示例对未认证返回 401，权限不足返回 403。默认情况下，panic 或返回两个 nil 时返回 500。
 
 ## 与 [NestJS Guards](https://docs.nestjs.com/guards) 对照
 
-NestJS 在局部传入 Guard 类时会自动登记它，构造函数依赖仍须可见。Nestix 对同包结构体提供相同的免注册体验，跨包类型须显式提供。NestJS 的 APP_GUARD 对应 nestix.GlobalGuard，依赖从声明它的模块解析。
+NestJS 在局部传入 Guard 类时会自动登记它，构造函数依赖仍须可见。Nestix 也支持自动构造，跨包时用 Go 类型别名或限定名指定类型。NestJS 的 APP_GUARD 对应 nestix.GlobalGuard，依赖从声明它的模块解析。
 
 Nestix 用返回的 context 传递身份。示例 08 中仅带 Cookie 请求 `/api/orders/open` 会得到 401，携带 demo-guest 的 Bearer 则得到 403。前者要检查凭据类型，后者要检查权限。删除订单还要使用同一次登录取得的 CSRF 令牌。
 

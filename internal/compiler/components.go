@@ -9,7 +9,6 @@ import (
 )
 
 // Qualified references use the annotation file's imports, including aliases.
-// Only an existing visible registration can satisfy a foreign reference.
 func (m *Module) componentType(ref componentRef) (*types.TypeName, error) {
 	prefix, name, qualified := strings.Cut(ref.Name, ".")
 	if !qualified {
@@ -30,8 +29,8 @@ func (m *Module) componentType(ref componentRef) (*types.TypeName, error) {
 			if spec.Name != nil {
 				alias = spec.Name.Name
 			}
-			if alias == prefix {
-				if obj, ok := pkg.Types.Scope().Lookup(name).(*types.TypeName); ok {
+			if alias == prefix && alias != "_" {
+				if obj, ok := pkg.Types.Scope().Lookup(name).(*types.TypeName); ok && obj.Exported() {
 					return obj, nil
 				}
 			}
@@ -49,8 +48,11 @@ func (m *Module) component(ref componentRef, cache componentCache) (*Constructor
 	if err != nil {
 		return nil, nil, err
 	}
-	var candidates []*Constructor
-	var visible types.Type
+	type candidate struct {
+		provider *Constructor
+		visible  types.Type
+	}
+	var candidates []candidate
 	consider := func(t types.Type, c *Constructor) {
 		named, _ := receiver(t)
 		if named == nil {
@@ -64,8 +66,7 @@ func (m *Module) component(ref componentRef, cache componentCache) (*Constructor
 		} else if named.Obj().Name() != ref.Name {
 			return
 		}
-		visible = t
-		candidates = append(candidates, c)
+		candidates = append(candidates, candidate{c, t})
 	}
 	for _, c := range m.Providers {
 		consider(c.Result, c)
@@ -77,13 +78,29 @@ func (m *Module) component(ref componentRef, cache componentCache) (*Constructor
 	}
 	switch len(candidates) {
 	case 0:
-		if obj == nil || obj.Pkg() != m.Package.Types || obj.IsAlias() || strings.Contains(ref.Name, ".") {
-			return nil, nil, fmt.Errorf("missing or invisible provider; register locally or import its exact export")
+		if obj == nil {
+			return nil, nil, fmt.Errorf("missing or invisible provider; register a local factory, import its exact export, or declare a Go alias such as type %s = pkg.%s", ref.Name, ref.Name)
 		}
+		explicit := obj.IsAlias() || obj.Pkg() != m.Package.Types
+		named, ok := types.Unalias(obj.Type()).(*types.Named)
+		if !ok || !named.Obj().Exported() || named.TypeParams().Len() != 0 || types.IsInterface(named) {
+			return nil, nil, fmt.Errorf("missing or invisible provider; import its exact export or reference an exported non-generic struct")
+		}
+		obj = named.Obj()
 		if c := cache[obj]; c != nil {
 			return c, c.Result, nil
 		}
-		c, err := (&Constructor{Module: m, Pos: ref.Pos}).automatic(obj)
+		// Never recreate an invisible registration with a different factory or scope.
+		if explicit {
+			for _, source := range m.known {
+				for _, provider := range source.Providers {
+					if t, _ := receiver(provider.Result); t != nil && types.Identical(t, named) {
+						return nil, nil, fmt.Errorf("missing or invisible provider; %s registered by %s; import its exact export", named, provider.label())
+					}
+				}
+			}
+		}
+		c, err := (&Constructor{Module: m, Pos: ref.Pos}).structConstructor(obj)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -93,13 +110,14 @@ func (m *Module) component(ref componentRef, cache componentCache) (*Constructor
 		cache[obj] = c
 		return c, c.Result, nil
 	case 1:
-		return candidates[0], visible, nil
+		return candidates[0].provider, candidates[0].visible, nil
 	default:
 		var labels []string
 		for _, c := range candidates {
-			labels = append(labels, c.label())
+			labels = append(labels, fmt.Sprintf("%s via %s", c.visible, c.provider.label()))
 		}
-		return nil, nil, fmt.Errorf("ambiguous providers: %s", strings.Join(labels, ", "))
+		slices.Sort(labels)
+		return nil, nil, fmt.Errorf("ambiguous providers: %s; select the exact type with a Go alias or qualified name", strings.Join(labels, ", "))
 	}
 }
 

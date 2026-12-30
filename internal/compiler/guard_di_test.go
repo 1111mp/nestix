@@ -147,6 +147,7 @@ func TestGuardComponentDiagnostics(t *testing.T) {
 		{"security.Cookie", "", "Cookie{},", ""},
 		{"Allowed", "type Allowed = security.Cookie", "", ""},
 		{"security.Hidden", "type Hidden struct{Tenant}", "Hidden{},", "missing or invisible"},
+		{"AliasHidden", "type AliasHidden = security.Hidden", "", "missing or invisible"},
 		{"auth.Cookie", "", "", "unknown qualified type"},
 		{"Broken", "type Broken struct{Tenant; Dep *security.Hidden " + tag + "}", "", "missing provider"},
 		{"MissingDep", "type MissingDep struct{Tenant; Dep *Wrong " + tag + "}", "", "missing provider"},
