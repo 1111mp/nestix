@@ -12,12 +12,12 @@ func generatedNodes() []nestix.NodeV1 {
 		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.NewRepo", New: NewRepo, Inputs: []int{0}},
 		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Service", New: func(d0 Store) *Service { return &Service{Store: d0} }, Inputs: []int{1}},
 		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.NewIdentity", Request: true, New: NewIdentity},
-		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Token", Request: true, New: func() *Token { return &Token{} }, Direct: func(fn any, deps [4]any) any { return fn.(func() *Token)() }},
-		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Left", Request: true, New: func(d0 *Identity, d1 *Token) *Left { return &Left{ID: d0, Token: d1} }, Direct: func(fn any, deps [4]any) any {
+		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Token", Request: true, New: func() *Token { return &Token{} }, DirectType: (func() *Token)(nil), Direct: func(fn any, deps [4]any) any { return fn.(func() *Token)() }},
+		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Left", Request: true, New: func(d0 *Identity, d1 *Token) *Left { return &Left{ID: d0, Token: d1} }, DirectType: (func(*Identity, *Token) *Left)(nil), Direct: func(fn any, deps [4]any) any {
 			return fn.(func(*Identity, *Token) *Left)(deps[0].(*Identity), deps[1].(*Token))
 		}, Inputs: []int{3, 4}},
-		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Token", Request: true, New: func() *Token { return &Token{} }, Direct: func(fn any, deps [4]any) any { return fn.(func() *Token)() }},
-		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Right", Request: true, New: func(d0 *Identity, d1 *Token) *Right { return &Right{ID: d0, Token: d1} }, Direct: func(fn any, deps [4]any) any {
+		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Token", Request: true, New: func() *Token { return &Token{} }, DirectType: (func() *Token)(nil), Direct: func(fn any, deps [4]any) any { return fn.(func() *Token)() }},
+		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Right", Request: true, New: func(d0 *Identity, d1 *Token) *Right { return &Right{ID: d0, Token: d1} }, DirectType: (func(*Identity, *Token) *Right)(nil), Direct: func(fn any, deps [4]any) any {
 			return fn.(func(*Identity, *Token) *Right)(deps[0].(*Identity), deps[1].(*Token))
 		}, Inputs: []int{3, 6}},
 		{Label: "github.com/1111mp/nestix/tests/t51.AppModule.Controller", Request: true, New: func(d0 *Config, d1 *Repo, d2 *Service, d3 *Left, d4 *Right) *Controller {

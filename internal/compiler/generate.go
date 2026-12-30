@@ -214,7 +214,7 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 		fmt.Fprintf(body, "{%sNew:%s,", flag, expr)
 		if plan.request[c] {
 			if call := c.directCall(qualifier); call != "" {
-				fmt.Fprintf(body, "Direct:%s,", call)
+				fmt.Fprintf(body, "%s,", call)
 			}
 		}
 		if u != root {

@@ -143,7 +143,8 @@ func (c *Constructor) directCall(q types.Qualifier) string {
 		params = append(params, typ)
 		args = append(args, fmt.Sprintf("deps[%d].(%s)", i, typ))
 	}
-	return fmt.Sprintf("func(fn any,deps [4]any)any{return fn.(func(%s)%s)(%s)}", strings.Join(params, ","), types.TypeString(c.Result, q), strings.Join(args, ","))
+	signature := fmt.Sprintf("func(%s)%s", strings.Join(params, ","), types.TypeString(c.Result, q))
+	return fmt.Sprintf("DirectType:(%[1]s)(nil),Direct:func(fn any,deps [4]any)any{return fn.(%[1]s)(%[2]s)}", signature, strings.Join(args, ","))
 }
 
 func (c *Constructor) signature(sig *types.Signature, name string, provider bool) (*Constructor, error) {
