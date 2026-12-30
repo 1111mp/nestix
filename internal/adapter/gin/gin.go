@@ -116,10 +116,41 @@ func checkRoutes[T any](kind string, pending map[Endpoint]T) error {
 // Build the chain once per endpoint. Only the result cache is request-local.
 type execution func(context.Context, *gin.Context) (any, error)
 
+// interceptorCall keeps the downstream arguments and cached result together.
+// Like sync.OnceValues, Next replays the original panic on every call.
+type interceptorCall struct {
+	once      sync.Once
+	completed bool
+	cause     any
+	run       execution
+	ctx       context.Context
+	c         *gin.Context
+	value     any
+	err       error
+}
+
+func (call *interceptorCall) next() (any, error) {
+	call.once.Do(func() {
+		defer func() {
+			call.run, call.ctx, call.c = nil, nil, nil
+			if !call.completed {
+				call.cause = recover()
+				panic(call.cause)
+			}
+		}()
+		call.value, call.err = call.run(call.ctx, call.c)
+		call.completed = true
+	})
+	if !call.completed {
+		panic(call.cause)
+	}
+	return call.value, call.err
+}
+
 func wrapInterceptor(intercept route.Interceptor, run execution) execution {
 	return func(ctx context.Context, c *gin.Context) (any, error) {
-		next := sync.OnceValues(func() (any, error) { return run(ctx, c) })
-		return intercept(ctx, next)
+		call := &interceptorCall{run: run, ctx: ctx, c: c}
+		return intercept(ctx, call.next)
 	}
 }
 
