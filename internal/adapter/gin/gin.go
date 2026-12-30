@@ -334,19 +334,44 @@ func execute(initial context.Context, c *gin.Context, guards []route.Guard, run 
 	return
 }
 
+// ReadFrom needs bytes.MinRead free even for the final EOF read. Reuse
+// only fixed-size storage so an oversized request cannot grow the pool.
+const smallJSON = 512
+
+var jsonScratch = sync.Pool{New: func() any { return new([smallJSON + bytes.MinRead]byte) }}
+
 // Bind the body before URI parameters so validation runs once on the
 // complete DTO and the URL takes precedence over any JSON field.
 func bindJSON(c *gin.Context, in any) error {
 	if c.ContentType() != gin.MIMEJSON {
 		return &route.Error{Status: 415, Code: "UNSUPPORTED_MEDIA_TYPE"}
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		return &route.Error{Status: 413, Code: "BODY_TOO_LARGE"}
+	reader := http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	var body []byte
+	var err error
+	if n := c.Request.ContentLength; n > 0 && n <= smallJSON {
+		// Length is only a hint. Read through EOF even if middleware
+		// replaced the body, keeping the same limit and trailing-data checks.
+		scratch := jsonScratch.Get().(*[smallJSON + bytes.MinRead]byte)
+		defer func() {
+			clear(scratch[:])
+			jsonScratch.Put(scratch)
+		}()
+		buf := bytes.NewBuffer(scratch[:0])
+		_, err = buf.ReadFrom(reader)
+		body = buf.Bytes()
+	} else {
+		body, err = io.ReadAll(reader)
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return &route.Error{Status: 413, Code: "BODY_TOO_LARGE"}
+		}
+		return &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
 	}
 	body = bytes.TrimSpace(body)
-	if err != nil || len(body) == 0 || body[0] != '{' || json.Unmarshal(body, in) != nil {
+	if len(body) == 0 || body[0] != '{' || json.Unmarshal(body, in) != nil {
 		return &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
 	}
 	return nil
