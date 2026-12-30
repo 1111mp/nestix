@@ -18,6 +18,7 @@ import (
 	"github.com/1111mp/nestix/internal/launch"
 	"github.com/1111mp/nestix/route"
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/render"
 )
 
 // Build checks registrations before any lifecycle hook starts.
@@ -276,7 +277,14 @@ func writeSuccess(c *gin.Context, v route.Response, out any) {
 		c.Status(status)
 		c.Writer.WriteHeaderNow()
 	default:
-		c.Data(status, "application/json; charset=utf-8", data)
+		// Response.Validate restricts this branch to body-bearing 2xx.
+		// Call the same Gin renderer without boxing Data as render.Render.
+		c.Status(status)
+		body := render.Data{ContentType: "application/json; charset=utf-8", Data: data}
+		if err := body.Render(c.Writer); err != nil {
+			_ = c.Error(err)
+			c.Abort()
+		}
 	}
 }
 

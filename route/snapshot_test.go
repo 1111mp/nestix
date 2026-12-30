@@ -89,3 +89,48 @@ func TestSnapshotAfterHandler(t *testing.T) {
 		t.Fatal("lost WithoutCancel semantics")
 	}
 }
+
+func TestSnapshotProtocolAndEndpointCopies(t *testing.T) {
+	policy, err := route.NewReflector()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := route.Route{}.WithReflector(policy).WithHandler(&orders{}, "List")
+	edited := base
+	edited.Handler = route.Controller[orders]().Handler("Empty")
+	cleared := base
+	cleared.Handler = route.Target{}
+	for _, tc := range []struct {
+		name         string
+		major, minor int
+	}{
+		{"HTTP/1.0", 1, 0}, {"HTTP/1.1", 1, 1}, {"HTTP/2.0", 2, 0}, {"HTTP/3.0", 3, 0},
+		{"HTTP/1.1", 2, 0}, {"CUSTOM", 1, 1}, {"", 0, 0},
+	} {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Proto, req.ProtoMajor, req.ProtoMinor = tc.name, tc.major, tc.minor
+		for _, endpoint := range []route.Route{base, edited, cleared, base.WithHandler(orders{}, "Empty"), base.WithReflector(nil), {Handler: edited.Handler}} {
+			want := endpoint.Handler
+			ctx := endpoint.RequestContext(req, "/")
+			endpoint.Handler = route.Target{}
+			ex, ok := route.ExecutionFrom(ctx)
+			if !ok || ex.Handler() != want {
+				t.Fatalf("handler = %v, want %v", ex.Handler(), want)
+			}
+			r := ex.Request()
+			if r.Proto != tc.name || r.ProtoMajor != tc.major || r.ProtoMinor != tc.minor {
+				t.Fatalf("protocol changed for %+v", tc)
+			}
+		}
+	}
+	for _, endpoint := range []route.Route{base, edited, cleared, base.WithHandler(orders{}, "Empty")} {
+		ex, _ := route.ExecutionFrom(endpoint.RequestContext(&http.Request{}, "/"))
+		if ex.Reflector() != policy {
+			t.Fatal("lost reflector when changing handler")
+		}
+	}
+	ex, _ := route.ExecutionFrom(base.WithReflector(nil).RequestContext(&http.Request{}, "/"))
+	if ex.Reflector() != nil {
+		t.Fatal("stale reflector")
+	}
+}
