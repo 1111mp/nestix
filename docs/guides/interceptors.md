@@ -278,7 +278,7 @@ func (c *Controller) Hello(_ context.Context, in Input) (string, error) {
 }
 ~~~
 
-模块能自动创建同包的 Envelope。启动时它调用 NewFormat，把返回的 *Format 填入带 inject 标签的字段。无需在 main 中手动创建 Envelope。删除 NewFormat 注册且没有其他可见的 *Format 时，生成会失败。
+模块能自动创建同包的 Envelope。跨包时可用[类型别名或限定名](guards.md#跨包组件)指定组件。启动时它调用 NewFormat，把返回的 *Format 填入带 inject 标签的字段。无需在 main 中手动创建 Envelope。删除 NewFormat 注册且没有其他可见的 *Format 时，生成会失败。
 
 把 NewFormat 中的 "data" 改成 "result"，保存后再试。
 

@@ -78,6 +78,12 @@ func TestGuardDiagnostics(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "module.go:15:") || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "@UseGuards") {
 				t.Fatalf("%q: %v", tc.name, err)
 			}
+			if tc.name == "Cookie" && (!strings.Contains(err.Error(), "shop.test/store/auth.Cookie") || !strings.Contains(err.Error(), "shop.test/store/orders.Cookie")) {
+				t.Fatal(err)
+			}
+			if tc.name == "Missing" && !strings.Contains(err.Error(), "type Missing = pkg.Missing") {
+				t.Fatal(err)
+			}
 			if modular && first != err.Error() {
 				t.Fatal("layout mismatch")
 			}
