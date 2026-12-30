@@ -37,6 +37,13 @@ func (m *Module) visibilityHint(t types.Type) string {
 	case 1:
 		source := candidates[0]
 		if slices.Contains(m.scope, source) {
+			// Exporting a consumer-owned interface from its dependency can
+			// introduce a Go import cycle. Keep the contract on the provider
+			// side or in a package both modules can import.
+			if n, ok := types.Unalias(t).(*types.Named); ok && types.IsInterface(n) &&
+				n.Obj().Pkg() == m.Package.Types && source.Package.PkgPath != m.Package.PkgPath {
+				return fmt.Sprintf("not exported: %s requires %s; use an interface defined in %s or a shared package, export it in %s.Exports and inject that exact type", m.ID, t, source.Package.PkgPath, source.ID)
+			}
 			return fmt.Sprintf("not exported: add the exact type %s to %s.Exports for %s", t, source.ID, m.ID)
 		}
 		if source.dynamic != nil || importsModule(source, m, map[*Module]bool{}) {

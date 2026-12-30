@@ -59,3 +59,9 @@ nestix dev
 即使没有使用方，框架也会构造已注册的 Provider。有多个使用方时，启动诊断只展示其中一个直接使用方。可对 `App.Listen` 的返回值使用 `errors.Is` 或 `errors.As` 追溯原始错误。
 
 [应用配置](app-config.md)错误优先显示脱敏后的诊断。自定义构造函数返回的普通错误会显示原文，避免写入密码、令牌或连接串。更多示例见 [Provider 初始化错误](provider-errors.md)和[依赖注入](dependency-injection.md)。
+
+## 消费方和提供方各自声明了同名接口
+
+以 [T56 订单项目](../../tests/t56) 为例，`orders` 已导入 `products`。如果 `orders.SQLite.Inventory` 使用本包新声明的 `orders.Stock`，即使方法完全相同，`products` 导出的 `*products.Inventory` 或 `products.Stock` 都不能满足这个跨模块依赖。让 `products` 反过来导入 `orders` 会形成 Go 包循环引用。
+
+在 `products.Module.Exports` 中注册 `nestix.Export[Stock]()`，将订单字段类型改为 `products.Stock`，再运行 `nestix generate`。需要保留本地名称时，可用类型别名 `type Stock = products.Stock`。双方也可以引用独立共享包中的同一接口。
