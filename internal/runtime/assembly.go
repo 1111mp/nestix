@@ -22,9 +22,12 @@ type Node struct {
 	GlobalFilter      bool
 	GlobalInterceptor bool
 	New               any
-	Inputs            []int
-	Routes            func(any) []route.Route
-	Metadata          func() []route.Metadata
+	// Direct is an optional generated call for simple request constructors.
+	// New remains the source of type information for graph validation.
+	Direct   func(any, [4]any) any
+	Inputs   []int
+	Routes   func(any) []route.Route
+	Metadata func() []route.Metadata
 }
 
 func tag(i int) string { return fmt.Sprintf(`name:"nestix%d"`, i) }
@@ -53,6 +56,9 @@ func Assembly(nodes []Node, routes *[]route.Route, lookup appconfig.Lookup, glob
 		// only the first result participates in dependency resolution.
 		if t.NumOut() != 1 && (n.Routes != nil || t.NumOut() != 2 || t.Out(1) != reflect.TypeFor[error]()) {
 			return nil, fmt.Errorf("invalid constructor results at node %d", i)
+		}
+		if n.Direct != nil && (!n.Request || offset != 0 || len(n.Inputs) > 4 || t.NumOut() != 1 || t.Out(0).Kind() != reflect.Pointer) {
+			return nil, fmt.Errorf("invalid direct constructor at node %d", i)
 		}
 		for j, k := range n.Inputs {
 			if k < 0 || k >= i {

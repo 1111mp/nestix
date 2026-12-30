@@ -212,6 +212,11 @@ func (g *Graph) renderFiles(display *Display, modular bool) (assembly, error) {
 			return nil, err
 		}
 		fmt.Fprintf(body, "{%sNew:%s,", flag, expr)
+		if plan.request[c] {
+			if call := c.directCall(qualifier); call != "" {
+				fmt.Fprintf(body, "Direct:%s,", call)
+			}
+		}
 		if u != root {
 			fmt.Fprint(body, "Inputs:inputs,")
 		} else if len(inputs) > 0 {
