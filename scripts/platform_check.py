@@ -134,10 +134,15 @@ func init() {
 """)
 
 
-def application_pid(output=None):
+def recorded_pid(output=None):
     pid, exe = Path(".process").read_text(encoding="utf-8").split(" ", 1)
     if not pid.isdecimal() or int(pid) <= 1 or (output and not output.samefile(exe)):
         raise RuntimeError((pid, exe, output))
+    return pid
+
+
+def application_pid(output=None):
+    pid = recorded_pid(output)
     if WIN:
         run("powershell.exe", "-NoProfile", "-Command", f"Get-Process -Id {pid} -ErrorAction Stop")
     else:
@@ -435,6 +440,8 @@ def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
         line = expect(diagnostic)
         if "exit status" in line:
             raise RuntimeError(line)
+        if diagnostic == "missing function body" and not re.search(r"main\.go:\d+:\d+:", line):
+            raise RuntimeError(f"missing compiler location: {line}")
         expect(stage + " failed.")
         state = expect(("still running.", "not listening."))
         if previous:
@@ -543,7 +550,21 @@ def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
         with socket.socket() as occupied:
             occupied.bind((HOST, 0))
             occupied.listen()
-            reject(original.replace(f":{port}", f":{occupied.getsockname()[1]}"), "listen")
+            conflict = f"{HOST}:{occupied.getsockname()[1]}"
+            Path(".process").unlink()
+            reject(original.replace(f"{HOST}:{port}", conflict), "listen tcp " + conflict)
+            # init ran even though Listen failed. Check the rejected child too.
+            check_reaped(recorded_pid())
+            with socket.create_connection(occupied.getsockname(), timeout=5) as client:
+                occupied.settimeout(5)
+                conn, peer = occupied.accept()
+                with conn:
+                    if peer != client.getsockname():
+                        raise RuntimeError("occupied listener changed")
+        main.write_text(original)
+        serving(recovered=True)
+        http(port, "clients")
+        print(f"{mode}: bind conflict {conflict} recovered", flush=True)
         reject(original.replace("func main() {", 'func main() { panic("startup fault")'), "before listening")
         reject(original.replace('"log"', '"log"; "time"').replace(
             "func main() {", "func main() { time.Sleep(time.Minute)"), "timed out")
@@ -581,6 +602,27 @@ def check_dev(cli, port, main, original, controller, src, shim, mode, cycles):
         main.write_text(original)
         serving(recovered=True)
         http(port)
+        # Start an edit, then replace it repeatedly while compilation is active.
+        # The canceled worker may or may not reach go build.
+        save(src.replace("@Controller /users", "@Controller /draft"))
+        expect("File changed. Recompiling...")
+        for n in range(12):
+            save(src.replace("@Controller /users", f"@Controller /save{n}"))
+        line = expect(("Discarding result.", "[Ready]", "failed."))
+        if "Discarding result." not in line:
+            raise RuntimeError(f"stale revision published or failed: {line}")
+        line = expect(("[Ready]", "failed."))
+        if "[Ready] Restarted " not in line:
+            raise RuntimeError(line)
+        check_reaped(pid)
+        calls = trace.read_text(encoding="utf-8").splitlines()
+        if len(calls) <= builds:
+            raise RuntimeError("missing final build")
+        builds = len(calls)
+        final = json.loads(calls[-1])
+        pid = application_pid(Path(final[final.index("-o") + 1]))
+        http(port, "save11")
+        print(f"{mode}: final save11 served after discarding draft", flush=True)
     check_reaped(pid)
     if dev_dir.exists() or list(Path(".nestix").glob("stage-*")):
         raise RuntimeError("dev left temporary files")
