@@ -3,7 +3,7 @@ set -euo pipefail
 export GOMAXPROCS=1 GIN_MODE=release GOGC=100 GOMEMLIMIT=off
 cd "$1"
 mkdir -p out
-names=(Gin Equivalent original third candidate)
+names=(Gin Equivalent original fourth candidate)
 for name in "${names[@]}";do : > "out/$name.txt";done
 : > out/raw.log
 select_impl(){
@@ -21,6 +21,6 @@ for ((round=0;round<15;round++));do
  done
 done
 cd out
-benchstat Gin.txt Equivalent.txt original.txt third.txt candidate.txt > stats.txt
-benchstat third.txt candidate.txt > changes.txt
+benchstat Gin.txt Equivalent.txt original.txt fourth.txt candidate.txt > stats.txt
+benchstat fourth.txt candidate.txt > changes.txt
 benchstat Equivalent.txt candidate.txt > gap.txt

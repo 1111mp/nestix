@@ -3,11 +3,11 @@ set -euo pipefail
 export GIN_MODE=release GOMAXPROCS=1 GOGC=100 GOMEMLIMIT=off
 cd "$1"
 mkdir -p out/legacy
-for tree in original first third candidate;do
+for tree in original first fourth candidate;do
  (cd "$tree" && go test -c -o "../$tree.legacy" ./internal/adapter/gin)
  "./$tree.legacy" -test.run='^Test(Comparison|Equivalent)Responses$'
 done
-names=(Gin Equivalent original third candidate)
+names=(Gin Equivalent original fourth candidate)
 for name in "${names[@]}";do : > "out/legacy/$name.txt";done
 : > out/legacy/raw.log
 for ((round=0;round<15;round++));do
@@ -24,5 +24,5 @@ for ((round=0;round<15;round++));do
  done
 done
 cd out/legacy
-benchstat Gin.txt Equivalent.txt original.txt third.txt candidate.txt > stats.txt
-benchstat third.txt candidate.txt > changes.txt
+benchstat Gin.txt Equivalent.txt original.txt fourth.txt candidate.txt > stats.txt
+benchstat fourth.txt candidate.txt > changes.txt
