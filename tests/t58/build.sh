@@ -1,15 +1,16 @@
 #!/bin/bash
-set -eu
+set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 d=$root/tests/t58/testdata
 out=$1
-for pair in original:e71a14b first:3bb5abb candidate:HEAD; do
+for pair in original:e71a14b first:2b47465 second:9ed78fe candidate:HEAD; do
  name=${pair%:*}
  rev=${pair#*:}
  tree=$out/$name
  mkdir -p "$tree/probe"
  git -C "$root" archive "$rev" | tar -x -C "$tree"
  cp "$d/bridge.go" "$tree/"
+ cp "$root/internal/adapter/gin/comparison_test.go" "$d/equivalent_test.go" "$tree/internal/adapter/gin/"
  cp "$d/hooks.go" "$tree/internal/adapter/gin/"
  cp -R "$d/probe/" "$tree/probe/"
  cd "$tree/probe"
