@@ -69,6 +69,11 @@ func (p *projection) bind(dst reflect.Value, values map[string][]string, tag str
 
 func (p *fieldPlan) bind(c *gin.Context, in any) error {
 	dst := reflect.ValueOf(in).Elem()
+	// A zero-field struct has no binding targets. Avoid building the URI
+	// map even on parameterized routes. Pipes and validation still run.
+	if dst.Kind() == reflect.Struct && dst.NumField() == 0 {
+		return nil
+	}
 	p.once.Do(func() { p.init(dst.Type()) })
 	if p.query.typ != nil {
 		values, err := url.ParseQuery(c.Request.URL.RawQuery)
