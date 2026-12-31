@@ -12,13 +12,13 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/1111mp/nestix/internal/launch"
 	"github.com/1111mp/nestix/route"
 	"github.com/gin-gonic/gin"
-	"github.com/gin-gonic/gin/render"
 )
 
 // Build checks registrations before any lifecycle hook starts.
@@ -327,10 +327,16 @@ func writeSuccess(c *gin.Context, v route.Response, out any) {
 		c.Writer.WriteHeaderNow()
 	default:
 		// Response.Validate restricts this branch to body-bearing 2xx.
-		// Call the same Gin renderer without boxing Data as render.Render.
 		c.Status(status)
-		body := render.Data{ContentType: "application/json; charset=utf-8", Data: data}
-		if err := body.Render(c.Writer); err != nil {
+		// Keep both header values request-local. Limit each slice's capacity
+		// so middleware can append to either header independently.
+		h := c.Writer.Header()
+		values := [2]string{"application/json; charset=utf-8", strconv.Itoa(len(data))}
+		if len(h["Content-Type"]) == 0 {
+			h["Content-Type"] = values[:1:1]
+		}
+		h["Content-Length"] = values[1:]
+		if _, err := c.Writer.Write(data); err != nil {
 			_ = c.Error(err)
 			c.Abort()
 		}

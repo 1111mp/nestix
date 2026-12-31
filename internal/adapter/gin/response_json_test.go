@@ -3,8 +3,12 @@ package gin
 import (
 	"bytes"
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/1111mp/nestix/route"
+	"github.com/gin-gonic/gin"
 )
 
 type customJSONResponseString string
@@ -21,6 +25,24 @@ func TestMarshalResponse(t *testing.T) {
 		got, err := marshalResponse(v)
 		if (err == nil) != (e == nil) || !bytes.Equal(got, want) {
 			t.Fatalf("%#v: got %q, %v; want %q, %v", v, got, err, want, e)
+		}
+	}
+}
+
+func TestJSONResponseHeaders(t *testing.T) {
+	for _, contentType := range []string{"", "application/vnd.api+json"} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		h := c.Writer.Header()
+		h.Set("Content-Length", "99")
+		if contentType != "" {
+			h.Set("Content-Type", contentType)
+		} else {
+			contentType = "application/json; charset=utf-8"
+		}
+		writeSuccess(c, route.Response{}, "ok")
+		h.Add("Content-Type", "another")
+		if h.Get("Content-Type") != contentType || h.Get("Content-Length") != "4" {
+			t.Fatalf("unexpected response headers: %v", h)
 		}
 	}
 }
