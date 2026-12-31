@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -32,7 +33,7 @@ func TestStringPlanSources(t *testing.T) {
 	if err := plan.bind(c, &in); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.strings) == 0 || in != (input{"new", "a/b", "", "", "json", "", "json"}) {
+	if len(plan.queryStrings) == 0 || len(plan.paths) == 0 || in != (input{"new", "a/b", "", "", "json", "", "json"}) {
 		t.Fatalf("unexpected result: %+v", in)
 	}
 	c.Request.URL.RawQuery = "q=%zz"
@@ -71,7 +72,7 @@ func TestStringPlanFallback(t *testing.T) {
 	}{}} {
 		var plan fieldPlan
 		plan.init(reflect.TypeOf(v))
-		if len(plan.strings) != 0 {
+		if len(plan.queryStrings)+len(plan.paths) != 0 {
 			t.Fatalf("expected general binding for %T", v)
 		}
 	}
@@ -109,4 +110,35 @@ func TestStringPathAllocations(t *testing.T) {
 	if n != 0 || in.ID != "42" {
 		t.Fatalf("path binding: %v allocations, ID %q", n, in.ID)
 	}
+}
+
+func TestStringQueryMatchesParseQuery(t *testing.T) {
+	type input struct {
+		ID    string `uri:"id"`
+		Q     string `query:"q"`
+		Alias string `query:"q"`
+		Other string `query:"other"`
+	}
+	c := &gin.Context{Request: httptest.NewRequest("GET", "/", nil), Params: gin.Params{{Key: "id", Value: "42"}}}
+	var plan fieldPlan
+	seed := input{"body", "body", "body", "body"}
+	check := func(raw string) {
+		t.Helper()
+		c.Request.URL.RawQuery = raw
+		values, parseErr := url.ParseQuery(raw)
+		got, want := seed, seed
+		if parseErr == nil {
+			want = input{"42", values.Get("q"), values.Get("q"), values.Get("other")}
+		}
+		err := plan.bind(c, &got)
+		if (err == nil) != (parseErr == nil) || got != want {
+			t.Fatalf("%q: got %+v, %v; want %+v, %v", raw, got, err, want, parseErr)
+		}
+	}
+	for _, raw := range []string{"", "q", "q=", "=x", "q=a=b", "q=a+b", "%71=%26%3B", "other=中文", "q=one&q=two", "q=x&other=y", "q=x;y", "%zz=x", "unused=%zz", "q=x&unused=%zz", "q=" + strings.Repeat("a", 62), "q=" + strings.Repeat("a", 63)} {
+		check(raw)
+	}
+	t.Setenv("GODEBUG", "urlmaxqueryparams=1")
+	check("q=x")
+	check("q=x&q=y")
 }
