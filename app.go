@@ -142,17 +142,13 @@ func (a *App) UseFor(method, path string, handlers ...gin.HandlerFunc) {
 // Non-positive limits fail at startup.
 func (a *App) SetJSONBodyLimit(bytes int64) { a.middleware.JSONLimit = &bytes }
 
-// SetJSONBodyLimitFor overrides the limit for one POST or PUT template
+// SetJSONBodyLimitFor overrides the limit for one route template
 // without the global prefix. The limit must be positive.
 func (a *App) SetJSONBodyLimitFor(method, path string, bytes int64) {
-	a.middleware.BodyFor(method, path).Limit = &bytes
-}
-
-// SkipBodyFor disables body reads, media type checks and JSON limits for one
-// POST or PUT template without the global prefix. Only empty or query/URI-only
-// DTOs are eligible. An incompatible route or limit fails at startup.
-func (a *App) SkipBodyFor(method, path string) {
-	a.middleware.BodyFor(method, path).Skip = true
+	if a.middleware.JSONLimits == nil {
+		a.middleware.JSONLimits = make(map[adapter.Endpoint]int64)
+	}
+	a.middleware.JSONLimits[adapter.Endpoint{Method: method, Path: path}] = bytes
 }
 
 // SetErrorMapper configures this app before Listen. The mapper receives

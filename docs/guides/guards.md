@@ -341,7 +341,7 @@ func NewTokenGuard() *guard.TokenGuard {
 - 注解按当前模块的 Provider 结果类型名解析，指针使用基础类型名。支持显式构造、自动构造和模块发现。默认单例时多个请求共享 Fx 实例，请勿把身份写入实例字段。
 - 跨模块使用直接导入模块导出的具名接口。例见 [CookieSessionGuard](../../examples/08-shop/internal/orders/auth/session.go)。导出接口本身须包含 Guard 方法。找不到可见名称、名称歧义、签名不符时，两种布局都会在生成阶段报告注解位置。
 - 成功时返回原上下文或通过 `context.WithValue` 派生的新上下文，保留取消信号与截止时间。使用包内私有键保存身份，后续 Guard 和控制器从上下文读取。
-- 首个错误会停止整条链，跳过读取请求体、绑定、校验和业务调用，进入[错误处理](errors.md)。示例对未认证返回 401，权限不足返回 403。默认情况下，panic 或返回两个 nil 时返回 500。
+- 首个错误会停止整条链，跳过 DTO 绑定、校验和业务调用（JSON 语法和大小已检查），进入[错误处理](errors.md)。示例对未认证返回 401，权限不足返回 403。默认情况下，panic 或返回两个 nil 时返回 500。
 
 ## 与 [NestJS Guards](https://docs.nestjs.com/guards) 对照
 

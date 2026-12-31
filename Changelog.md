@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 支持[配置 JSON 读取上限和无正文接口](docs/guides/binding.md#配置-json-上限和无正文接口)。`SetJSONBodyLimit` 设置全局上限，`SetJSONBodyLimitFor` 按路由覆盖，默认仍为 1 MiB。空输入或仅用查询和路径参数的 POST、PUT 可显式使用 `SkipBodyFor`，跳过正文读取、媒体类型和大小检查。
+- [请求体解析](docs/guides/binding.md#配置-json-上限和无正文接口)按媒体类型处理所有已匹配的 HTTP 方法。空请求无需 Content-Type。JSON 语法和大小在 Guard 前检查，DTO 提取和校验在拦截器的 `next()` 内执行。默认上限 1 MiB，支持 `SetJSONBodyLimit` 和 `SetJSONBodyLimitFor`。
 
 - 支持通过 Go 类型别名或限定名引用[跨包 HTTP 组件](docs/guides/guards.md#跨包组件)。`@UseGuards`、`@UseInterceptors`、`@UsePipes` 和 `@UseFilters` 可在消费模块自动构造未注册的公开非泛型结构体，保留已有可见注册和作用域。缺少短名时提示别名写法，歧义时列出候选类型。
 

@@ -143,13 +143,13 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 ## 响应规则
 
-映射器收到 Guard 拒绝请求时返回的错误，或拦截器链最终返回的错误（包括透传的绑定、校验和控制器错误）。若未配置或返回 `nil`，框架按 `errors.As` 语义查找首个 `*route.Error`。响应只包含 `code`，内容类型为 `application/json; charset=utf-8`。
+映射器收到 JSON 解析错误、Guard 拒绝请求时返回的错误，或拦截器链最终返回的错误（包括透传的绑定、校验和控制器错误）。若未配置或返回 `nil`，框架按 `errors.As` 语义查找首个 `*route.Error`。响应只包含 `code`，内容类型为 `application/json; charset=utf-8`。
 
 | 默认场景 | HTTP 状态 | code |
 | --- | --- | --- |
 | JSON、查询参数、路径参数或校验失败 | 400 | INVALID_ARGUMENT |
-| POST / PUT 读取 JSON 超过[配置上限](binding.md#配置-json-上限和无正文接口)（默认 1 MiB） | 413 | BODY_TOO_LARGE |
-| POST / PUT 需要 JSON 但未使用 application/json | 415 | UNSUPPORTED_MEDIA_TYPE |
+| 读取 JSON 超过[配置上限](binding.md#配置-json-上限和无正文接口)（默认 1 MiB） | 413 | BODY_TOO_LARGE |
+| application/json 显式声明非 UTF-8 字符集 | 415 | UNSUPPORTED_MEDIA_TYPE |
 | 业务错误 | 400–599 | 非空的公开错误码 |
 | 未识别的错误、状态越界或错误码为空 | 500 | INTERNAL |
 

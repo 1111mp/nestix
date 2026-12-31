@@ -67,18 +67,16 @@ func TestMixedBinding(t *testing.T) {
 		{"bool", "notify=bad", body, 400, 0, bad},
 		{"slice", "tag=1&tag=x", body, 400, 0, bad},
 		{"encoding", "tag=%zz", body, 400, 0, bad},
-		{"empty", "", "", 400, 0, bad},
+		{"empty", "", "", 400, 1, bad},
 		{"malformed", "", `{"name":1}`, 400, 0, bad},
 		{"exact", "", limit, 200, 1, ok},
 		{"over", "notify=bad", limit + " ", 413, 0, `{"code":"BODY_TOO_LARGE"}`},
-		{"media", "notify=bad", body, 415, 0, `{"code":"UNSUPPORTED_MEDIA_TYPE"}`},
+		{"sources", "", `{"name":"safe","Notify":"bad","id":false}`, 200, 1, ok},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			counter.count, calls = 0, 0
 			req := httptest.NewRequest("PUT", "/users/u1?"+tc.query, strings.NewReader(tc.body))
-			if tc.status != 415 {
-				req.Header.Set("Content-Type", "application/json")
-			}
+			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, req)
 			wantCalls := 0
@@ -216,4 +214,38 @@ func TestConcurrentEmptyInputSnapshots(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+type decodedInput struct{ called bool }
+
+func (in *decodedInput) UnmarshalJSON([]byte) error {
+	in.called = true
+	return nil
+}
+
+func TestCustomJSONInput(t *testing.T) {
+	r := route.Of("POST /", func(_ context.Context, in decodedInput) (bool, error) {
+		return in.called, nil
+	})
+	h, err := gin.Build("", []route.Route{r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body, want string
+	}{
+		{"", "false"},
+		{"{}", "true"},
+		{"[]", "true"},
+		{"{}[]", `{"code":"INVALID_ARGUMENT"}`},
+	} {
+		req := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
+		req.ContentLength = -1
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Body.String() != tc.want {
+			t.Errorf("body %q: got %s", tc.body, w.Body.String())
+		}
+	}
 }

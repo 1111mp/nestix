@@ -12,45 +12,70 @@ import (
 	"github.com/gin-gonic/gin/binding"
 )
 
-// Skip only unambiguous inputs. Embedded fields may promote JSON fields
-// or decoding methods, and untagged fields can bind by their Go name.
-func paramsOnly(t reflect.Type) bool {
-	if t == nil || t.Kind() != reflect.Struct {
-		return false
-	}
-	ptr := reflect.PointerTo(t)
-	if ptr.Implements(reflect.TypeFor[json.Unmarshaler]()) || ptr.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) {
-		return false
-	}
-	for i := range t.NumField() {
-		f := t.Field(i)
-		if f.Anonymous {
-			return false
-		}
-		if !f.IsExported() {
-			continue
-		}
-		if tag, ok := f.Tag.Lookup("json"); ok && tag != "-" {
-			return false
-		}
-		q, _, _ := strings.Cut(f.Tag.Get("query"), ",")
-		u, _, _ := strings.Cut(f.Tag.Get("uri"), ",")
-		hasQuery, hasURI := q != "" && q != "-", u != "" && u != "-"
-		if hasQuery == hasURI {
-			return false
-		}
-	}
-	return true
-}
-
 // Gin falls back to Go field names for untagged fields. Project disjoint
 // structs so even an explicitly allowed key cannot write a second field.
 // A route has one input type. Cache only its metadata, never request values.
 type fieldPlan struct {
 	once         sync.Once
+	jsonOnce     sync.Once
+	jsonTarget   reflect.Type
 	queryStrings []stringField
 	paths        []stringField
 	query, uri   projection
+}
+
+// A nil target means the DTO has no body arguments. Keep custom decoders
+// and embedded field promotion under encoding/json's control.
+func jsonTarget(ptr reflect.Type) reflect.Type {
+	t := ptr.Elem()
+	if t.Kind() != reflect.Struct || ptr.Implements(reflect.TypeFor[json.Unmarshaler]()) || ptr.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) {
+		return ptr
+	}
+	var fields []reflect.StructField
+	hasBody := false
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.Anonymous {
+			return ptr
+		}
+		if !f.IsExported() || f.Tag.Get("json") == "-" {
+			continue
+		}
+		q, _, _ := strings.Cut(f.Tag.Get("query"), ",")
+		u, _, _ := strings.Cut(f.Tag.Get("uri"), ",")
+		if (q == "" || q == "-") && (u == "" || u == "-") {
+			hasBody = true
+			continue
+		}
+		// Convert the pointer to the same struct layout with URL fields
+		// hidden from JSON. No temporary DTO or copy of field values.
+		if fields == nil {
+			fields = make([]reflect.StructField, t.NumField())
+			for j := range fields {
+				fields[j] = t.Field(j)
+			}
+		}
+		fields[i].Tag = `json:"-"`
+	}
+	if !hasBody {
+		return nil
+	}
+	if fields == nil {
+		return ptr
+	}
+	return reflect.PointerTo(reflect.StructOf(fields))
+}
+
+func (p *fieldPlan) bindJSON(body []byte, in any) error {
+	ptr := reflect.TypeOf(in)
+	p.jsonOnce.Do(func() { p.jsonTarget = jsonTarget(ptr) })
+	if p.jsonTarget == nil {
+		return nil
+	}
+	if p.jsonTarget != ptr {
+		in = reflect.ValueOf(in).Convert(p.jsonTarget).Interface()
+	}
+	return json.Unmarshal(body, in)
 }
 
 // Only built-in strings without binding options can bypass Gin's parsers.

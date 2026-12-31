@@ -101,7 +101,7 @@ curl -i -H 'Content-Type: application/json' -d '{"name":"Ada"}' http://127.0.0.1
 
 ## 动手改一次
 
-把正文换成 {} 仍会得到 400。若得到 415，检查 Content-Type。要让一个字符也通过，把 min=2 改为 min=1 后重试。
+把正文换成 {} 仍会得到 400。正文未生效时，检查 Content-Type 是否为 application/json。要让一个字符也通过，把 min=2 改为 min=1 后重试。
 
 运行中的 `nestix dev` 会在保存源码后自动热更新。未运行 dev 时，可在项目根目录单独执行 `nestix generate` 检查生成结果，它不会启动 HTTP 服务。
 
@@ -131,36 +131,35 @@ curl -i -X PUT -H 'Content-Type: application/json' -d '{"title":"Read"}' 'http:/
 # 200 {"dryRun":false,"id":7,"title":"Read"}
 ~~~
 
-1. POST 和 PUT 默认先解码 JSON 对象，要求 `Content-Type: application/json`，默认上限为 1 MiB（含）。GET 和 DELETE 跳过这一步。
-2. 只有显式声明非空查询名的顶层导出字段接收查询参数。`query:"-"` 禁用查询绑定。`?Title=x` 无法替代正文中的标题。建议给查询字段加 `json:"-"`，以免 JSON 解码阶段因同名值类型不符而失败。
-3. 路径参数最后绑定，覆盖同字段的 JSON 值。建议给路径字段也加 `json:"-"`。同一字段不能同时设置有效的 `query` 和 `uri`，生成时会报告文件和行号，关闭警告也会失败。
+1. 所有已匹配的路由都按请求内容处理 JSON。空请求无需 Content-Type。非空 `application/json` 在 Guard 前检查大小和语法，允许一个对象或数组。即使控制器没有正文字段，非法 JSON 也返回 400，超限返回 413。仅空白、`null`、标量和尾随第二个值都不合法。
+2. Guard 放行后，拦截器的 `next()` 创建 DTO。普通结构体的顶层 `query`、`uri` 字段只从对应 URL 参数取值，同名 JSON 键不会参与解码。其他导出字段按 Go 的 JSON 规则解码，`json:"-"` 排除字段。数组可绑定到匹配的切片；传给需要对象的结构体时返回 400。空结构体和仅有 URL 参数的结构体不做 DTO 反序列化。
+3. 查询参数只写入显式声明非空查询名的顶层导出字段。`query:"-"` 禁用查询绑定。`?Title=x` 无法替代正文中的标题。随后绑定路径参数。同一字段不能同时设置有效的 `query` 和 `uri`。包含嵌入字段或自定义解码方法的 DTO 由 Go 原生解码，然后再绑定 URL 参数。请在这些 DTO 中显式排除 URL 字段，或在自定义解码器中处理来源。
 4. 全部绑定成功后，框架先执行已配置的 [Pipes](pipes.md)，再由 Gin 按 `binding` 标签校验一次。绑定或校验失败时不会调用控制器，默认响应见[错误处理](errors.md)。
 
 查询字段支持基础类型、指针和切片。省略 `dryRun` 时指针为 `nil`，显式传入 `false` 时指针指向 `false`。对于 `Tags []string`，声明 `query:"tag" json:"-"` 后，`?tag=a&tag=b` 按顺序得到 `[]string{"a", "b"}`。嵌套对象不在首版支持范围。
 
 ## 配置 JSON 上限和无正文接口
 
-在 `Listen` 前按需配置。以下示例假设已注册更新任务和发布任务两个接口，路径模板不含全局前缀。
+在 `Listen` 前按需配置。以下示例假设已注册更新任务接口，路径模板不含全局前缀。
 
 ~~~go
 app.SetJSONBodyLimit(2 << 20)
 app.SetJSONBodyLimitFor("PUT", "/tasks/:id", 64 << 10)
-app.SkipBodyFor("POST", "/tasks/:id/publish")
 ~~~
 
-更新任务最多读取 64 KiB，其他需要 JSON 的接口最多读取 2 MiB。上限以字节为单位，按实际读取量计算，包含首尾空白，分块传输也生效。超限返回 413。上限必须为正数，指定的路由必须存在且为 POST 或 PUT。同一路由不能同时跳过正文和单独设置上限，配置错误会导致启动失败。
+更新任务最多读取 64 KiB，其他需要 JSON 的接口最多读取 2 MiB。上限以字节为单位，按实际读取量计算，包含首尾空白，分块传输也生效。超限返回 413。上限必须为正数，指定的路由必须存在，配置错误会导致启动失败。
 
-发布任务只使用路径参数，例如输入为以下类型。
+只使用路径和查询参数的接口无需额外配置。例如以下输入可直接接收 `POST /tasks/7/publish`，无需发送 `{}` 或设置 Content-Type。
 
 ~~~go
 type publishInput struct {
-    ID string `uri:"id" json:"-" binding:"required"`
+    ID string `uri:"id" binding:"required"`
 }
 ~~~
 
-`SkipBodyFor` 让 Nestix 在绑定时完全忽略正文。此时无需发送 `{}` 或 Content-Type。即使客户端发送非法 JSON、错误媒体类型或超大正文，也不会因正文返回 400、415 或 413。需要拦截这些请求时请保留默认行为。JSON 上限只约束框架的 JSON 读取，不能限制中间件读取或整个连接的流量。
+缺少 Content-Type 或类型不匹配时，JSON 解析器跳过正文，继续提取 URL 参数和执行校验。必填正文字段缺失会返回 400。仅支持 UTF-8 JSON，明确声明其他字符集返回 415。JSON 上限不限制其他媒体类型或中间件自行读取的流量。
 
-启动时只允许空结构体或每个导出字段均明确且仅指定一个 `query` 或 `uri` 来源的 DTO。字段的 `json` 标签只能省略或写成 `json:"-"`。含嵌入字段、实现自定义 JSON 或文本解码的 DTO 不可跳过。手写路由请用 `route.Of` 或 `route.Method` 提供类型信息。未配置跳过时，POST 和 PUT 即使使用空结构体也仍要求 JSON 对象。查询、路径、Pipe 和校验的顺序不变。
+与 [NestJS Express](https://docs.nestjs.com/faq/raw-body) 相比，Nestix 在 Gin 中间件之后、已匹配的路由内检查 JSON，以便应用路由上限。不会自动解析 URL 编码表单、解压或转码。解析错误在 Guard 之前产生，拦截器无法短路这些检查。需要提前拒绝请求时使用 [Gin 中间件](middleware.md)。
 
 ## 与 [NestJS Pipes](https://docs.nestjs.com/pipes) 对照
 

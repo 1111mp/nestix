@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"mime"
 	"net/http"
 	"reflect"
 	"slices"
@@ -29,58 +30,13 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 type Endpoint struct{ Method, Path string }
 type Middleware struct {
 	JSONLimit         *int64
-	Bodies            map[Endpoint]*BodyOptions
+	JSONLimits        map[Endpoint]int64
 	Interceptors      []route.Interceptor
 	RouteInterceptors map[Endpoint][]route.Interceptor
 	Guards            []route.Guard
 	Filters           []route.ExceptionFilter
 	Global            gin.HandlersChain
 	Routes            map[Endpoint]gin.HandlersChain
-}
-
-type BodyOptions struct {
-	Limit *int64
-	Skip  bool
-}
-
-func (m *Middleware) BodyFor(method, path string) *BodyOptions {
-	if m.Bodies == nil {
-		m.Bodies = make(map[Endpoint]*BodyOptions)
-	}
-	key := Endpoint{method, path}
-	if m.Bodies[key] == nil {
-		m.Bodies[key] = new(BodyOptions)
-	}
-	return m.Bodies[key]
-}
-
-// Resolve once at registration. Zero disables JSON binding.
-func (o *BodyOptions) resolve(key Endpoint, input reflect.Type, fallback int64) (int64, error) {
-	if key.Method != http.MethodPost && key.Method != http.MethodPut {
-		if o != nil {
-			return 0, errors.New("body options require POST or PUT")
-		}
-		return 0, nil
-	}
-	if o == nil {
-		return fallback, nil
-	}
-	if o.Skip {
-		if o.Limit != nil {
-			return 0, errors.New("cannot set JSON body limit and skip body")
-		}
-		if !paramsOnly(input) {
-			return 0, errors.New("cannot skip body: expected a known empty or query/URI-only DTO")
-		}
-		return 0, nil
-	}
-	if o.Limit == nil {
-		return fallback, nil
-	}
-	if *o.Limit <= 0 {
-		return 0, errors.New("JSON body limit must be positive")
-	}
-	return *o.Limit, nil
 }
 
 // BuildWithMapper captures middleware and the error policy for this engine only.
@@ -110,7 +66,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			return nil, errors.New("JSON body limit must be positive")
 		}
 	}
-	bodies := maps.Clone(mw.Bodies)
+	limits := maps.Clone(mw.JSONLimits)
 	pending := maps.Clone(mw.Routes)
 	pendingInterceptors := maps.Clone(mw.RouteInterceptors)
 	group := engine.Group(prefix)
@@ -134,11 +90,14 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			r.Filters = slices.Concat(mw.Filters, r.Filters)
 		}
 		key := Endpoint{method, path}
-		limit, err := bodies[key].resolve(key, r.InputType(), defaultLimit)
-		if err != nil {
-			return nil, fmt.Errorf("register %s: %w", r.Path, err)
+		limit := defaultLimit
+		if n, ok := limits[key]; ok {
+			if n <= 0 {
+				return nil, fmt.Errorf("register %s: JSON body limit must be positive", r.Path)
+			}
+			limit = n
+			delete(limits, key)
 		}
-		delete(bodies, key)
 		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
 		if err := register(group, method, path, r, mapper, pending[key], chain, limit); err != nil {
@@ -149,7 +108,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			dev.log.Routes[r.Path] = method + " " + group.Group(path).BasePath()
 		}
 	}
-	if err := checkRoutes("body binding", bodies); err != nil {
+	if err := checkRoutes("JSON limit", limits); err != nil {
 		return nil, err
 	}
 	if err := checkRoutes("middleware", pending); err != nil {
@@ -177,7 +136,7 @@ func checkRoutes[T any](kind string, pending map[Endpoint]T) error {
 }
 
 // Build the chain once per endpoint. Only the result cache is request-local.
-type execution func(context.Context, *gin.Context) (any, error)
+type execution func(context.Context, *gin.Context, []byte) (any, error)
 
 // interceptorCall keeps the downstream arguments and cached result together.
 // Like sync.OnceValues, Next replays the original panic on every call.
@@ -187,6 +146,7 @@ type interceptorCall struct {
 	run       execution
 	ctx       context.Context
 	c         *gin.Context
+	body      []byte
 	result    any // returned value when completed, otherwise the recovered panic
 	err       error
 }
@@ -194,13 +154,13 @@ type interceptorCall struct {
 func (call *interceptorCall) next() (any, error) {
 	call.once.Do(func() {
 		defer func() {
-			call.run, call.ctx, call.c = nil, nil, nil
+			call.run, call.ctx, call.c, call.body = nil, nil, nil, nil
 			if !call.completed {
 				call.result = recover()
 				panic(call.result)
 			}
 		}()
-		call.result, call.err = call.run(call.ctx, call.c)
+		call.result, call.err = call.run(call.ctx, call.c, call.body)
 		call.completed = true
 	})
 	if !call.completed {
@@ -210,8 +170,8 @@ func (call *interceptorCall) next() (any, error) {
 }
 
 func wrapInterceptor(intercept route.Interceptor, run execution) execution {
-	return func(ctx context.Context, c *gin.Context) (any, error) {
-		call := &interceptorCall{run: run, ctx: ctx, c: c}
+	return func(ctx context.Context, c *gin.Context, body []byte) (any, error) {
+		call := &interceptorCall{run: run, ctx: ctx, c: c, body: body}
 		return intercept(ctx, call.next)
 	}
 }
@@ -272,11 +232,11 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 		return fmt.Errorf("nil middleware for %s %s", method, path)
 	}
 	var fields fieldPlan
-	run := func(ctx context.Context, c *gin.Context) (any, error) {
+	run := func(ctx context.Context, c *gin.Context, body []byte) (any, error) {
 		in := r.NewInput()
-		if limit > 0 {
-			if err := bindJSON(c, in, limit); err != nil {
-				return nil, err
+		if len(body) > 0 {
+			if err := fields.bindJSON(body, in); err != nil {
+				return nil, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
 			}
 		}
 		if err := fields.bind(c, in); err != nil {
@@ -312,7 +272,7 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			defer release()
 			initial = scoped
 		}
-		ctx, out, err, panicked := execute(initial, c, r.Guards, run, len(r.Filters) != 0)
+		ctx, out, err, panicked := execute(initial, c, limit, r.Guards, run, len(r.Filters) != 0)
 		if c.Writer.Written() {
 			c.Abort()
 			return
@@ -402,7 +362,7 @@ func writeSuccess(c *gin.Context, v route.Response, out any) {
 
 // Recover only the endpoint chain. A panic in a filter, mapper or encoder
 // reaches the outer recovery directly and cannot trigger another dispatch.
-func execute(initial context.Context, c *gin.Context, guards []route.Guard, run execution, filterPanics bool) (ctx context.Context, out any, err error, panicked bool) {
+func execute(initial context.Context, c *gin.Context, limit int64, guards []route.Guard, run execution, filterPanics bool) (ctx context.Context, out any, err error, panicked bool) {
 	ctx = initial
 	// Preserve existing middleware recovery when the route has no filters.
 	if filterPanics {
@@ -412,6 +372,11 @@ func execute(initial context.Context, c *gin.Context, guards []route.Guard, run 
 				panicked = true
 			}
 		}()
+	}
+	var parsed jsonBody
+	defer parsed.release()
+	if err := parsed.parse(c, limit); err != nil {
+		return ctx, nil, err, false
 	}
 	for _, guard := range guards {
 		next, failure := guard.CanActivate(ctx, c.Request.Header)
@@ -423,7 +388,7 @@ func execute(initial context.Context, c *gin.Context, guards []route.Guard, run 
 		}
 		ctx = next
 	}
-	out, err = run(ctx, c)
+	out, err = run(ctx, c, parsed.data)
 	return
 }
 
@@ -433,24 +398,39 @@ const smallJSON = 512
 
 var jsonScratch = sync.Pool{New: func() any { return new([smallJSON + bytes.MinRead]byte) }}
 
-// Bind the body before URI parameters so validation runs once on the
-// complete DTO and the URL takes precedence over any JSON field.
-func bindJSON(c *gin.Context, in any, limit int64) error {
-	if c.ContentType() != gin.MIMEJSON {
+// Keep validated JSON alive through synchronous Next calls. DTO decoding
+// and custom unmarshaling belong to argument extraction, after guards.
+type jsonBody struct {
+	data    []byte
+	scratch *[smallJSON + bytes.MinRead]byte
+}
+
+func (b *jsonBody) release() {
+	if b.scratch != nil {
+		clear(b.scratch[:])
+		jsonScratch.Put(b.scratch)
+	}
+}
+
+func (b *jsonBody) parse(c *gin.Context, limit int64) error {
+	r := c.Request
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil
+	}
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != gin.MIMEJSON {
+		return nil
+	}
+	if charset := params["charset"]; charset != "" && !strings.EqualFold(charset, "utf-8") {
 		return &route.Error{Status: 415, Code: "UNSUPPORTED_MEDIA_TYPE"}
 	}
 	reader := http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	var body []byte
-	var err error
 	if n := c.Request.ContentLength; n > 0 && n <= smallJSON {
 		// Length is only a hint. Read through EOF even if middleware
 		// replaced the body, keeping the same limit and trailing-data checks.
-		scratch := jsonScratch.Get().(*[smallJSON + bytes.MinRead]byte)
-		defer func() {
-			clear(scratch[:])
-			jsonScratch.Put(scratch)
-		}()
-		buf := bytes.NewBuffer(scratch[:0])
+		b.scratch = jsonScratch.Get().(*[smallJSON + bytes.MinRead]byte)
+		buf := bytes.NewBuffer(b.scratch[:0])
 		_, err = buf.ReadFrom(reader)
 		body = buf.Bytes()
 	} else {
@@ -463,9 +443,13 @@ func bindJSON(c *gin.Context, in any, limit int64) error {
 		}
 		return &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
 	}
-	body = bytes.TrimSpace(body)
-	if len(body) == 0 || body[0] != '{' || json.Unmarshal(body, in) != nil {
+	if len(body) == 0 {
+		return nil
+	}
+	body = bytes.TrimLeft(body, " \t\r\n")
+	if len(body) == 0 || (body[0] != '{' && body[0] != '[') || !json.Valid(body) {
 		return &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
 	}
+	b.data = body
 	return nil
 }

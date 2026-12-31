@@ -87,7 +87,7 @@ func TestGuardEarlyExit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			body := &countedBody{}
+			body := strings.NewReader("{}")
 			req := httptest.NewRequest("POST", "/test", body)
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
@@ -96,8 +96,8 @@ func TestGuardEarlyExit(t *testing.T) {
 			if mode == "panic" || mode == "nil" {
 				status, want = 500, `{"code":"INTERNAL"}`
 			}
-			if calls != 1 || body.reads != 0 || w.Code != status || w.Body.String() != want {
-				t.Fatal(calls, body.reads, w.Code, w.Body.String())
+			if calls != 1 || body.Len() != 0 || w.Code != status || w.Body.String() != want {
+				t.Fatal(calls, body.Len(), w.Code, w.Body.String())
 			}
 		})
 	}

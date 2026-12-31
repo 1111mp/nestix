@@ -158,12 +158,12 @@ func TestInterceptorInputBoundary(t *testing.T) {
 		response      string
 		inputs, calls int
 	}{
-		{"short", "{", 200, `"cached"`, 0, 0},
+		{"short", "{}", 200, `"cached"`, 0, 0},
 		{"success", `{"value":7}`, 200, "7", 1, 1},
-		{"malformed", "{", 400, `{"code":"INVALID_ARGUMENT"}`, 1, 0},
+		{"malformed", "{", 400, `{"code":"INVALID_ARGUMENT"}`, 0, 0},
 		{"validation", "{}", 400, `{"code":"INVALID_ARGUMENT"}`, 1, 0},
-		{"media", "{}", 415, `{"code":"UNSUPPORTED_MEDIA_TYPE"}`, 1, 0},
-		{"size", strings.Repeat(" ", 1<<20+1), 413, `{"code":"BODY_TOO_LARGE"}`, 1, 0},
+		{"media", `{"value":7}`, 400, `{"code":"INVALID_ARGUMENT"}`, 1, 0},
+		{"size", strings.Repeat(" ", 1<<20+1), 413, `{"code":"BODY_TOO_LARGE"}`, 0, 0},
 		{"input panic", "{}", 500, `{"code":"INTERNAL"}`, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -181,6 +181,13 @@ func TestInterceptorInputBoundary(t *testing.T) {
 			}
 			a := New(Module{})
 			var observed error
+			parseFailure := tc.name == "malformed" || tc.name == "size"
+			a.UseGuards(guardFunc(func(ctx context.Context, _ http.Header) (context.Context, error) {
+				if parseFailure {
+					t.Fatal("guard ran before JSON parsing")
+				}
+				return ctx, nil
+			}))
 			a.UseInterceptors(func(_ context.Context, next route.Next) (any, error) {
 				if inputs != 0 {
 					t.Fatal("input created before interceptor")
@@ -197,7 +204,7 @@ func TestInterceptorInputBoundary(t *testing.T) {
 			})
 			a.SetErrorMapper(func(err error) *route.Error {
 				mapped++
-				if err != observed || err == nil {
+				if (!parseFailure && err != observed) || err == nil {
 					t.Fatal("mapper did not receive the propagated error")
 				}
 				return nil

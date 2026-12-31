@@ -161,12 +161,13 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 | 顺序 | 阶段 | 可以观察到什么 |
 | --- | --- | --- |
 | 1 | [中间件](middleware.md) | 全局先进入，指定路由随后进入。此时可以写请求 ID 响应头。 |
-| 2 | [Guard](guards.md) | 全局、控制器、方法逐层追加。后续步骤收到检查通过后的上下文。 |
-| 3 | [拦截器](interceptors.md)进入 | 全局在外，路由在内。调用 next 继续。 |
-| 4 | [参数绑定](binding.md) | 按方法和路由配置决定是否读取 JSON，再绑定查询和路径字段，执行 [Pipes](pipes.md) 后统一校验。 |
-| 5 | 控制器 | 调用业务服务，返回结果和错误。 |
-| 6 | 拦截器退出 | 路由先处理返回值，再交给全局。 |
-| 7 | [HTTP 响应](http-response.md) | 写出成功结果或执行[错误映射](errors.md)，随后逐层返回中间件。 |
+| 2 | JSON 解析 | 对匹配的 JSON 检查大小和语法。失败时直接进入错误处理。 |
+| 3 | [Guard](guards.md) | 全局、控制器、方法逐层追加。后续步骤收到检查通过后的上下文。 |
+| 4 | [拦截器](interceptors.md)进入 | 全局在外，路由在内。调用 next 继续。 |
+| 5 | [参数绑定](binding.md) | 提取 DTO 正文字段，再绑定查询和路径字段，执行 [Pipes](pipes.md) 后统一校验。 |
+| 6 | 控制器 | 调用业务服务，返回结果和错误。 |
+| 7 | 拦截器退出 | 路由先处理返回值，再交给全局。 |
+| 8 | [HTTP 响应](http-response.md) | 写出成功结果或执行[错误映射](errors.md)，随后逐层返回中间件。 |
 
 ## 上下文怎样传到 Filter
 
@@ -180,7 +181,7 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 
 | 请求停在哪里 | Filter 收到的上下文 |
 | --- | --- |
-| 第一个 Guard 拒绝或 panic | 路由初始上下文，保留中间件传入的请求 ID，没有认证身份。 |
+| JSON 解析失败、第一个 Guard 拒绝或 panic | 路由初始上下文，保留中间件传入的请求 ID，没有认证身份。 |
 | 认证通过，授权 Guard 拒绝或 panic | 认证 Guard 放行时返回的上下文。即使授权 Guard 同时返回子上下文和错误，也不会传入该子上下文。 |
 | 所有 Guard 通过，拦截器、Pipe 或控制器抛出未恢复的 panic | 最后一个 Guard 放行时返回的上下文，错误为 `route.PanicError{}`。 |
 | 绑定、Pipe、标签校验、控制器或拦截器返回错误 | 同样使用最后一次放行的上下文。Filter 收到的是最外层拦截器最终返回的错误。 |
