@@ -249,3 +249,48 @@ func TestCustomJSONInput(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddedBodySources(t *testing.T) {
+	type BaseProbe struct{ Title string }
+	type input struct {
+		BaseProbe
+		Role string `query:"role"`
+		ID   int    `uri:"id"`
+	}
+	echo := func(_ context.Context, in input) (input, error) { return in, nil }
+	h, err := gin.Build("", []route.Route{route.Of("PUT /", echo), route.Of("PUT /:id", echo)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, body, want string }{
+		{"/", `{"title":"ok","role":"body","id":9}`, `{"Title":"ok","Role":"","ID":0}`},
+		{"/7?role=user", `{"title":"ok","role":false,"id":[]}`, `{"Title":"ok","Role":"user","ID":7}`},
+	} {
+		req := httptest.NewRequest("PUT", tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 200 || w.Body.String() != tc.want {
+			t.Errorf("%s: HTTP %d %s", tc.path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestMixedCustomDecoderRejected(t *testing.T) {
+	type input struct {
+		decodedInput
+		Role string `query:"role" json:"-"`
+	}
+	r := route.Of("POST /", func(_ context.Context, in input) (bool, error) { return in.called, nil })
+	h, err := gin.Build("", []route.Route{r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/?role=user", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 400 || w.Body.String() != `{"code":"INVALID_ARGUMENT"}` {
+		t.Fatalf("HTTP %d %s", w.Code, w.Body.String())
+	}
+}

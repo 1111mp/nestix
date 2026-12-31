@@ -3,6 +3,7 @@ package gin
 import (
 	"encoding"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"reflect"
 	"strings"
@@ -19,32 +20,38 @@ type fieldPlan struct {
 	once         sync.Once
 	jsonOnce     sync.Once
 	jsonTarget   reflect.Type
+	jsonErr      error
 	queryStrings []stringField
 	paths        []stringField
 	query, uri   projection
 }
 
-// A nil target means the DTO has no body arguments. Keep custom decoders
-// and embedded field promotion under encoding/json's control.
-func jsonTarget(ptr reflect.Type) reflect.Type {
+// A nil target means the DTO has no body arguments. Preserve anonymous
+// fields so encoding/json still resolves promotion and name conflicts.
+func jsonTarget(ptr reflect.Type) (reflect.Type, error) {
 	t := ptr.Elem()
-	if t.Kind() != reflect.Struct || ptr.Implements(reflect.TypeFor[json.Unmarshaler]()) || ptr.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) {
-		return ptr
+	if t.Kind() != reflect.Struct {
+		return ptr, nil
 	}
+	custom := ptr.Implements(reflect.TypeFor[json.Unmarshaler]()) || ptr.Implements(reflect.TypeFor[encoding.TextUnmarshaler]())
 	var fields []reflect.StructField
 	hasBody := false
 	for i := range t.NumField() {
 		f := t.Field(i)
-		if f.Anonymous {
-			return ptr
-		}
-		if !f.IsExported() || f.Tag.Get("json") == "-" {
+		if !f.IsExported() && !f.Anonymous {
 			continue
 		}
 		q, _, _ := strings.Cut(f.Tag.Get("query"), ",")
 		u, _, _ := strings.Cut(f.Tag.Get("uri"), ",")
 		if (q == "" || q == "-") && (u == "" || u == "-") {
-			hasBody = true
+			hasBody = hasBody || f.Tag.Get("json") != "-"
+			continue
+		}
+		// A DTO-level decoder controls every field, even those tagged json:"-".
+		if custom {
+			return nil, errors.New("custom DTO decoder cannot be combined with URL fields")
+		}
+		if f.Tag.Get("json") == "-" {
 			continue
 		}
 		// Convert the pointer to the same struct layout with URL fields
@@ -57,20 +64,26 @@ func jsonTarget(ptr reflect.Type) reflect.Type {
 		}
 		fields[i].Tag = `json:"-"`
 	}
-	if !hasBody {
-		return nil
+	if !custom && !hasBody {
+		return nil, nil
 	}
 	if fields == nil {
-		return ptr
+		return ptr, nil
 	}
-	return reflect.PointerTo(reflect.StructOf(fields))
+	// StructOf cannot reliably reproduce unexported embeddings or promoted methods.
+	for _, f := range fields {
+		if f.Anonymous && (!f.IsExported() || f.Type.NumMethod() != 0) {
+			return nil, errors.New("unsupported embedded field in mixed DTO")
+		}
+	}
+	return reflect.PointerTo(reflect.StructOf(fields)), nil
 }
 
 func (p *fieldPlan) bindJSON(body []byte, in any) error {
 	ptr := reflect.TypeOf(in)
-	p.jsonOnce.Do(func() { p.jsonTarget = jsonTarget(ptr) })
+	p.jsonOnce.Do(func() { p.jsonTarget, p.jsonErr = jsonTarget(ptr) })
 	if p.jsonTarget == nil {
-		return nil
+		return p.jsonErr
 	}
 	if p.jsonTarget != ptr {
 		in = reflect.ValueOf(in).Convert(p.jsonTarget).Interface()
