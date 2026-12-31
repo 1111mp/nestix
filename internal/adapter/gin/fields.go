@@ -14,10 +14,10 @@ import (
 // structs so even an explicitly allowed key cannot write a second field.
 // A route has one input type. Cache only its metadata, never request values.
 type fieldPlan struct {
-	once       sync.Once
-	strings    []stringField
-	hasQuery   bool
-	query, uri projection
+	once         sync.Once
+	queryStrings []stringField
+	paths        []stringField
+	query, uri   projection
 }
 
 // Only built-in strings without binding options can bypass Gin's parsers.
@@ -25,11 +25,10 @@ type fieldPlan struct {
 type stringField struct {
 	index int
 	name  string
-	query bool
 }
 
 func (p *fieldPlan) planStrings(t reflect.Type) bool {
-	var fields []stringField
+	var queries, paths []stringField
 	for i := range t.NumField() {
 		f := t.Field(i)
 		if !f.IsExported() || f.Anonymous || f.Type != reflect.TypeFor[string]() {
@@ -49,33 +48,59 @@ func (p *fieldPlan) planStrings(t reflect.Type) bool {
 		if strings.Contains(name, ",") {
 			return false
 		}
-		fields = append(fields, stringField{i, name, query})
-	}
-	p.strings = fields
-	for _, field := range fields {
-		if field.query {
-			p.hasQuery = true
-			break
+		if query {
+			queries = append(queries, stringField{i, name})
+		} else {
+			paths = append(paths, stringField{i, name})
 		}
 	}
-	return len(fields) > 0
+	p.queryStrings, p.paths = queries, paths
+	return len(queries)+len(paths) > 0
+}
+
+func singleQueryPair(raw string) (key, value string, err error) {
+	// ParseQuery counts both "" and a single pair as one parameter.
+	// Preserve Go's configurable parameter limit even on this path.
+	if _, err = url.ParseQuery(""); err != nil {
+		return
+	}
+	key, value, _ = strings.Cut(raw, "=")
+	if key, err = url.QueryUnescape(key); err == nil {
+		value, err = url.QueryUnescape(value)
+	}
+	return
 }
 
 func (p *fieldPlan) bindStrings(c *gin.Context, dst reflect.Value) error {
-	var values url.Values
-	if p.hasQuery {
+	if len(p.queryStrings) > 0 {
+		var key, value string
+		var values url.Values
 		var err error
-		values, err = url.ParseQuery(c.Request.URL.RawQuery)
+		raw := c.Request.URL.RawQuery
+		// Bound the extra scans. Keep lists and invalid separators on ParseQuery.
+		if len(raw) <= 64 && !strings.Contains(raw, "&") && !strings.Contains(raw, ";") {
+			key, value, err = singleQueryPair(raw)
+		} else {
+			values, err = url.ParseQuery(raw)
+		}
 		if err != nil {
 			return err
 		}
-	}
-	for _, f := range p.strings {
-		if f.query {
+		for _, f := range p.queryStrings {
 			// Missing query values clear JSON input. Get takes the first value.
-			dst.Field(f.index).SetString(values.Get(f.name))
-			continue
+			v := ""
+			if values != nil {
+				v = values.Get(f.name)
+			} else if f.name == key {
+				v = value
+			}
+			dst.Field(f.index).SetString(v)
 		}
+	}
+	if len(c.Params) == 0 {
+		return nil
+	}
+	for _, f := range p.paths {
 		// The old URI map kept the last duplicate and left absent fields intact.
 		for i := len(c.Params) - 1; i >= 0; i-- {
 			if param := c.Params[i]; param.Key == f.name {
@@ -144,7 +169,7 @@ func (p *fieldPlan) bind(c *gin.Context, in any) error {
 		return nil
 	}
 	p.once.Do(func() { p.init(dst.Type()) })
-	if len(p.strings) > 0 {
+	if len(p.queryStrings)+len(p.paths) > 0 {
 		return p.bindStrings(c, dst)
 	}
 	if p.query.typ != nil {
