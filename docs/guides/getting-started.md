@@ -94,7 +94,7 @@ curl -i http://127.0.0.1:8080/api/users/self  # 200 {"id":"u1"}
 
 支持 `@GET`、`@POST`、`@PUT`、`@DELETE`。同一路径可按不同方法注册。注解紧贴导出方法，参数为 context.Context 和结构体，返回结果及 error。模板的 [getInput](../../examples/08-shop/internal/users/controller.go) 用 `uri:"id"` 绑定 `/:id`，用 `binding:"required"` 校验必填。方法和控制器路径都以 / 开头。
 
-POST 和 PUT 默认要求 Content-Type 为 application/json，正文为不超过 1 MiB 的 JSON 对象。可[调整上限或为无正文接口跳过读取](binding.md#配置-json-上限和无正文接口)。先解码正文，再绑定显式声明的[查询参数](binding.md)和路径参数，最后校验一次 DTO。查询和路径字段建议加 `json:"-"`。媒体类型错误返回 415，超限返回 413，格式或校验错误返回 400。GET 和 DELETE 绑定查询和路径参数，忽略正文。成功时统一返回 200 和 JSON。完整请求见[任务 CRUD 示例](../../examples/07-rest-api/README.md)。
+POST 和 PUT 要求 Content-Type 为 application/json，正文为不超过 1 MiB 的 JSON 对象。先解码正文，再绑定显式声明的[查询参数](binding.md)和路径参数，最后校验一次 DTO。查询和路径字段建议加 `json:"-"`。媒体类型错误返回 415，超限返回 413，格式或校验错误返回 400。GET 和 DELETE 绑定查询和路径参数，忽略正文。成功时统一返回 200 和 JSON。完整请求见[任务 CRUD 示例](../../examples/07-rest-api/README.md)。
 
 ## 热更新与失败恢复
 
