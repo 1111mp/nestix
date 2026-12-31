@@ -73,13 +73,13 @@ return ctx, nil
 
 框架在依赖者构造前合并策略，注入值和请求读取的是同一实例。原工厂返回的索引保持不变。只要有生成元数据，手写策略也会通过执行上下文在应用内共享，请勿存放秘密。多个 Reflector 工厂、工厂返回 nil、同一目标同一键重复注册都会使 `Listen` 在监听前返回错误，即使两个值相同也不覆盖。
 
-纯手写项目保留原有模块隔离与注入方式，此时 `ex.Reflector()` 返回 nil。详见[执行上下文与角色授权](execution-context.md)及[双布局测试应用](../../internal/compiler/testdata/decorators/main.go)。
+纯手写项目保留原有模块隔离与注入方式，此时 `ex.Reflector()` 返回 nil。详见[执行上下文与角色授权](execution-context.md)及[自定义注解示例](../../examples/21-decorators/main.go)。
 
 ## 独立示例 · [21-decorators](../../examples/21-decorators/README.md)
 
 先用 @Decorator 声明键，再用 @Featured 标记方法。改成 @Featured false 后重试。这里仅展示标记，授权仍需 Guard。
 
-在仓库根目录执行 `python3 examples/run.py 21-decorators` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+在仓库根目录执行 `cd examples/21-decorators && nestix dev` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
 
 ```sh
 go install github.com/1111mp/nestix/cmd/nestix@v0.3.0

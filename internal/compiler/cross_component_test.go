@@ -77,7 +77,7 @@ func TestHTTP(t *testing.T){
  }
 }
 `)
-	checkHTTPAssembly(t, dir, 1)
+	testGenerated(t, dir, true)
 }
 
 func TestCrossComponentReload(t *testing.T) {

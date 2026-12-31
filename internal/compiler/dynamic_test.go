@@ -96,7 +96,7 @@ func TestClient(t *testing.T){
 		t.Run(tc.name, func(t *testing.T) {
 			write(t, dir, "main.go", strings.Replace(mainSrc, "REGISTER", tc.reg, 1))
 			write(t, dir, "main_test.go", strings.Replace(probe, "EXPECTED", tc.host, 1))
-			checkListenAttempts(t, dir, 2)
+			testGenerated(t, dir, false)
 		})
 	}
 }

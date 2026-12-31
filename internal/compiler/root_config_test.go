@@ -77,7 +77,7 @@ func TestParallel(t *testing.T){
  for range 2 {c:=<-orders.Seen;if seen[c.DB.Host]!=c{t.Fatal("not shared")};delete(seen,c.DB.Host)}
 }
 `)
-	checkListenAttempts(t, dir, 2)
+	testGenerated(t, dir, false)
 	var s Snapshot
 	g, err := loadSnapshot(t.Context(), dir, &s)
 	if err != nil || s.Entry == "" {
@@ -122,7 +122,7 @@ func TestUnused(t *testing.T){
  }
 }
 `)
-	checkListenAttempts(t, dir, 0)
+	testGenerated(t, dir, false)
 }
 
 func TestRootConfigDiagnostics(t *testing.T) {

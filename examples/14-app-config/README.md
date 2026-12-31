@@ -16,13 +16,14 @@
 
 ## 直接运行
 
-在仓库根目录执行。脚本在临时副本中启动 nestix dev，按 Ctrl+C 退出。已有匹配的开发环境也可以在示例目录直接执行 `nestix dev`。
+按[示例索引](../README.md)安装匹配的 CLI，在仓库根目录执行以下命令。按 Ctrl+C 停止。
 
 ~~~sh
-python3 examples/run.py 14-app-config
+cd examples/14-app-config
+nestix dev
 ~~~
 
-另开终端执行下面的请求，默认使用 Hello。要复现教程的 Hola，先把本目录的 [.env.example](.env.example) 复制为同目录的 .env，再重新运行脚本。每次修改后重新运行，脚本会重新复制文件。
+另开终端执行下面的请求，默认使用 Hello。要复现教程的 Hola，先把本目录的 [.env.example](.env.example) 复制为同目录的 .env，然后重启 `nestix dev`。
 
 ~~~sh
 curl -i http://127.0.0.1:8080/api/users/Ada
@@ -36,13 +37,13 @@ curl -i http://127.0.0.1:8080/api/orders/Ada
 在第一个终端按 Ctrl+C，再执行下面的命令。重复两个请求，问候语都会变成 Hi，已有的 .env 文件不会改变。
 
 ~~~sh
-HELLO_PREFIX=Hi python3 examples/run.py 14-app-config
+HELLO_PREFIX=Hi nestix dev
 ~~~
 
 再次停止，故意提供空值。
 
 ~~~sh
-HELLO_PREFIX='' python3 examples/run.py 14-app-config
+HELLO_PREFIX='' nestix dev
 ~~~
 
 启动会在监听前失败，诊断包含 Greeting.Prefix 和 required。按 Ctrl+C 后去掉命令前的赋值重新启动即可恢复。修改 .env 后也要重启。删除练习用的 .env 并确保系统未设置 HELLO_PREFIX，两边会使用 Hello。

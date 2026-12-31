@@ -11,7 +11,7 @@
 准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
 nestix new lesson11
 cd lesson11
 ~~~

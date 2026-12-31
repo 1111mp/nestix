@@ -67,7 +67,7 @@ curl -i http://127.0.0.1:8080/api/orders/latest
 
 用 curl 查看状态行和 X-Result 响应头。移除 @HttpCode 后，同一 POST 默认返回 200。示例只演示响应，不保存数据。
 
-在仓库根目录执行 `python3 examples/run.py 23-http-response` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+在仓库根目录执行 `cd examples/23-http-response && nestix dev` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
 
 ```sh
 go install github.com/1111mp/nestix/cmd/nestix@v0.3.0

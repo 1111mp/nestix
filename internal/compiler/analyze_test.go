@@ -11,31 +11,6 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// Run by tests/shop.sh after installing the real framework in a clean module
-// cache. No source overlays, replace directives or workspace are involved.
-func TestStandaloneShop(t *testing.T) {
-	dir := os.Getenv("NESTIX_TEST_SHOP")
-	if dir == "" {
-		t.Skip("run tests/shop.sh for the isolated application")
-	}
-	g, err := Analyze(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	modules, nodes := 3, 3
-	if _, err := os.Stat(filepath.Join(dir, "internal/orders/secure.go")); err == nil {
-		modules, nodes = 4, 10
-	}
-	if len(g.Modules) != modules || len(g.Order) != nodes || g.Root.ID != "shop.test/store.AppModule" {
-		t.Fatalf("unexpected graph: %+v", g)
-	}
-	users, orders := g.Root.Imports[0], g.Root.Imports[1]
-	provider := users.Providers[0]
-	if orders.Imports[0] != users || users.Controllers[0].Inputs[0] != provider || orders.Controllers[0].Inputs[0] != provider || g.Order[0] != provider {
-		t.Fatal("shop controllers must share the users provider node")
-	}
-}
-
 func write(t testing.TB, dir, file, src string) {
 	t.Helper()
 	path := filepath.Join(dir, file)
@@ -58,17 +33,48 @@ func fixture(t testing.TB) string {
 	}
 	dir := t.TempDir()
 	for _, file := range []string{"go.mod", "go.sum"} {
-		data, err := os.ReadFile(filepath.Join(root, "examples/08-shop", file))
+		data, err := os.ReadFile(filepath.Join(root, file))
 		if err != nil {
 			t.Fatal(err)
 		}
 		src := string(data)
 		if file == "go.mod" {
-			src += "\nreplace " + framework + " => " + strconv.Quote(filepath.ToSlash(root)) + "\n"
+			src = strings.Replace(src, "module "+framework, "module shop.test/store", 1)
+			src += "\nrequire " + framework + " v0.0.0\nreplace " + framework + " => " + strconv.Quote(filepath.ToSlash(root)) + "\n"
 		}
 		write(t, dir, file, src)
 	}
 	return dir
+}
+
+type fixtureEntries map[string]*packages.Package
+
+// Load each table in one go/packages call. Each case has its own entry
+// package, so analyze only visits the declarations reachable from that case.
+func loadEntries(t *testing.T, dir string) fixtureEntries {
+	t.Helper()
+	roots, err := packages.Load(&packages.Config{Context: t.Context(), Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly", "-trimpath"}}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := make(fixtureEntries)
+	for _, p := range roots {
+		if p.Name == "main" {
+			entries[strings.TrimPrefix(p.PkgPath, "shop.test/store/")] = p
+		}
+	}
+	return entries
+}
+
+func caseName(i int) string { return "case" + strconv.Itoa(i) }
+
+func (entries fixtureEntries) analyzeCase(t *testing.T, i int) (*Graph, error) {
+	t.Helper()
+	entry := entries[caseName(i)]
+	if entry == nil {
+		t.Fatalf("missing entry for case %d", i)
+	}
+	return analyze(entry)
 }
 
 const prelude = `package main
@@ -88,7 +94,7 @@ var Hidden=app.Module{Providers:[]any{NewService}}
 var Middle=app.Module{Imports:[]app.Module{Users}}
 `
 
-func TestMatrix(t *testing.T) {
+func TestModuleGraph(t *testing.T) {
 	dir := fixture(t)
 	cases := []struct{ name, src, want string }{
 		{"direct", `var Root=app.Module{Imports:[]app.Module{Users,Users},Controllers:[]any{Controller}}`, ""},
@@ -97,9 +103,12 @@ func TestMatrix(t *testing.T) {
  var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, ""},
 		{"unreachable", `var Bad=Factory()
  var Root=app.Module{}`, ""},
-		{"missing", `var Root=app.Module{Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider|hint: |register a local implementation"},
-		{"hidden", `var Root=app.Module{Imports:[]app.Module{Hidden},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider|hint: |not exported|Hidden.Exports"},
-		{"indirect", `var Root=app.Module{Imports:[]app.Module{Middle},Controllers:[]any{Controller}}`, "Controller|Lookup|missing provider"},
+		{"missing", `var Root=app.Module{Controllers:[]any{Controller}}`, "[generation]|Root.Controller|argument[0]|Lookup|missing provider|hint: |register a local implementation"},
+		{"hidden", `var Root=app.Module{Imports:[]app.Module{Hidden},Controllers:[]any{Controller}}`, "Root.Controller|argument[0]|Lookup|missing provider|hint: |not exported|Hidden.Exports"},
+		{"indirect", `var Root=app.Module{Imports:[]app.Module{Middle},Controllers:[]any{Controller}}`, "Root.Controller|argument[0]|Lookup|missing provider|not imported|Users directly to"},
+		{"duplicate", `var Root=app.Module{Providers:[]any{NewService,NewService}}`, "Root.NewService|duplicate registration|service|keep a single registration"},
+		{"ancestor", `var Child=app.Module{Controllers:[]any{Controller}}
+ var Root=app.Module{Imports:[]app.Module{Child},Providers:[]any{NewService},Exports:[]any{app.Export[Lookup]()}}`, "Child.Controller|Lookup|outside scope|separate static module"},
 		{"concrete", `func Use(*service)*int{return nil}
  var Root=app.Module{Imports:[]app.Module{Users},Controllers:[]any{Use}}`, "Use|service|missing provider|hint: |use an exported interface"},
 		{"structural", `func Use(Other)*int{return nil}
@@ -108,12 +117,12 @@ func TestMatrix(t *testing.T) {
 		{"ambiguous", `var Root=app.Module{Providers:[]any{NewService,NewSecond},Exports:[]any{app.Export[Lookup]()}}`, "Export|ambiguous|NewService|NewSecond|hint: |keep one matching provider"},
 		{"twoimports", `var More=app.Module{Providers:[]any{NewSecond},Exports:[]any{app.Export[Lookup]()}}
  var Root=app.Module{Imports:[]app.Module{Users,More},Controllers:[]any{Controller}}`, "Controller|ambiguous|NewService|NewSecond"},
-		{"collision", `var Root=app.Module{Imports:[]app.Module{Users},Providers:[]any{NewSecond},Controllers:[]any{Controller}}`, "Controller|ambiguous|NewService|NewSecond"},
+		{"collision", `var Root=app.Module{Imports:[]app.Module{Users},Providers:[]any{NewSecond},Controllers:[]any{Controller}}`, "Root.Controller|argument[0]|Lookup|ambiguous providers|Users.NewService|Root.NewSecond|keep one matching provider"},
 		{"self", `func Self(Lookup)*service{return nil}
  var Root=app.Module{Providers:[]any{Self}}`, "dependency cycle|Self|Lookup"},
 		{"cycle", `func A(*second)*service{return nil}
  func B(*service)*second{return nil}
- var Root=app.Module{Providers:[]any{A,B}}`, "dependency cycle|Root.A|Root.B|hint: |remove a dependency"},
+ var Root=app.Module{Providers:[]any{A,B}}`, "dependency cycle|Root.A|argument[0]|Root.B|second|service|hint: |remove a dependency"},
 		{"cross", `var Root=app.Module{Imports:[]app.Module{B}}
  var B=app.Module{Imports:[]app.Module{Root}}`, "initialization cycle|Root|B|hint: |break the initialization chain"},
 		{"dynamic", `var Root=Factory()`, "Root|direct reference"},
@@ -140,14 +149,7 @@ func TestMatrix(t *testing.T) {
 	for _, tc := range cases {
 		write(t, dir, tc.name+"/main.go", prelude+tc.src+"\nfunc main(){app.New(Root)}\n")
 	}
-	roots, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly"}}, "./...")
-	if err != nil {
-		t.Fatal(err)
-	}
-	byName := map[string]*packages.Package{}
-	for _, p := range roots {
-		byName[filepath.Base(p.PkgPath)] = p
-	}
+	byName := loadEntries(t, dir)
 	at := regexp.MustCompile(`main\.go:[0-9]+:[0-9]+`)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -347,14 +349,7 @@ func Custom()*Service{return &Service{}}
 		}
 		write(t, dir, tc.name+"/main.go", src+"var Root=app.Module{Providers:[]any{"+decl+"}}\nfunc main(){app.New(Root)}")
 	}
-	pkgs, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly"}}, "./...")
-	if err != nil {
-		t.Fatal(err)
-	}
-	byName := map[string]*packages.Package{}
-	for _, p := range pkgs {
-		byName[filepath.Base(p.PkgPath)] = p
-	}
+	byName := loadEntries(t, dir)
 	pos := regexp.MustCompile(`main\.go:\d+:\d+`)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

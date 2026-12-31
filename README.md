@@ -2,7 +2,7 @@
 
 **A modular Go framework for building HTTP APIs.**
 
-[中文](README.zh-CN.md) · [Get started](#quick-start) · [Application guide (中文)](docs/guides/README.md) · [Examples](examples/README.md) · [Architecture](docs/architecture/README.md) · [Configuration](docs/guides/configuration.md)
+[中文](README.zh-CN.md) · [Get started](#quick-start) · [Application guide (中文)](docs/guides/README.md) · [Examples](examples/README.md) · [Configuration](docs/guides/configuration.md)
 
 Nestix brings the module, controller and provider model familiar to NestJS developers to Go. Organize code by business domain, expose dependencies through Go interfaces and keep request handling in ordinary methods. Nestix checks the module graph and generates the wiring before the application starts. Gin handles HTTP and Uber Fx manages dependency lifecycles.
 
@@ -109,7 +109,7 @@ var Module = nestix.Module{
 Use Go 1.26.4 or later and add the Go binary installation directory (default `$GOPATH/bin`) to your `PATH`. From your projects directory, install the Nestix CLI, create an app and scaffold a users module.
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
 nestix new shop
 cd shop
 nestix g module users
@@ -148,5 +148,24 @@ Use `nestix test` to run application tests and `nestix build` to build an execut
 - [Application guide](docs/guides/README.md) · [Request lifecycle](docs/guides/request-lifecycle.md) (Chinese)
 
 - [Build your first API](docs/guides/getting-started.md) (Chinese) covers installation, adding routes and testing.
-- [Sixteen runnable examples](examples/README.md) progress from a single handler to a [REST API](examples/07-rest-api/README.md) and a [multi-module application](examples/08-shop/README.md).
-- Working on Nestix itself? Run `make check` for framework checks and `make examples` for end-to-end HTTP tests.
+- [24 runnable examples](examples/README.md) progress from a single handler to a [REST API](examples/07-rest-api/README.md) and a [multi-module application](examples/08-shop/README.md).
+
+## Contributing to the framework
+
+Run these commands from the repository root. [PR checks](.github/workflows/pr-checks.yml) run on Linux for PRs targeting `dev`. See the workflow for tool versions.
+Go checks are skipped only when the entire PR changes just the root READMEs, Changelog.md or Markdown files under docs/ and examples/.
+
+| Command | Purpose |
+| --- | --- |
+| `go test ./...` | Run tests in the root module. For compiler changes, start with `go test ./internal/compiler/...`. |
+| `go test -race ./...` | Run the suite with data race detection on executed paths. Use after concurrency changes. |
+| `go vet ./...` | Check for mistakes such as format mismatches and copied locks without running tests. |
+| `gofmt -l .` | List unformatted Go files. CI limits this check to tracked Go files. |
+| `go mod tidy -diff` | Show required module file changes without writing them. |
+| `go mod verify` | Detect changes to downloaded modules in the local cache. |
+| `golangci-lint run ./...` | Flag unused code, ineffective assignments and other issues. |
+| `go build -o nestix ./cmd/nestix` | Build the CLI, then run `./nestix --help` to verify the entry point. |
+
+Each example has its own `go.mod`, so root module tests skip it. After editing an example, run `nestix dev` in its directory and try the requests in its README.
+
+Run `go test -run '^$' -bench=. -benchmem ./...` on demand to skip ordinary tests and compare time, bytes allocated and allocations per operation. Benchmarks do not gate PRs. [Release checks](.github/workflows/release.yml) also run `govulncheck ./...` for known vulnerabilities and verify builds and tests on Linux, macOS and Windows.

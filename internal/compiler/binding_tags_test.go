@@ -23,9 +23,13 @@ func (*Controller) Update(context.Context,Input)(string,error){return "",nil}
 var Root=app.Module{Controllers:[]any{Controller{}}}
 func main(){app.New(Root)}
 `
-	for _, query := range []string{"q,omitempty", "-", "", ",omitempty"} {
-		write(t, dir, "main.go", strings.Replace(src, "q,omitempty", query, 1))
-		g, err := Analyze(dir)
+	queries := []string{"q,omitempty", "-", "", ",omitempty"}
+	for i, query := range queries {
+		write(t, dir, caseName(i)+"/main.go", strings.Replace(src, "q,omitempty", query, 1))
+	}
+	entries := loadEntries(t, dir)
+	for i, query := range queries {
+		g, err := entries.analyzeCase(t, i)
 		if err != nil {
 			t.Fatal(err)
 		}

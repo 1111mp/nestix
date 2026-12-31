@@ -1,11 +1,8 @@
 package compiler
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"golang.org/x/tools/go/packages"
 )
 
 func TestRoutes(t *testing.T) {
@@ -57,14 +54,7 @@ func TestRoutes(t *testing.T) {
 	const excluded = "package main\n// @POTS /bad\nfunc (*controller) Bad(){}\n"
 	write(t, dir, "valid/ignored_test.go", excluded)
 	write(t, dir, "valid/ignored.go", "//go:build ignore\n\n"+excluded)
-	roots, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly"}}, "./...")
-	if err != nil {
-		t.Fatal(err)
-	}
-	byName := map[string]*packages.Package{}
-	for _, p := range roots {
-		byName[filepath.Base(p.PkgPath)] = p
-	}
+	byName := loadEntries(t, dir)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p := byName[tc.name]

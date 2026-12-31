@@ -11,14 +11,27 @@ import (
 func pipeFixture(t *testing.T) string {
 	t.Helper()
 	dir := fixture(t)
-	for _, file := range []string{"main.go", "main_test.go", "orders/module.go"} {
-		write(t, dir, file, readSource(t, filepath.Join("testdata/pipes", file)))
-	}
+	write(t, dir, "main.go", guardRoot)
+	write(t, dir, "orders/module.go", `package orders
+import (
+"context";app "github.com/1111mp/nestix";"github.com/1111mp/nestix/route")
+type Limit struct{}
+func NewLimit()*Limit{return &Limit{}}
+type Parse struct{ Limit *Limit `+"`inject:\"\"`"+` }
+func (*Parse) Transform(ctx context.Context,v any,m route.ArgumentMetadata)error{return nil}
+type Trim struct{}
+func (*Trim) Transform(context.Context,any,route.ArgumentMetadata)error{return nil}
+type Upper struct{Trim}
+type Guard struct{}
+var Module=app.Module{Providers:[]any{NewLimit},Controllers:[]any{Controller{}}}
+// @Controller /r
+// @UsePipes Trim, Upper
+type Controller struct{}
+// @GET /list
+// @UsePipes Parse
+func (*Controller) List(context.Context,struct{})(string,error){return "",nil}
+`)
 	return dir
-}
-
-func TestLayoutPipes(t *testing.T) {
-	checkHTTPAssembly(t, pipeFixture(t), 1)
 }
 
 func TestPipeDiagnostics(t *testing.T) {
@@ -27,7 +40,7 @@ func TestPipeDiagnostics(t *testing.T) {
 	src := readSource(t, filepath.Join(dir, file))
 	for _, tc := range []struct{ name, old, new, at, want string }{
 		{"typo", "@UsePipes Parse", "@UsePipe Parse", "@UsePipe Parse", "unsupported annotation"},
-		{"empty", "@UsePipes Parse", "@UsePipes", "@UsePipes", "invalid @UsePipes"},
+		{"empty", "@UsePipes Parse", "@UsePipes", "@UsePipes\n", "invalid @UsePipes"},
 		{"missing", "@UsePipes Trim, Upper", "@UsePipes Trimm", "@UsePipes Trimm", "missing or invisible provider"},
 		{"type", "@UsePipes Parse", "@UsePipes Guard", "@UsePipes Guard", "does not implement route.PipeTransform"},
 		{"signature", "m route.ArgumentMetadata", "m *route.ArgumentMetadata", "@UsePipes Parse", "does not implement route.PipeTransform"},
@@ -39,7 +52,8 @@ func TestPipeDiagnostics(t *testing.T) {
 			edited := strings.Replace(src, tc.old, tc.new, 1)
 			if tc.name == "hidden" {
 				write(t, dir, "shared/module.go", `package shared
-import ("context"; app "github.com/1111mp/nestix"; "github.com/1111mp/nestix/route")
+import (
+"context"; app "github.com/1111mp/nestix"; "github.com/1111mp/nestix/route")
 type Hidden struct{}
 func (*Hidden) Transform(context.Context,any,route.ArgumentMetadata)error{return nil}
 var Module=app.Module{Providers:[]any{Hidden{}}}
@@ -114,10 +128,15 @@ func checkAnnotationCache(t *testing.T, setup func(*testing.T) string, old, repl
 				if (prior == key) != (edit == "main.go") {
 					t.Fatalf("unexpected digest after %q", edit)
 				}
-				if _, err = publishFiles(t.Context(), dir, files, os.DevNull, modular); err != nil {
-					t.Fatal(err)
+				// An unrelated edit must reuse the existing assembly without republishing.
+				if key != prior {
+					if _, err = publishFiles(t.Context(), dir, files, os.DevNull, modular); err != nil {
+						t.Fatal(err)
+					}
 				}
-				if readCache(dir, key, modular) == nil || edit == file && readCache(dir, prior, modular) != nil {
+				current := Snapshot{Digest: key, AssemblyVersion: assemblyVersion}
+				stale := Snapshot{Digest: key, AssemblyVersion: assemblyVersion - 1}
+				if current.cachedFiles(dir, modular) == nil || stale.cachedFiles(dir, modular) != nil || edit == file && readCache(dir, prior, modular) != nil {
 					t.Fatal("stale annotation cache")
 				}
 				prior = key

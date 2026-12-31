@@ -127,20 +127,24 @@ func TestFilters(t *testing.T){
  check(x,"one","mapper","x method controller last instance dynamic x-static mapper")
 }
 `)
-	checkHTTPAssembly(t, dir, 2)
+	testGenerated(t, dir, true)
 }
 
 func TestFilterDiagnostics(t *testing.T) {
-	dir := guardFixture(t)
-	for _, tc := range []struct{ ref, providers, want string }{
+	dir := authFixture(t)
+	cases := []struct{ ref, providers, want string }{
 		{"Tenant", "", "does not implement route.ExceptionFilter"},
 		{"Hidden", "", "missing or invisible"},
 		{"Wrong,", "", "invalid @UseFilters"},
 		{"Wrong", "app.GlobalFilter(Wrong{}),", "GlobalFilter:"},
-	} {
+	}
+	for i, tc := range cases {
 		src := strings.NewReplacer("COMMON", "// @UseFilters "+tc.ref, "METHOD", "//", "Wrong{}},Controllers", tc.providers+"},Controllers").Replace(guardModule)
-		write(t, dir, "orders/module.go", src)
-		g, err := Analyze(dir)
+		writeOrderCase(t, dir, i, src)
+	}
+	entries := loadEntries(t, dir)
+	for i, tc := range cases {
+		g, err := entries.analyzeCase(t, i)
 		for _, modular := range []bool{false, true} {
 			result := err
 			if result == nil {

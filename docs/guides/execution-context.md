@@ -73,13 +73,13 @@ func (g *RoleGuard) CanActivate(ctx context.Context, _ http.Header) (context.Con
 
 例如布尔键合并一个显式 false 得到 `[]bool{false}, true`。所有目标都缺失或未传目标时，合并返回结果类型的零值和 `false`，即 `nil, false`。显式声明 nil 列表则可得到 `nil, true`。
 
-[双布局授权测试应用](../../internal/compiler/testdata/authorization/orders/module.go) 展示了模块注入、方法覆盖和异常处理。测试用请求头模拟身份，仅用于测试。
+[执行上下文示例](../../examples/19-execution-context/main.go) 展示了如何读取请求头。
 
 ## 独立示例 · [19-execution-context](../../examples/19-execution-context/README.md)
 
 读取请求头中的追踪编号。修改请求头再试一次，观察返回值变化。追踪编号只用于关联日志，不能作为身份证明。
 
-在仓库根目录执行 `python3 examples/run.py 19-execution-context` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+在仓库根目录执行 `cd examples/19-execution-context && nestix dev` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
 
 ```sh
 go install github.com/1111mp/nestix/cmd/nestix@v0.3.0

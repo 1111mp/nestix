@@ -10,21 +10,25 @@ func TestInterceptorSnapshot(t *testing.T) {
 }
 
 func TestInterceptorDiagnostics(t *testing.T) {
-	dir := guardFixture(t)
-	for _, tc := range []struct{ ref, provider, want string }{
+	dir := authFixture(t)
+	cases := []struct{ ref, provider, want string }{
 		{"auth.Hidden", "", "missing or invisible"},
 		{"Local", "", "Local.Dep"},
 		{"Tenant", "", "does not implement route.HTTPInterceptor"},
 		{"Tenant,", "", "invalid @UseInterceptors"},
 		{"Tenant", "app.GlobalInterceptor(Wrong{}),", "GlobalInterceptor:"},
 		{"Tenant", "app.GlobalInterceptor(Local{}),", "Local.Dep"},
-	} {
+	}
+	for i, tc := range cases {
 		src := strings.NewReplacer("COMMON", "// @UseInterceptors "+tc.ref, "METHOD", "//", "Wrong{}},Controllers", tc.provider+"},Controllers", `"net/http"`, `"net/http"; "github.com/1111mp/nestix/route"`).Replace(guardModule) + `
 type Local struct{ Dep *auth.Hidden ` + "`inject:\"\"`" + `}
 func (*Local) Intercept(context.Context,route.Next)(any,error){return nil,nil}
 `
-		write(t, dir, "orders/module.go", src)
-		g, err := Analyze(dir)
+		writeOrderCase(t, dir, i, src)
+	}
+	entries := loadEntries(t, dir)
+	for i, tc := range cases {
+		g, err := entries.analyzeCase(t, i)
 		for _, modular := range []bool{false, true} {
 			result := err
 			if result == nil {

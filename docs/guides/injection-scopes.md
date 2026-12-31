@@ -63,7 +63,7 @@ var Module = nestix.Module{
 
 两个服务都注入同一个请求对象，各自获得独立的瞬态对象。控制器因依赖请求对象自动转为请求级。将编号改为 B 再请求，结果应为 B。若两种实例关系有误，示例返回 500。
 
-在仓库根目录执行 `python3 examples/run.py 24-injection-scopes` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+在仓库根目录执行 `cd examples/24-injection-scopes && nestix dev` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
 
 ```sh
 go install github.com/1111mp/nestix/cmd/nestix@v0.3.0

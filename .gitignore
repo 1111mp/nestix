@@ -30,13 +30,5 @@ coverage.txt
 
 tempo-data/
 
-# Local benchmark output and retired sampling workspaces
-/tests/bench/results/
-/tests/t5[89]/testdata/
-/tests/t60/testdata/
-/tests/t5[89]/out/
-/tests/t60/out/
-/tests/t51/graph_test.go
-/tests/t51/.nestix/
-/tests/t52/node_modules/
 *.pprof
+/examples/*/.nestix/

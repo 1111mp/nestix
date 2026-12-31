@@ -15,14 +15,6 @@ nestix new lesson16
 cd lesson16
 ~~~
 
-跟随源码练习时，可改在仓库根目录执行下面这组命令，使用与当前源码一致的 CLI 和框架。需要 Go 1.26.4+、Python 3.10+ 和 macOS 或 Linux。跳过脚本打印的 users 练习。
-
-~~~sh
-TRY_DIR="$HOME/nestix-lesson16" sh scripts/try.sh
-cd "$HOME/nestix-lesson16/shop"
-. ../activate
-~~~
-
 下面的路径相对于这个新目录。已有文件用整段代码替换，新文件按标题创建。保留脚手架生成的 go.mod、go.sum 和 nestix.yaml。
 
 ## 在入口、认证和业务调用前后记录日志

@@ -6,7 +6,7 @@
 
 ## 运行
 
-先按[示例索引](../README.md)准备本地预览 CLI。在已激活的终端从 `~/nestix-examples` 运行以下命令。按 Ctrl+C 停止。
+按[示例索引](../README.md)安装匹配的 CLI，在仓库根目录执行以下命令。按 Ctrl+C 停止。
 
 ~~~sh
 cd examples/02-controller
@@ -22,9 +22,9 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 ## 动手验证
 
-在示例副本中，将 `controller.go` 中的 `@GET /:name` 改为 `@GET /guest/:name`。任选一种方式验证，完成后恢复原代码并保存。
+在示例中，将 `controller.go` 中的 `@GET /:name` 改为 `@GET /guest/:name`。任选一种方式验证，完成后恢复原代码并保存。
 
 - **热更新**　保持 `nestix dev` 运行，保存修改。等服务重启成功后，把上面 curl 命令中的路径换成 `/api/hello/guest/Ada`，应返回原来的问候语。
-- **只检查装配**　未运行 dev 时，在副本根目录执行 `nestix generate`，查看生成文件中的新路径 `/hello/guest/:name`。生成文件位于 `.nestix/generated/assembly.go`。
+- **只检查装配**　未运行 dev 时，在示例目录执行 `nestix generate`，查看生成文件中的新路径 `/hello/guest/:name`。生成文件位于 `.nestix/generated/assembly.go`。
 
 [阅读指南 · 控制器](../../docs/guides/controllers.md)

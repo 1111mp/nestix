@@ -10,7 +10,7 @@
 
 ## 运行
 
-先按[示例索引](../README.md)准备本地预览 CLI。在已激活的终端从 `~/nestix-examples` 运行以下命令。按 Ctrl+C 停止。
+按[示例索引](../README.md)安装匹配的 CLI，在仓库根目录执行以下命令。按 Ctrl+C 停止。
 
 ~~~sh
 cd examples/01-hello-world
@@ -26,9 +26,9 @@ curl -i http://127.0.0.1:8080/api/hello/world
 
 ## 动手验证
 
-在示例副本中，在 `app.module.go` 中只删除 `Controllers` 这一行，保留控制器注解。任选一种方式验证，完成后恢复原代码并保存。
+在示例中，在 `app.module.go` 中只删除 `Controllers` 这一行，保留控制器注解。任选一种方式验证，完成后恢复原代码并保存。
 
 - **热更新**　保持 `nestix dev` 运行，保存修改。等服务重启成功后，再次请求 `/api/hello/world` 会返回 404。直接调用 Hello 的[单测](controller_test.go) 仍能通过，因为它没有经过 HTTP 路由。
-- **只检查装配**　未运行 dev 时，在副本根目录执行 `nestix generate`，检查生成文件中是否已移除 `/hello/world`。生成文件位于 `.nestix/generated/assembly.go`。
+- **只检查装配**　未运行 dev 时，在示例目录执行 `nestix generate`，检查生成文件中是否已移除 `/hello/world`。生成文件位于 `.nestix/generated/assembly.go`。
 
 [阅读指南 · 第一步](../../docs/guides/first-steps.md)

@@ -1,0 +1,10 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - ineffassign
+    - staticcheck
+    - unused
+  settings:
+    staticcheck:
+      checks: ["SA*"]

@@ -62,6 +62,6 @@ nestix dev
 
 ## 消费方和提供方各自声明了同名接口
 
-以 [T56 订单项目](../../tests/t56) 为例，`orders` 已导入 `products`。如果 `orders.SQLite.Inventory` 使用本包新声明的 `orders.Stock`，即使方法完全相同，`products` 导出的 `*products.Inventory` 或 `products.Stock` 都不能满足这个跨模块依赖。让 `products` 反过来导入 `orders` 会形成 Go 包循环引用。
+假设在一个订单项目中，`orders` 已导入 `products`。如果 `orders.SQLite.Inventory` 使用本包新声明的 `orders.Stock`，即使方法完全相同，`products` 导出的 `*products.Inventory` 或 `products.Stock` 都不能满足这个跨模块依赖。让 `products` 反过来导入 `orders` 会形成 Go 包循环引用。
 
 在 `products.Module.Exports` 中注册 `nestix.Export[Stock]()`，将订单字段类型改为 `products.Stock`，再运行 `nestix generate`。需要保留本地名称时，可用类型别名 `type Stock = products.Stock`。双方也可以引用独立共享包中的同一接口。

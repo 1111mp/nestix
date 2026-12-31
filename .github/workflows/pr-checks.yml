@@ -2,101 +2,100 @@ name: PR checks
 on:
   pull_request:
     branches: [dev]
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
-
-concurrency:
-  group: framework-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   changes:
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      scope: ${{ steps.classify.outputs.scope }}
-      layout: ${{ steps.classify.outputs.layout }}
+      docs_only: ${{ steps.changes.outputs.docs_only }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
-      - id: classify
-        run: python3 -B scripts/ci_scope.py >> "$GITHUB_OUTPUT"
-
-  docs:
-    needs: changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: python3 -B scripts/check_docs.py
-
-  linux:
-    needs: changes
-    if: needs.changes.outputs.scope != 'docs'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [packages, layouts, nonlayout]
-    env:
-      GOWORK: "off"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.5'
-      - run: bash scripts/linux_checks.sh ${{ matrix.group }}
-
-  windows_layout:
-    needs: changes
-    if: needs.changes.outputs.scope != 'docs' && needs.changes.outputs.layout == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [layout-di, layout, cli]
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.5'
-      - if: matrix.group != 'cli'
-        run: python -B scripts/go_checks.py ${{ matrix.group }}
-      - if: matrix.group == 'cli'
-        run: go test -count=1 -run TestLayout ./internal/cli
-      - if: matrix.group == 'cli'
-        run: python -B scripts/platform_check.py --layout-only
-
-  required:
-    name: Nestix required
-    needs: [changes, docs, linux, windows_layout]
-    if: always() && github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      SCOPE: ${{ needs.changes.outputs.scope }}
-      CLASSIFY: ${{ needs.changes.result }}
-      DOCS: ${{ needs.docs.result }}
-      LAYOUT: ${{ needs.changes.outputs.layout }}
-      WINDOWS: ${{ needs.windows_layout.result }}
-      LINUX: ${{ needs.linux.result }}
-    steps:
-      - name: Require every expected PR job
+      - name: Check for documentation-only changes
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          test "$CLASSIFY:$DOCS" = success:success
-          case "$SCOPE:$LINUX:$LAYOUT:$WINDOWS" in
-            docs:skipped:*:skipped|code:success:false:skipped|code:success:true:success) ;;
-            *) exit 1 ;;
-          esac
+          if git diff --quiet --no-renames "$BASE...$HEAD_SHA" -- . \
+            ':(exclude)README.md' ':(exclude)README.zh-CN.md' ':(exclude)Changelog.md' \
+            ':(exclude,glob)docs/**/*.md' ':(exclude,glob)examples/**/*.md'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  quality:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Check formatting and dependencies
+        run: |
+          git ls-files -z '*.go' | xargs -0 gofmt -l > "$RUNNER_TEMP/unformatted"
+          cat "$RUNNER_TEMP/unformatted"
+          test ! -s "$RUNNER_TEMP/unformatted"
+          go mod tidy -diff
+          go mod verify
+      - run: go vet ./...
+      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
+      - name: Build CLI and check entry point
+        run: |
+          go build -o "$RUNNER_TEMP/nestix" ./cmd/nestix
+          "$RUNNER_TEMP/nestix" --help
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        command: [go test, go test -race]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Run full suite
+        shell: bash
+        run: |
+          ${{ matrix.command }} -timeout=10m -json ./... | tee "$RUNNER_TEMP/tests.json" |
+            jq --unbuffered -r 'select(.Action == "pass" and (.Test == null or .Elapsed >= 2)) |
+              "\(.Test // .Package) (\(.Elapsed)s)"'
+      - name: Show test output on failure
+        if: failure()
+        run: jq -jr '.Output // empty' "$RUNNER_TEMP/tests.json"
+
+  check:
+    name: Nestix required
+    if: always()
+    needs: [changes, quality, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require all applicable checks
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          QUALITY: ${{ needs.quality.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          test "$CHANGES" = success
+          expected=success
+          if [[ "$DOCS_ONLY" == true ]]; then expected=skipped; fi
+          test "$QUALITY" = "$expected"
+          test "$TESTS" = "$expected"

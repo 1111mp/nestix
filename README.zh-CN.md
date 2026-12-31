@@ -2,7 +2,7 @@
 
 **Nestix 是面向 HTTP API 的模块化 Go 框架。**
 
-[English](README.md) · [快速开始](#快速开始) · [应用开发指南](docs/guides/README.md) · [示例](examples/README.md) · [架构设计](docs/architecture/README.md) · [配置参考](docs/guides/configuration.md)
+[English](README.md) · [快速开始](#快速开始) · [应用开发指南](docs/guides/README.md) · [示例](examples/README.md) · [配置参考](docs/guides/configuration.md)
 
 Nestix 借鉴 NestJS 的模块、控制器和服务提供者模型。团队可以按业务领域拆分模块，用 Go 接口共享能力，用普通方法处理请求。Nestix 在应用启动前检查模块依赖并生成装配代码，运行时由 Gin 处理 HTTP 请求，Uber Fx 管理依赖的生命周期。
 
@@ -109,7 +109,7 @@ var Module = nestix.Module{
 使用 Go 1.26.4 或更高版本，确保 Go 的可执行文件安装目录（默认为 `$GOPATH/bin`）已加入 `PATH`。在存放项目的目录中安装 Nestix CLI、创建应用并生成用户模块。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
 nestix new shop
 cd shop
 nestix g module users
@@ -148,5 +148,24 @@ curl http://127.0.0.1:8080/api/users/u1
 - [应用开发指南](docs/guides/README.md) 按场景选择组件，或沿着[请求生命周期](docs/guides/request-lifecycle.md)定位问题。
 
 - [上手指南](docs/guides/getting-started.md) 从安装开始，带你新增路由、编写测试并构建应用。
-- [16 个独立示例](examples/README.md) 从单个处理方法逐步展开到 [REST API](examples/07-rest-api/README.md) 和[多模块应用](examples/08-shop/README.md)。
-- 参与框架开发时，运行 `make check` 检查框架，运行 `make examples` 验证示例的端到端 HTTP 行为。
+- [24 个独立示例](examples/README.md) 从单个处理方法逐步展开到 [REST API](examples/07-rest-api/README.md) 和[多模块应用](examples/08-shop/README.md)。
+
+## 参与框架开发
+
+在仓库根目录运行以下命令。提交到 `dev` 的 [PR 检查](.github/workflows/pr-checks.yml) 在 Linux 上执行，工具版本见工作流。
+仅当整个 PR 只改动根目录的中英文 README、Changelog.md 或 docs/、examples/ 下的 Markdown 文件时，才跳过 Go 检查。
+
+| 命令 | 作用 |
+| --- | --- |
+| `go test ./...` | 运行根模块所有包的功能测试。只改编译器时可先跑 `go test ./internal/compiler/...`。 |
+| `go test -race ./...` | 运行同一批测试，检测执行路径上的数据竞争。修改并发逻辑时优先运行。 |
+| `go vet ./...` | 静态检查格式串错误、误复制锁等问题，不执行测试。 |
+| `gofmt -l .` | 列出格式不规范的 Go 文件。CI 只检查 Git 跟踪的 Go 文件。 |
+| `go mod tidy -diff` | 显示根模块依赖文件需要的改动，不写入文件。 |
+| `go mod verify` | 检查下载到本地缓存的模块是否被改动。 |
+| `golangci-lint run ./...` | 补充检查未使用代码、无效赋值等问题。 |
+| `go build -o nestix ./cmd/nestix` | 构建 CLI，再运行 `./nestix --help` 验证入口。 |
+
+示例各有独立的 `go.mod`，根模块测试不会进入这些目录。修改示例后，进入对应目录直接运行 `nestix dev`，按示例 README 验证请求。
+
+按需运行 `go test -run '^$' -bench=. -benchmem ./...`，跳过普通测试，比较每次操作的耗时、分配字节数和分配次数。基准测试不阻塞 PR。[发布检查](.github/workflows/release.yml) 另用 `govulncheck ./...` 扫描已知漏洞，并在 Linux、macOS 和 Windows 上验证构建和测试。

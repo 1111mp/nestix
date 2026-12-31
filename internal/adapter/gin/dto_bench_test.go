@@ -2,7 +2,6 @@ package gin
 
 import (
 	"net/http/httptest"
-	"reflect"
 	"strconv"
 	"testing"
 
@@ -15,17 +14,11 @@ func BenchmarkDTOBinding(b *testing.B) {
 		Q  string `query:"q"`
 	}
 	var in input
-	dst := reflect.ValueOf(&in).Elem()
-	b.Run("Assign", func(b *testing.B) {
-		for b.Loop() {
-			dst.Field(0).SetString("42")
-			dst.Field(1).SetString("x")
-		}
-	})
 	for _, raw := range []string{"q=x", "q=x&q=y", "q=a%2Fb", "q=x&other=y"} {
 		c := &gin.Context{Request: httptest.NewRequest("GET", "/?"+raw, nil), Params: gin.Params{{Key: "id", Value: "42"}}}
 		var p fieldPlan
 		b.Run(raw, func(b *testing.B) {
+			b.ReportAllocs()
 			for b.Loop() {
 				if err := p.bind(c, &in); err != nil {
 					b.Fatal(err)
@@ -42,6 +35,7 @@ func BenchmarkDTOBinding(b *testing.B) {
 		}
 		var p fieldPlan
 		b.Run("Paths"+strconv.Itoa(n), func(b *testing.B) {
+			b.ReportAllocs()
 			for b.Loop() {
 				if err := p.bind(c, &v); err != nil {
 					b.Fatal(err)
