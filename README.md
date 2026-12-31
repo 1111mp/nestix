@@ -149,4 +149,22 @@ Use `nestix test` to run application tests and `nestix build` to build an execut
 
 - [Build your first API](docs/guides/getting-started.md) (Chinese) covers installation, adding routes and testing.
 - [24 runnable examples](examples/README.md) progress from a single handler to a [REST API](examples/07-rest-api/README.md) and a [multi-module application](examples/08-shop/README.md).
-- To check the framework, run `go test ./...`, `go test -race ./...` and `go vet ./...` at the repository root.
+
+## Contributing to the framework
+
+Run these commands from the repository root. [PR checks](.github/workflows/pr-checks.yml) run on Linux for PRs targeting `dev`. See the workflow for tool versions.
+
+| Command | Purpose |
+| --- | --- |
+| `go test ./...` | Run tests in the root module. For compiler changes, start with `go test ./internal/compiler/...`. |
+| `go test -race ./...` | Run the suite with data race detection on executed paths. Use after concurrency changes. |
+| `go vet ./...` | Check for mistakes such as format mismatches and copied locks without running tests. |
+| `gofmt -l .` | List unformatted Go files. CI limits this check to tracked Go files. |
+| `go mod tidy -diff` | Show required module file changes without writing them. |
+| `go mod verify` | Detect changes to downloaded modules in the local cache. |
+| `golangci-lint run ./...` | Flag unused code, ineffective assignments and other issues. |
+| `go build -o nestix ./cmd/nestix` | Build the CLI, then run `./nestix --help` to verify the entry point. |
+
+Each example has its own `go.mod`, so root module tests skip it. After editing an example, run `nestix dev` in its directory and try the requests in its README.
+
+Run `go test -run '^$' -bench=. -benchmem ./...` on demand to skip ordinary tests and compare time, bytes allocated and allocations per operation. Benchmarks do not gate PRs. [Release checks](.github/workflows/release.yml) also run `govulncheck ./...` for known vulnerabilities and verify builds and tests on Linux, macOS and Windows.

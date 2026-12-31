@@ -149,4 +149,22 @@ curl http://127.0.0.1:8080/api/users/u1
 
 - [上手指南](docs/guides/getting-started.md) 从安装开始，带你新增路由、编写测试并构建应用。
 - [24 个独立示例](examples/README.md) 从单个处理方法逐步展开到 [REST API](examples/07-rest-api/README.md) 和[多模块应用](examples/08-shop/README.md)。
-- 在仓库根目录运行 `go test ./...`、`go test -race ./...` 和 `go vet ./...` 验证框架。
+
+## 参与框架开发
+
+在仓库根目录运行以下命令。提交到 `dev` 的 [PR 检查](.github/workflows/pr-checks.yml) 在 Linux 上执行，工具版本见工作流。
+
+| 命令 | 作用 |
+| --- | --- |
+| `go test ./...` | 运行根模块所有包的功能测试。只改编译器时可先跑 `go test ./internal/compiler/...`。 |
+| `go test -race ./...` | 运行同一批测试，检测执行路径上的数据竞争。修改并发逻辑时优先运行。 |
+| `go vet ./...` | 静态检查格式串错误、误复制锁等问题，不执行测试。 |
+| `gofmt -l .` | 列出格式不规范的 Go 文件。CI 只检查 Git 跟踪的 Go 文件。 |
+| `go mod tidy -diff` | 显示根模块依赖文件需要的改动，不写入文件。 |
+| `go mod verify` | 检查下载到本地缓存的模块是否被改动。 |
+| `golangci-lint run ./...` | 补充检查未使用代码、无效赋值等问题。 |
+| `go build -o nestix ./cmd/nestix` | 构建 CLI，再运行 `./nestix --help` 验证入口。 |
+
+示例各有独立的 `go.mod`，根模块测试不会进入这些目录。修改示例后，进入对应目录直接运行 `nestix dev`，按示例 README 验证请求。
+
+按需运行 `go test -run '^$' -bench=. -benchmem ./...`，跳过普通测试，比较每次操作的耗时、分配字节数和分配次数。基准测试不阻塞 PR。[发布检查](.github/workflows/release.yml) 另用 `govulncheck ./...` 扫描已知漏洞，并在 Linux、macOS 和 Windows 上验证构建和测试。
