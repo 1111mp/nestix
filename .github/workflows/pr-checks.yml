@@ -15,21 +15,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+        with:
+          fetch-depth: 0
+      - name: Check for documentation-only changes
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --quiet --no-renames "$BASE...$HEAD_SHA" -- . \
+            ':(exclude)README.md' ':(exclude)README.zh-CN.md' ':(exclude)Changelog.md' \
+            ':(exclude,glob)docs/**/*.md' ':(exclude,glob)examples/**/*.md'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.docs_only != 'true'
+        uses: actions/setup-go@v5
         with:
           go-version: stable
-      - name: Check formatting and dependencies
+      - if: steps.changes.outputs.docs_only != 'true'
+        name: Check formatting and dependencies
         run: |
           git ls-files -z '*.go' | xargs -0 gofmt -l > "$RUNNER_TEMP/unformatted"
           cat "$RUNNER_TEMP/unformatted"
           test ! -s "$RUNNER_TEMP/unformatted"
           go mod tidy -diff
           go mod verify
-      - run: go vet ./...
-      - run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
-      - run: go test ./...
-      - run: go test -race ./...
-      - name: Build CLI and check entry point
+      - if: steps.changes.outputs.docs_only != 'true'
+        run: go vet ./...
+      - if: steps.changes.outputs.docs_only != 'true'
+        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
+      - if: steps.changes.outputs.docs_only != 'true'
+        run: go test ./...
+      - if: steps.changes.outputs.docs_only != 'true'
+        run: go test -race ./...
+      - if: steps.changes.outputs.docs_only != 'true'
+        name: Build CLI and check entry point
         run: |
           go build -o "$RUNNER_TEMP/nestix" ./cmd/nestix
           "$RUNNER_TEMP/nestix" --help

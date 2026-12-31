@@ -153,6 +153,7 @@ curl http://127.0.0.1:8080/api/users/u1
 ## 参与框架开发
 
 在仓库根目录运行以下命令。提交到 `dev` 的 [PR 检查](.github/workflows/pr-checks.yml) 在 Linux 上执行，工具版本见工作流。
+仅当整个 PR 只改动根目录的中英文 README、Changelog.md 或 docs/、examples/ 下的 Markdown 文件时，才跳过 Go 检查。
 
 | 命令 | 作用 |
 | --- | --- |

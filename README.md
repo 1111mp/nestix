@@ -153,6 +153,7 @@ Use `nestix test` to run application tests and `nestix build` to build an execut
 ## Contributing to the framework
 
 Run these commands from the repository root. [PR checks](.github/workflows/pr-checks.yml) run on Linux for PRs targeting `dev`. See the workflow for tool versions.
+Go checks are skipped only when the entire PR changes just the root READMEs, Changelog.md or Markdown files under docs/ and examples/.
 
 | Command | Purpose |
 | --- | --- |
