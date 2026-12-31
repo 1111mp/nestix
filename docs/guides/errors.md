@@ -148,8 +148,8 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 | 默认场景 | HTTP 状态 | code |
 | --- | --- | --- |
 | JSON、查询参数、路径参数或校验失败 | 400 | INVALID_ARGUMENT |
-| POST / PUT 读取 JSON 超过[配置上限](binding.md#配置-json-上限和无正文接口)（默认 1 MiB） | 413 | BODY_TOO_LARGE |
-| POST / PUT 需要 JSON 但未使用 application/json | 415 | UNSUPPORTED_MEDIA_TYPE |
+| POST / PUT 请求体超过 1 MiB | 413 | BODY_TOO_LARGE |
+| POST / PUT 未使用 application/json | 415 | UNSUPPORTED_MEDIA_TYPE |
 | 业务错误 | 400–599 | 非空的公开错误码 |
 | 未识别的错误、状态越界或错误码为空 | 500 | INTERNAL |
 
