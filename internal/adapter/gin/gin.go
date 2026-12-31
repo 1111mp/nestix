@@ -417,15 +417,22 @@ func (b *jsonBody) parse(c *gin.Context, limit int64) error {
 	if r.Body == nil || r.Body == http.NoBody {
 		return nil
 	}
-	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != gin.MIMEJSON {
-		return nil
-	}
-	if charset := params["charset"]; charset != "" && !strings.EqualFold(charset, "utf-8") {
-		return &route.Error{Status: 415, Code: "UNSUPPORTED_MEDIA_TYPE"}
+	// Avoid allocating a parameter map for common JSON headers. Let mime
+	// handle other spellings, quoted parameters and malformed headers.
+	switch contentType := r.Header.Get("Content-Type"); contentType {
+	case gin.MIMEJSON, "application/json; charset=utf-8", "application/json; charset=UTF-8":
+	default:
+		media, params, err := mime.ParseMediaType(contentType)
+		if err != nil || media != gin.MIMEJSON {
+			return nil
+		}
+		if charset := params["charset"]; charset != "" && !strings.EqualFold(charset, "utf-8") {
+			return &route.Error{Status: 415, Code: "UNSUPPORTED_MEDIA_TYPE"}
+		}
 	}
 	reader := http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	var body []byte
+	var err error
 	if n := c.Request.ContentLength; n > 0 && n <= smallJSON {
 		// Length is only a hint. Read through EOF even if middleware
 		// replaced the body, keeping the same limit and trailing-data checks.
