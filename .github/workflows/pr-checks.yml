@@ -81,6 +81,7 @@ jobs:
         run: jq -jr '.Output // empty' "$RUNNER_TEMP/tests.json"
 
   check:
+    name: Nestix required
     if: always()
     needs: [changes, quality, tests]
     runs-on: ubuntu-latest
