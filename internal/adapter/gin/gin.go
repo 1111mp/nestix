@@ -28,12 +28,59 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 
 type Endpoint struct{ Method, Path string }
 type Middleware struct {
+	JSONLimit         *int64
+	Bodies            map[Endpoint]*BodyOptions
 	Interceptors      []route.Interceptor
 	RouteInterceptors map[Endpoint][]route.Interceptor
 	Guards            []route.Guard
 	Filters           []route.ExceptionFilter
 	Global            gin.HandlersChain
 	Routes            map[Endpoint]gin.HandlersChain
+}
+
+type BodyOptions struct {
+	Limit *int64
+	Skip  bool
+}
+
+func (m *Middleware) BodyFor(method, path string) *BodyOptions {
+	if m.Bodies == nil {
+		m.Bodies = make(map[Endpoint]*BodyOptions)
+	}
+	key := Endpoint{method, path}
+	if m.Bodies[key] == nil {
+		m.Bodies[key] = new(BodyOptions)
+	}
+	return m.Bodies[key]
+}
+
+// Resolve once at registration. Zero disables JSON binding.
+func (o *BodyOptions) resolve(key Endpoint, input reflect.Type, fallback int64) (int64, error) {
+	if key.Method != http.MethodPost && key.Method != http.MethodPut {
+		if o != nil {
+			return 0, errors.New("body options require POST or PUT")
+		}
+		return 0, nil
+	}
+	if o == nil {
+		return fallback, nil
+	}
+	if o.Skip {
+		if o.Limit != nil {
+			return 0, errors.New("cannot set JSON body limit and skip body")
+		}
+		if !paramsOnly(input) {
+			return 0, errors.New("cannot skip body: expected a known empty or query/URI-only DTO")
+		}
+		return 0, nil
+	}
+	if o.Limit == nil {
+		return fallback, nil
+	}
+	if *o.Limit <= 0 {
+		return 0, errors.New("JSON body limit must be positive")
+	}
+	return *o.Limit, nil
 }
 
 // BuildWithMapper captures middleware and the error policy for this engine only.
@@ -56,6 +103,14 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			return nil, err
 		}
 	}
+	defaultLimit := int64(1 << 20)
+	if mw.JSONLimit != nil {
+		defaultLimit = *mw.JSONLimit
+		if defaultLimit <= 0 {
+			return nil, errors.New("JSON body limit must be positive")
+		}
+	}
+	bodies := maps.Clone(mw.Bodies)
 	pending := maps.Clone(mw.Routes)
 	pendingInterceptors := maps.Clone(mw.RouteInterceptors)
 	group := engine.Group(prefix)
@@ -79,15 +134,23 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			r.Filters = slices.Concat(mw.Filters, r.Filters)
 		}
 		key := Endpoint{method, path}
+		limit, err := bodies[key].resolve(key, r.InputType(), defaultLimit)
+		if err != nil {
+			return nil, fmt.Errorf("register %s: %w", r.Path, err)
+		}
+		delete(bodies, key)
 		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
-		if err := register(group, method, path, r, mapper, pending[key], chain); err != nil {
+		if err := register(group, method, path, r, mapper, pending[key], chain, limit); err != nil {
 			return nil, err
 		}
 		delete(pending, key)
 		if dev != nil {
 			dev.log.Routes[r.Path] = method + " " + group.Group(path).BasePath()
 		}
+	}
+	if err := checkRoutes("body binding", bodies); err != nil {
+		return nil, err
 	}
 	if err := checkRoutes("middleware", pending); err != nil {
 		return nil, err
@@ -179,7 +242,7 @@ func nilComponent(component any) bool {
 	return false
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, limit int64) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -211,8 +274,8 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 	var fields fieldPlan
 	run := func(ctx context.Context, c *gin.Context) (any, error) {
 		in := r.NewInput()
-		if method == http.MethodPost || method == http.MethodPut {
-			if err := bindJSON(c, in); err != nil {
+		if limit > 0 {
+			if err := bindJSON(c, in, limit); err != nil {
 				return nil, err
 			}
 		}
@@ -372,11 +435,11 @@ var jsonScratch = sync.Pool{New: func() any { return new([smallJSON + bytes.MinR
 
 // Bind the body before URI parameters so validation runs once on the
 // complete DTO and the URL takes precedence over any JSON field.
-func bindJSON(c *gin.Context, in any) error {
+func bindJSON(c *gin.Context, in any, limit int64) error {
 	if c.ContentType() != gin.MIMEJSON {
 		return &route.Error{Status: 415, Code: "UNSUPPORTED_MEDIA_TYPE"}
 	}
-	reader := http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	reader := http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	var body []byte
 	var err error
 	if n := c.Request.ContentLength; n > 0 && n <= smallJSON {

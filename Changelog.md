@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 支持[配置 JSON 读取上限和无正文接口](docs/guides/binding.md#配置-json-上限和无正文接口)。`SetJSONBodyLimit` 设置全局上限，`SetJSONBodyLimitFor` 按路由覆盖，默认仍为 1 MiB。空输入或仅用查询和路径参数的 POST、PUT 可显式使用 `SkipBodyFor`，跳过正文读取、媒体类型和大小检查。
+
 - 支持通过 Go 类型别名或限定名引用[跨包 HTTP 组件](docs/guides/guards.md#跨包组件)。`@UseGuards`、`@UseInterceptors`、`@UsePipes` 和 `@UseFilters` 可在消费模块自动构造未注册的公开非泛型结构体，保留已有可见注册和作用域。缺少短名时提示别名写法，歧义时列出候选类型。
 
 - 改进[跨包依赖注入诊断](docs/guides/di-diagnostics.md)。当消费方自定义的接口仅与提供方实现结构匹配时，生成器提示双方使用提供方或共享包中的同一接口，避免建议反向导入消费包。跨模块仍按导出类型精确匹配。
