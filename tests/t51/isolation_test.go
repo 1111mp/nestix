@@ -151,7 +151,7 @@ func TestIsolation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
-			graph := generatedNodes()
+			graph := isolationGraph()
 			var apps [2]*instance
 			var errs [2]error
 			var wg sync.WaitGroup
@@ -227,7 +227,7 @@ func TestIsolation(t *testing.T) {
 func TestConcreteOnly(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	a, err := start(ctx, generatedNodes(), "concrete-only", "A", false)
+	a, err := start(ctx, isolationGraph(), "concrete-only", "A", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestConcreteOnly(t *testing.T) {
 
 func TestRequestConstructorReplacement(t *testing.T) {
 	type factory func() *Token
-	graph := generatedNodes()
+	graph := isolationGraph()
 	graph[4].New = func() (*Token, error) { return &Token{N: 41}, nil }
 	graph[6].New = factory(func() *Token { return &Token{N: 42} })
 	a, err := start(t.Context(), graph, "instance", "A", false)

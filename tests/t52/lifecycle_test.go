@@ -2,8 +2,6 @@ package t52
 
 import (
 	"context"
-	_ "embed"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -15,18 +13,19 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-//go:embed cases.json
-var casesJSON []byte
-
 type scenario struct{ Name, Trace string }
 
 func TestLifecycle(t *testing.T) {
-	var cases []scenario
-	if err := json.Unmarshal(casesJSON, &cases); err != nil {
-		t.Fatal(err)
-	}
-	if len(cases) != 9 {
-		t.Fatal(len(cases))
+	cases := []scenario{
+		{"ok", "middleware guard pre pipe controller post"},
+		{"middleware", "middleware"},
+		{"guard", "middleware guard"},
+		{"deny", "middleware guard"},
+		{"pre", "middleware guard pre"},
+		{"pipe", "middleware guard pre pipe"},
+		{"controller", "middleware guard pre pipe controller"},
+		{"post", "middleware guard pre pipe controller post"},
+		{"written", "middleware guard pre pipe controller write"},
 	}
 	for _, level := range []string{"global", "method", "class"} {
 		for _, tc := range cases {
