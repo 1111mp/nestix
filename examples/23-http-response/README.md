@@ -4,7 +4,7 @@
 
 用 curl 查看状态行和 X-Result 响应头。移除 @HttpCode 后，同一 POST 默认返回 200。示例只演示响应，不保存数据。
 
-在仓库根目录执行 `python3 examples/run.py 23-http-response` 可直接预览。另开终端执行以下命令。
+在本目录执行 `nestix dev`。另开终端执行以下命令。
 
 ```sh
 curl -i -H 'Content-Type: application/json' -d '{}' http://localhost:8080/demo/check

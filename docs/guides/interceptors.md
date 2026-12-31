@@ -22,15 +22,7 @@
 
 ## 创建练习项目
 
-在 Nestix 仓库根目录执行。需要 Go 1.26.4+、Python 3.10+ 和 macOS 或 Linux。脚本用同一份源码安装 CLI 和框架，创建独立的 shop 项目。目录名须未被使用，跳过脚本打印的 users 练习。
-
-~~~sh
-TRY_DIR="$HOME/nestix-lesson12" sh scripts/try.sh
-cd "$HOME/nestix-lesson12/shop"
-. ../activate
-~~~
-
-已有配套 CLI 和框架时，也可以直接新建项目，和上面的步骤二选一。
+安装配套 CLI 后，在空目录中创建项目。
 
 ~~~sh
 nestix new lesson12

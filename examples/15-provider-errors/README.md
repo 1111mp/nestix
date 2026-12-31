@@ -10,10 +10,11 @@
 
 ## 运行并验证
 
-在 Nestix 仓库根目录执行（macOS / Linux，Go 1.26.4+、Python 3.10+、curl）。首次运行需要下载依赖。一次只启动一个示例，看到 Ready 后保留终端。
+按[示例索引](../README.md)安装匹配的 CLI，在仓库根目录执行以下命令。按 Ctrl+C 停止。
 
 ~~~sh
-python3 examples/run.py 15-provider-errors
+cd examples/15-provider-errors
+nestix dev
 ~~~
 
 另开终端执行。注释列出预期状态码和正文。
@@ -30,11 +31,11 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 每次先按 Ctrl+C 停止前一个进程。第一条演示启动失败，第二条用于恢复后重试上面的请求。
 
 ~~~sh
-HELLO_LANGUAGE=es python3 examples/run.py 15-provider-errors
-HELLO_LANGUAGE=fr python3 examples/run.py 15-provider-errors
+HELLO_LANGUAGE=es nestix dev
+HELLO_LANGUAGE=fr nestix dev
 ~~~
 
-运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
+保存 Go 文件后 dev 会自动热更新。停止服务后可执行 `nestix generate` 检查生成结果。
 
 ## 接入已有项目
 

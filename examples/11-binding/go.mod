@@ -2,7 +2,7 @@ module example.com/11-binding
 
 go 1.26.4
 
-require github.com/1111mp/nestix v0.1.0
+require github.com/1111mp/nestix v0.3.0
 
 require (
 	github.com/bytedance/gopkg v0.1.4 // indirect
@@ -36,7 +36,7 @@ require (
 	go.uber.org/zap v1.28.0 // indirect
 	golang.org/x/arch v0.31.0 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
-	golang.org/x/net v0.59.0 // indirect
+	golang.org/x/net v0.60.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect

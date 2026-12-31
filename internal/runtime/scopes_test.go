@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"reflect"
 	"testing"
 
 	"github.com/1111mp/nestix/route"
@@ -89,21 +88,6 @@ func TestScopedAssemblyValidation(t *testing.T) {
 	}
 }
 
-func BenchmarkScopedResolve(b *testing.B) {
-	g := requestGraph{nodes: []Node{{New: func() int { return 1 }}, {Request: true, Inputs: []int{0}, New: func(v int) *scopedComponent { return &scopedComponent{v} }}}, shared: []reflect.Value{reflect.ValueOf(1)}}
-	r := scopedRef{1}
-	b.ReportAllocs()
-	for b.Loop() {
-		ctx, release := g.begin(b.Context())
-		if _, err := r.resolve(ctx); err != nil {
-			b.Fatal(err)
-		}
-		release()
-	}
-}
-
-// Even when a cache is recycled, a retained context or a second release
-// must never expose or invalidate a later request's values.
 func TestScopedCacheIsolation(t *testing.T) {
 	g := requestGraph{nodes: []Node{{Request: true, New: func() *scopedComponent { return &scopedComponent{} }}}}
 	r := scopedRef{0}

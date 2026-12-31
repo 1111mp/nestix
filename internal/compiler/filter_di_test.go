@@ -127,7 +127,7 @@ func TestFilters(t *testing.T){
  check(x,"one","mapper","x method controller last instance dynamic x-static mapper")
 }
 `)
-	checkHTTPAssembly(t, dir, 2)
+	testGenerated(t, dir, true)
 }
 
 func TestFilterDiagnostics(t *testing.T) {

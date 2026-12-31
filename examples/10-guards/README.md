@@ -10,10 +10,11 @@ Guard 决定请求能否进入业务。让带演示令牌的访客通过，其�
 
 ## 运行并验证
 
-在 Nestix 仓库根目录执行（macOS / Linux，Go 1.26.4+、Python 3.10+、curl）。首次运行需要下载依赖。一次只启动一个示例，看到 Ready 后保留终端。
+按[示例索引](../README.md)安装匹配的 CLI，在仓库根目录执行以下命令。按 Ctrl+C 停止。
 
 ~~~sh
-python3 examples/run.py 10-guards
+cd examples/10-guards
+nestix dev
 ~~~
 
 另开终端执行。注释列出预期状态码和正文。
@@ -27,13 +28,13 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 
 ## 比较注册方式
 
-沿用这个示例，在临时副本中按[三个接口的对照练习](../../docs/guides/guards.md#用三个接口看作用范围)添加 Ping 和 Live，分别试方法、控制器和全局注册。接着练习[模块注入](../../docs/guides/guards.md#用模块注入配置并保护所有接口)。
+沿用这个示例，在示例目录中按[三个接口的对照练习](../../docs/guides/guards.md#用三个接口看作用范围)添加 Ping 和 Live，分别试方法、控制器和全局注册。接着练习[模块注入](../../docs/guides/guards.md#用模块注入配置并保护所有接口)。
 
 ## 动手改一次
 
 把 demo 改为 guest，应收到 401。若无凭据也能成功，先检查注解是否紧贴方法，以及保存后开发服务是否成功重启。
 
-运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
+保存 Go 文件后 dev 会自动热更新。停止服务后可执行 `nestix generate` 检查生成结果。
 
 ## 接入已有项目
 

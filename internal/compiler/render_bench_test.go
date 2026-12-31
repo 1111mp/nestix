@@ -34,6 +34,7 @@ import ("github.com/1111mp/nestix"
 var AppModule=nestix.Module{Imports:[]nestix.Module{%s}}
 func main(){nestix.New(AppModule)}
 `, imports.String(), modules.String()))
+			b.ReportAllocs()
 			for b.Loop() {
 				b.StopTimer()
 				g, err := Analyze(dir)

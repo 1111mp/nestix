@@ -19,7 +19,7 @@
 使用 Go 1.26.4 或更高版本，确保 Go 的可执行文件安装目录（默认为 `$GOPATH/bin`）已加入 `PATH`。在存放项目的目录中安装 Nestix CLI、创建应用并生成用户模块。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
 nestix new shop
 cd shop
 nestix g module users
@@ -243,7 +243,7 @@ go test -c -gcflags='all=-N -l' -o bin/users.test ./internal/users
 "$debug_tools/dlv" exec ./bin/users.test
 ~~~
 
-在 Delve 提示符逐行输入，确认 TestGet 命中 controller.go 的 Get 方法后退出。商城副本请把 shop/internal 改为 shop.test/store/internal。
+在 Delve 提示符逐行输入，确认 TestGet 命中 controller.go 的 Get 方法后退出。商城示例请把 shop/internal 改为 shop.test/store/internal。
 
 ~~~text
 break shop/internal/users.(*Controller).Get

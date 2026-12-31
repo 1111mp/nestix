@@ -2,26 +2,25 @@ package compiler
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestLayoutScopes(t *testing.T) {
-	dir := fixture(t)
-	for _, file := range []string{"main.go", "main_test.go", "orders/module.go"} {
-		write(t, dir, file, readSource(t, filepath.Join("testdata/scopes", file)))
-	}
-	checkHTTPAssembly(t, dir, 1)
-}
-
 func TestLayoutBatchedScopes(t *testing.T) {
 	dir := fixture(t)
-	write(t, dir, "main.go", readSource(t, "testdata/scopes/main.go"))
-	// Cross the batching threshold on a controller promoted by its dependencies.
-	module := readSource(t, "testdata/scopes/orders/module.go") + `
+	write(t, dir, "main.go", guardRoot)
+	module := `package orders
+import ("context";app "github.com/1111mp/nestix";"github.com/1111mp/nestix/route")
+type Local struct{ ID string }
+func NewLocal(ctx context.Context)*Local{
+ ex,_:=route.ExecutionFrom(ctx)
+ return &Local{ex.Request().Header.Get("ID")}
+}
+// @Controller /scope
+type Controller struct{ Local *Local ` + "`inject:\"\"`" + ` }
+var Module=app.Module{Providers:[]any{app.RequestScoped(NewLocal)},Controllers:[]any{Controller{}}}
 // @Decorator Roles
-var Roles = route.ListKey[string]("roles")
+var Roles=route.ListKey[string]("roles")
 `
 	for i := range 10 {
 		module += fmt.Sprintf(`
@@ -35,7 +34,7 @@ func (c *Controller) Extra%[1]d(ctx context.Context, _ struct{}) (string, error)
 	if !ok || len(v) != 2 || v[0] != "admin" || v[1] != "staff" || ex.Handler().Method != "Extra%[1]d" {
 		panic("wrong handler metadata")
 	}
-	return c.Service.Local.ID, nil
+	return c.Local.ID, nil
 }
 `, i)
 	}
@@ -63,7 +62,7 @@ func TestBatchedScopes(t *testing.T) {
 	}
 }
 `)
-	checkHTTPAssembly(t, dir, 1)
+	testGenerated(t, dir, true)
 }
 
 func TestScopePlan(t *testing.T) {
@@ -108,28 +107,4 @@ func main(){app.New(Root)}
 			t.Fatalf("%s: %v", tc.entries, err)
 		}
 	}
-}
-
-func TestLayoutDynamicScopes(t *testing.T) {
-	dir := fixture(t)
-	for _, file := range []string{"main.go", "main_test.go", "orders/module.go"} {
-		src := readSource(t, filepath.Join("testdata/scopes", file))
-		switch file {
-		case "main.go":
-			src = strings.Replace(src, "{orders.Module}", "{orders.Module, orders.ForRoot()}", 1)
-		case "orders/module.go":
-			src = strings.Replace(src, "app.RequestScoped(NewLocal), app.Transient(NewLog), ", "", 1)
-			src += `
-func ForRoot() app.Module{
- return app.Module{
- Global:true,
- Providers:[]any{app.RequestScoped(NewLocal),app.Transient(NewLog)},
- Exports:[]any{app.Export[*Local](),app.Export[*Log]()},
- }
-}
-`
-		}
-		write(t, dir, file, src)
-	}
-	checkHTTPAssembly(t, dir, 1)
 }

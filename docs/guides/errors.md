@@ -8,14 +8,14 @@
 
 ## 错误映射作用在哪里？
 
-`app.SetErrorMapper` 为整个应用设置错误映射函数。返回 nil 时继续默认映射。如果方法、控制器或全局注册了[异常过滤器](../architecture/A10.md)，只有未命中的普通错误会进入映射器。需要区分业务场景时，可以像下文一样定义可识别的业务错误，再集中映射。
+`app.SetErrorMapper` 为整个应用设置错误映射函数。返回 nil 时继续默认映射。如果方法、控制器或全局注册了[异常过滤器](filters.md)，只有未命中的普通错误会进入映射器。需要区分业务场景时，可以像下文一样定义可识别的业务错误，再集中映射。
 
 ## 创建练习项目
 
 准备 Go 1.26.4 或更高版本，确保 Go 安装的命令在 PATH 中。以下命令在存放项目的目录执行。每章使用独立目录，已安装相同版本的 CLI 可跳过第一行。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
 nestix new lesson13
 cd lesson13
 ~~~

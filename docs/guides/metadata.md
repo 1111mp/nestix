@@ -6,7 +6,7 @@
 
 在模块注册 Policy，注入 Reflector。先查方法，再查控制器。删除第二个 On 调用后重试，结果会变为 team。
 
-在仓库根目录执行 `python3 examples/run.py 20-metadata` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+在仓库根目录执行 `cd examples/20-metadata && nestix dev` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
 
 ```sh
 go install github.com/1111mp/nestix/cmd/nestix@v0.3.0

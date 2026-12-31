@@ -4,7 +4,7 @@
 
 绑定 JSON 后，Trim 去掉首尾空格。把名字改成纯空格，required 校验会返回 400 和 INVALID_ARGUMENT。
 
-在仓库根目录执行 `python3 examples/run.py 22-pipes` 可直接预览。另开终端执行以下命令。
+在本目录执行 `nestix dev`。另开终端执行以下命令。
 
 ```sh
 curl -i -H 'Content-Type: application/json' -d '{"name":" Ada "}' http://localhost:8080/demo/check

@@ -99,7 +99,7 @@ func TestHandlers(t *testing.T){
  check(x,"/a","root x x2 shared instance legacy x3 factory x4")
 }
 `)
-	checkHTTPAssembly(t, dir, 2)
+	testGenerated(t, dir, true)
 }
 
 func TestGuardVisibilityReload(t *testing.T) {

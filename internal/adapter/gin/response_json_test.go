@@ -24,27 +24,3 @@ func TestMarshalResponse(t *testing.T) {
 		}
 	}
 }
-
-func BenchmarkMarshalResponse(b *testing.B) {
-	for _, tc := range []struct {
-		name  string
-		value any
-	}{
-		{"Plain", "Hello world!"},
-		{"Escaped", strings.Repeat("a", 63) + "&"},
-		{"UTF8", "你好，世界"},
-		{"Long", strings.Repeat("x", 1024)},
-		{"Struct", struct{ Message string }{"Hello world!"}},
-	} {
-		b.Run(tc.name+"/Standard", func(b *testing.B) {
-			for b.Loop() {
-				_, _ = json.Marshal(tc.value)
-			}
-		})
-		b.Run(tc.name+"/Candidate", func(b *testing.B) {
-			for b.Loop() {
-				_, _ = marshalResponse(tc.value)
-			}
-		})
-	}
-}

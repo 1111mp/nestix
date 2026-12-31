@@ -14,10 +14,11 @@
 
 ## 直接运行
 
-在仓库根目录执行。脚本在临时副本中启动 nestix dev，按 Ctrl+C 退出。已有匹配的开发环境也可以在示例目录直接执行 `nestix dev`。
+按[示例索引](../README.md)安装匹配的 CLI，在仓库根目录执行以下命令。按 Ctrl+C 停止。
 
 ~~~sh
-python3 examples/run.py 04-dependency-injection
+cd examples/04-dependency-injection
+nestix dev
 ~~~
 
 ~~~sh

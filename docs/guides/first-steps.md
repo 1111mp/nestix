@@ -7,7 +7,7 @@
 准备 Go 1.26.4+，将 Go 安装命令的目录（默认是 `$GOPATH/bin`）加入 PATH。在工作目录执行以下命令。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228025118-209d111e3e0c
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
 nestix new hello-guide
 cd hello-guide
 ~~~

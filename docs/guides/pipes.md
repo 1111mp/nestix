@@ -73,7 +73,7 @@ func (*Orders) Create(_ context.Context, in CreateInput) (string, error) {
 
 绑定 JSON 后，Trim 去掉首尾空格。把名字改成纯空格，required 校验会返回 400 和 INVALID_ARGUMENT。
 
-在仓库根目录执行 `python3 examples/run.py 22-pipes` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
+在仓库根目录执行 `cd examples/22-pipes && nestix dev` 可直接预览。要自己修改代码，在工作目录中执行以下命令，将下方完整代码保存为项目的 main.go，替换默认入口。
 
 ```sh
 go install github.com/1111mp/nestix/cmd/nestix@v0.3.0

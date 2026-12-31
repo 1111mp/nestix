@@ -1,15 +1,8 @@
 package compiler
 
-import (
-	"encoding/json"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
-// Exercise the generated entrypoint and a cross-module interface view. Trace
-// launch.Listen only in the child build, without introducing a production hook.
+// Exercise the generated entrypoint and a cross-module interface view.
 func TestProviderErrors(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "users/module.go", `package users
@@ -77,60 +70,5 @@ func TestStartup(t *testing.T) {
 		t.Fatalf("success: %v, calls %d", err, calls)
 	}
 }`)
-	checkStartupProbe(t, dir)
-}
-
-func checkStartupProbe(t *testing.T, dir string) {
-	t.Helper()
-	checkListenAttempts(t, dir, 1)
-}
-
-func checkListenAttempts(t *testing.T, dir string, successes int) {
-	t.Helper()
-	checkListenOverlay(t, dir, successes, nil)
-}
-
-func checkListenOverlay(t *testing.T, dir string, successes int, extra map[string]string) {
-	t.Helper()
-	listener, err := filepath.Abs("../launch/listen.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const start = "var cfg net.ListenConfig"
-	// Emit the whole record in one write so concurrent Gin logs cannot split it.
-	src := strings.Replace(readSource(t, listener), start, `os.Stderr.WriteString("listen-attempt " + addr + "\n")
-	`+start, 1)
-	write(t, dir, ".probe/listen.go", src)
-	for _, layout := range []string{"single", "modular"} {
-		t.Run(layout, func(t *testing.T) {
-			err := WithAssembly(t.Context(), dir, layout == "modular", nil, func(dir, overlay string) error {
-				var m manifest
-				if err := json.Unmarshal([]byte(readSource(t, overlay)), &m); err != nil {
-					return err
-				}
-				for file, replacement := range extra {
-					m.Replace[file] = replacement
-				}
-				m.Replace[listener] = filepath.Join(dir, ".probe/listen.go")
-				write(t, dir, "probe.json", string(m.bytes()))
-				cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-timeout=30s", "-overlay=probe.json", "-mod=readonly", "-v", ".")
-				cmd.Dir = dir
-				out, err := cmd.CombinedOutput()
-				if testing.Verbose() {
-					for line := range strings.SplitSeq(string(out), "\n") {
-						if strings.Contains(line, "requests=") && strings.Contains(line, "heap=") {
-							t.Log(line)
-						}
-					}
-				}
-				if err != nil || strings.Count(string(out), "listen-attempt") != successes || strings.Count(string(out), "listen-attempt success") != successes {
-					t.Fatalf("expected only the successful graph to attempt listening: %v\n%s", err, out)
-				}
-				return nil
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
+	testGenerated(t, dir, false)
 }

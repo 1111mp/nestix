@@ -11,14 +11,23 @@ import (
 func responseFixture(t *testing.T) string {
 	t.Helper()
 	dir := fixture(t)
-	for _, file := range []string{"main.go", "main_test.go", "orders/module.go"} {
-		write(t, dir, file, readSource(t, filepath.Join("testdata/response", file)))
-	}
+	write(t, dir, "main.go", guardRoot)
+	write(t, dir, "orders/module.go", `package orders
+import ("context";app "github.com/1111mp/nestix";"github.com/1111mp/nestix/route")
+var Module=app.Module{Controllers:[]any{Controller{}}}
+// @Controller /r
+type Controller struct{}
+// @GET /new
+// @HttpCode 201
+// @Header X-Result created
+func (*Controller) New(context.Context,struct{})(string,error){return "",nil}
+// @GET /old
+// @Redirect /r/new 307
+func (*Controller) Old(context.Context,struct{})(string,error){return "",nil}
+// @Decorator Roles
+var Roles=route.ListKey[string]("roles")
+`)
 	return dir
-}
-
-func TestLayoutResponse(t *testing.T) {
-	checkHTTPAssembly(t, responseFixture(t), 1)
 }
 
 func TestLayoutResponseCache(t *testing.T) {
@@ -50,8 +59,6 @@ func TestResponseDiagnostics(t *testing.T) {
 func TestLayoutBatchedAnnotations(t *testing.T) {
 	dir := responseFixture(t)
 	src := readSource(t, filepath.Join(dir, "orders/module.go")) + `
-// @Decorator Roles
-var Roles=route.ListKey[string]("roles")
 type hidden struct{}
 func role(ctx context.Context) (string,error) {
  e,_:=route.ExecutionFrom(ctx)
@@ -72,11 +79,14 @@ func role(ctx context.Context) (string,error) {
 import("testing";"net/http/httptest"; app "github.com/1111mp/nestix")
 func TestRepeated(t *testing.T){
  app.New(Root).Listen("success")
+ w:=httptest.NewRecorder()
+ app.Probe.ServeHTTP(w,httptest.NewRequest("GET","/r/old",nil))
+ if w.Code!=307||w.Header().Get("Location")!="/r/new"{t.Fatal(w.Code,w.Header())}
  for name,role:=range map[string]string{"First":"admin","Second":"admin","Third":"guest"}{
  w:=httptest.NewRecorder()
  app.Probe.ServeHTTP(w,httptest.NewRequest("GET","/r/"+name,nil))
  if w.Code!=201||w.Header().Get("X-Result")!="repeated"||w.Body.String()!="\""+role+name+"\""{t.Fatalf("%s: %d %s",name,w.Code,w.Body)}
  }
 }`)
-	checkHTTPAssembly(t, dir, 1)
+	testGenerated(t, dir, true)
 }

@@ -13,15 +13,7 @@ nestix new shop
 cd shop
 ~~~
 
-跟随仓库源码练习时，改用下面这一组命令。它会在独立目录安装与源码匹配的 CLI 并创建同名空项目。需要 Go 1.26.4+、Python 3.10+ 和 macOS 或 Linux。在仓库根目录执行，忽略脚本打印的用户模块练习。
-
-~~~sh
-TRY_DIR="$HOME/nestix-config-demo" sh scripts/try.sh
-cd "$HOME/nestix-config-demo/shop"
-. ../activate
-~~~
-
-两条路径任选其一。保留 go.mod、go.sum 和 nestix.yaml。下面的路径均相对于 shop，缺少的目录直接新建。若提示 undefined: appconfig.ForRoot，先检查项目和 CLI 是否来自同一份支持该 API 的源码。
+保留 go.mod、go.sum 和 nestix.yaml。下面的路径均相对于 shop，缺少的目录直接新建。若提示 undefined: appconfig.ForRoot，先检查项目和 CLI 是否来自同一份支持该 API 的源码。
 
 ## 1. 先给本地开发设置一个值
 

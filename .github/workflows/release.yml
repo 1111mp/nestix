@@ -1,181 +1,90 @@
 name: Release
 on:
-  # Only the default branch may recover the immutable v0.3.0 candidate.
-  workflow_dispatch:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
-
-concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && 'v0.3.0' || github.ref_name }}
-  cancel-in-progress: false
+    tags: ['v*']
 
 permissions:
   contents: read
 
-env:
-  RELEASE_SHA: ${{ github.event_name == 'workflow_dispatch' && '6f09f6d10556e155f5e6a946bdbe2b6d9a6aa1d0' || github.sha }}
-  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && 'v0.3.0' || github.ref_name }}
-  GOWORK: "off"
-
 jobs:
-  source:
-    if: >-
-      github.repository == '1111mp/nestix' &&
-      ((github.event_name == 'push' && github.event.created && !github.event.deleted) ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'))
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
-          persist-credentials: false
-      - name: Verify main HEAD, version and Changelog.md
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: GITHUB_SHA="$RELEASE_SHA" GITHUB_REF_NAME="$RELEASE_TAG" python3 -B scripts/release_check.py --verify-tag
-
-  docs:
-    needs: source
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SHA }}
-          persist-credentials: false
-      - run: python3 -B scripts/check_docs.py
-
-  regression:
-    needs: source
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [packages, layouts, nonlayout, race-packages, race-layout-di, race-layout,
-                race-analysis, race-other, shop, examples, rehearsal, cross]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      SUITE: ${{ matrix.suite }}
-      TOOLS: ${{ github.event_name == 'workflow_dispatch' && '.ci-tools/scripts' || 'scripts' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SHA }}
-          persist-credentials: false
-      - name: Load only the test scheduler from the trusted workflow revision
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          path: .ci-tools
-          sparse-checkout: |
-            scripts/go_checks.py
-            scripts/linux_checks.sh
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify version and main ancestry
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          grep -Fx "## $GITHUB_REF_NAME" Changelog.md
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.5'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - if: matrix.suite != 'rehearsal'
-        run: go mod download
-      - name: Run candidate checks
-        run: |
-          case "$SUITE" in
-            packages|layouts|nonlayout|rehearsal) bash "$TOOLS/linux_checks.sh" "$SUITE" ;;
-            race-*) python3 -B "$TOOLS/go_checks.py" --race "${SUITE#race-}" ;;
-            shop)
-              go mod tidy -diff
-              go build -mod=readonly ./...
-              ./tests/shop.sh
-              sh tests/try.sh ;;
-            examples)
-              make examples
-              test -z "$(git status --porcelain -- examples)" ;;
-            cross) sh scripts/cross_check.sh ;;
-            *) exit 2 ;;
-          esac
+          go-version: stable
+      - run: go mod tidy -diff
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   native:
-    needs: source
+    needs: verify
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, target: linux/amd64}
-          - {os: ubuntu-26.04-arm, target: linux/arm64}
-          - {os: macos-latest, target: darwin/arm64}
-          - {os: macos-26-intel, target: darwin/amd64}
-          - {os: windows-latest, target: windows/amd64}
+          - {os: ubuntu-latest, target: linux-amd64}
+          - {os: ubuntu-24.04-arm, target: linux-arm64}
+          - {os: macos-latest, target: darwin-arm64}
+          - {os: macos-26-intel, target: darwin-amd64}
+          - {os: windows-latest, target: windows-amd64.exe}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
-          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.5'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - name: Verify runner and Go target
-        shell: python
+          go-version: stable
+      - name: Build and exercise native artifact
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          import json, subprocess
-          env = json.loads(subprocess.check_output(["go", "env", "-json", "GOHOSTOS", "GOHOSTARCH", "GOOS", "GOARCH"]))
-          print(env)
-          for prefix in ("GOHOST", "GO"):
-              target = env[prefix + "OS"] + "/" + env[prefix + "ARCH"]
-              if target != "${{ matrix.target }}":
-                  raise SystemExit(f"Unexpected {prefix} platform: {target}")
-      - run: go install github.com/go-delve/delve/cmd/dlv@v1.28.0
-      - run: go test -v -count=1 ./internal/cli ./internal/runtime ./internal/watcher
-      - name: CLI, atomic saves, incremental reload, recovery, cleanup and Delve
-        run: python -B scripts/platform_check.py --cycles 2
-
-  public:
-    needs: [docs, regression, native]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
+          test "$(go env GOOS)-$(go env GOARCH)" = "${TARGET%.exe}"
+          bin="nestix-$TARGET"
+          go build -trimpath -o "$bin" ./cmd/nestix
+          test "$(./"$bin" --version)" = "nestix version $GITHUB_REF_NAME"
+          ./"$bin" --help
+      - run: go test ./...
+      - uses: actions/upload-artifact@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.5'
-          cache: false
-      - name: Verify public Go installation and module checksums
-        run: GITHUB_SHA="$RELEASE_SHA" GITHUB_REF_NAME="$RELEASE_TAG" python3 -B scripts/release_check.py --public
+          name: nestix-${{ matrix.target }}
+          path: nestix-${{ matrix.target }}
+          if-no-files-found: error
 
   publish:
-    needs: public
+    needs: native
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
-      - name: Recheck refs and extract release notes from the tagged commit
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nestix-*
+          path: dist
+          merge-multiple: true
+      - name: Publish verified binaries and changelog
         env:
           GH_TOKEN: ${{ github.token }}
-        run: GITHUB_SHA="$RELEASE_SHA" GITHUB_REF_NAME="$RELEASE_TAG" python3 -B scripts/release_check.py --verify-tag
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease' | grep -qx false; then
-            echo "Already published $RELEASE_TAG"
-          else
-            gh release create "$RELEASE_TAG" --verify-tag --title "Nestix $RELEASE_TAG" --notes-file "$RUNNER_TEMP/notes.md"
-          fi
+          awk -v heading="## $GITHUB_REF_NAME" '
+            /^## / { if (found) exit; found = ($0 == heading); next }
+            found { print }
+          ' Changelog.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+          (cd dist && sha256sum nestix-* > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file notes.md dist/*

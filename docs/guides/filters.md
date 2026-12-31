@@ -9,7 +9,7 @@
 先让一个接口把重复订单转换成 HTTP 409。已有仓库的读者也可以直接[运行完整示例](#运行完整示例)。
 
 ~~~sh
-go install github.com/1111mp/nestix/cmd/nestix@v0.1.3-0.20261228074305-83d441c86a7f
+go install github.com/1111mp/nestix/cmd/nestix@v0.3.0
 nestix new lesson18
 cd lesson18
 ~~~
@@ -165,7 +165,8 @@ type MethodFilter struct {
 [示例 18](../../examples/18-filters/README.md) 同时使用四种绑定，并增加了成功、未知错误和 panic 分支。先停止之前的服务，回到仓库根目录执行以下命令。
 
 ~~~sh
-python3 examples/run.py 18-filters
+cd examples/18-filters
+nestix dev
 ~~~
 
 也可以在新项目中完整替换 [app.module.go](../../examples/18-filters/app.module.go) 和 [main.go](../../examples/18-filters/main.go)，运行 `nestix dev`。示例入口没有设置 `/api` 前缀。另开终端验证。

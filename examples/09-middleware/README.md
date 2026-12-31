@@ -12,10 +12,11 @@
 
 ## 运行并验证
 
-在 Nestix 仓库根目录执行（macOS / Linux，Go 1.26.4+、Python 3.10+、curl）。首次运行需要下载依赖。一次只启动一个示例，看到 Ready 后保留终端。
+按[示例索引](../README.md)安装匹配的 CLI，在仓库根目录执行以下命令。按 Ctrl+C 停止。
 
 ~~~sh
-python3 examples/run.py 09-middleware
+cd examples/09-middleware
+nestix dev
 ~~~
 
 另开终端执行。注释列出预期状态码和正文。
@@ -31,7 +32,7 @@ curl -i -H 'X-Preview: yes' http://127.0.0.1:8080/api/hello/Ada
 
 把第二条请求的 yes 换成 no。状态应变为 403，两次都能看到 X-Example: hello。若只想观察所有请求，删除 UseFor 那一行即可。预览开关不能代替身份认证。
 
-运行时修改终端显示的临时副本，保存后 dev 会自动热更新。退出后副本会删除。要保留练习，修改仓库里的示例再重新运行。未运行 dev 时，可在[已激活的持久副本](../README.md#本地预览--local-preview)中单独执行 `nestix generate` 检查生成结果。
+保存 Go 文件后 dev 会自动热更新。停止服务后可执行 `nestix generate` 检查生成结果。
 
 ## 接入已有项目
 

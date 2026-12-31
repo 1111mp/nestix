@@ -71,5 +71,5 @@ func TestConfig(t *testing.T) {
 	}
 }
 `)
-	checkStartupProbe(t, dir)
+	testGenerated(t, dir, false)
 }

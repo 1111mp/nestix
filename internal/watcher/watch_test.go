@@ -277,3 +277,23 @@ func TestMovePreexistingTree(t *testing.T) {
 		t.Fatal(m.files)
 	}
 }
+
+func TestCloseReleasesWatch(t *testing.T) {
+	m := watchProject(t)
+	m.Close()
+	timeout := time.After(3 * time.Second)
+	for events, failures := m.events, m.failures; events != nil || failures != nil; {
+		select {
+		case _, open := <-events:
+			if !open {
+				events = nil
+			}
+		case _, open := <-failures:
+			if !open {
+				failures = nil
+			}
+		case <-timeout:
+			t.Fatal("watch channels still open after Close")
+		}
+	}
+}
