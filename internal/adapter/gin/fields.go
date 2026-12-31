@@ -1,6 +1,8 @@
 package gin
 
 import (
+	"encoding"
+	"encoding/json"
 	"net/url"
 	"reflect"
 	"strings"
@@ -9,6 +11,37 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 )
+
+// Skip only unambiguous inputs. Embedded fields may promote JSON fields
+// or decoding methods, and untagged fields can bind by their Go name.
+func paramsOnly(t reflect.Type) bool {
+	if t == nil || t.Kind() != reflect.Struct {
+		return false
+	}
+	ptr := reflect.PointerTo(t)
+	if ptr.Implements(reflect.TypeFor[json.Unmarshaler]()) || ptr.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) {
+		return false
+	}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.Anonymous {
+			return false
+		}
+		if !f.IsExported() {
+			continue
+		}
+		if tag, ok := f.Tag.Lookup("json"); ok && tag != "-" {
+			return false
+		}
+		q, _, _ := strings.Cut(f.Tag.Get("query"), ",")
+		u, _, _ := strings.Cut(f.Tag.Get("uri"), ",")
+		hasQuery, hasURI := q != "" && q != "-", u != "" && u != "-"
+		if hasQuery == hasURI {
+			return false
+		}
+	}
+	return true
+}
 
 // Gin falls back to Go field names for untagged fields. Project disjoint
 // structs so even an explicitly allowed key cannot write a second field.

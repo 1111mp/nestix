@@ -1,7 +1,10 @@
 // Package route defines public HTTP errors and the generated handler contract.
 package route
 
-import "context"
+import (
+	"context"
+	"reflect"
+)
 
 // Error exposes only the HTTP status and a client-safe code.
 type Error struct {
@@ -18,6 +21,7 @@ type Route struct {
 	// BeginScope is installed by generated request-scoped graphs only.
 	BeginScope       func(context.Context) (context.Context, func())
 	Response         Response
+	inputType        reflect.Type
 	metadata         *endpointMetadata
 	Handler          Target
 	PipeNodes        []int
@@ -33,11 +37,16 @@ type Route struct {
 	Invoke           func(context.Context, any) (any, error)
 }
 
+// InputType returns the DTO type recorded by Of or Method, or nil for
+// raw routes. Registration must not call the per-request NewInput factory.
+func (r Route) InputType() reflect.Type { return r.inputType }
+
 // Of infers the controller's input type, including unexported DTOs.
 func Of[I, O any](path string, fn func(context.Context, I) (O, error)) Route {
 	return Route{
-		Path:     path,
-		NewInput: func() any { return new(I) },
+		Path:      path,
+		inputType: reflect.TypeFor[I](),
+		NewInput:  func() any { return new(I) },
 		Invoke: func(ctx context.Context, input any) (any, error) {
 			return fn(ctx, *input.(*I))
 		},
@@ -49,10 +58,11 @@ func Of[I, O any](path string, fn func(context.Context, I) (O, error)) Route {
 func Method[C, I, O any](path, name string, controller C, fn func(C, context.Context, I) (O, error)) Route {
 	handler := Controller[C]().Handler(name)
 	return Route{
-		Path:     path,
-		Handler:  handler,
-		metadata: &endpointMetadata{handler: handler},
-		NewInput: func() any { return new(I) },
+		Path:      path,
+		inputType: reflect.TypeFor[I](),
+		Handler:   handler,
+		metadata:  &endpointMetadata{handler: handler},
+		NewInput:  func() any { return new(I) },
 		Invoke: func(ctx context.Context, input any) (any, error) {
 			return fn(controller, ctx, *input.(*I))
 		},
