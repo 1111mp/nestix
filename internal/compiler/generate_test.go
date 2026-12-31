@@ -132,7 +132,7 @@ func testGenerated(t *testing.T, dir string, httpProbe bool) {
 				if httpProbe {
 					overlay = captureHandler(t, dir, overlay)
 				}
-				cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-timeout=30s", "-overlay="+overlay, "-mod=readonly", ".")
+				cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-count=1", "-timeout=30s", "-overlay="+overlay, "-mod=readonly", ".")
 				cmd.Dir = dir
 				if out, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("generated application: %v\n%s", err, out)

@@ -47,6 +47,36 @@ func fixture(t testing.TB) string {
 	return dir
 }
 
+type fixtureEntries map[string]*packages.Package
+
+// Load each table in one go/packages call. Each case has its own entry
+// package, so analyze only visits the declarations reachable from that case.
+func loadEntries(t *testing.T, dir string) fixtureEntries {
+	t.Helper()
+	roots, err := packages.Load(&packages.Config{Context: t.Context(), Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly", "-trimpath"}}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := make(fixtureEntries)
+	for _, p := range roots {
+		if p.Name == "main" {
+			entries[strings.TrimPrefix(p.PkgPath, "shop.test/store/")] = p
+		}
+	}
+	return entries
+}
+
+func caseName(i int) string { return "case" + strconv.Itoa(i) }
+
+func (entries fixtureEntries) analyzeCase(t *testing.T, i int) (*Graph, error) {
+	t.Helper()
+	entry := entries[caseName(i)]
+	if entry == nil {
+		t.Fatalf("missing entry for case %d", i)
+	}
+	return analyze(entry)
+}
+
 const prelude = `package main
 import app "github.com/1111mp/nestix"
 type Lookup interface{Find()}
@@ -119,14 +149,7 @@ func TestModuleGraph(t *testing.T) {
 	for _, tc := range cases {
 		write(t, dir, tc.name+"/main.go", prelude+tc.src+"\nfunc main(){app.New(Root)}\n")
 	}
-	roots, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly"}}, "./...")
-	if err != nil {
-		t.Fatal(err)
-	}
-	byName := map[string]*packages.Package{}
-	for _, p := range roots {
-		byName[filepath.Base(p.PkgPath)] = p
-	}
+	byName := loadEntries(t, dir)
 	at := regexp.MustCompile(`main\.go:[0-9]+:[0-9]+`)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -326,14 +349,7 @@ func Custom()*Service{return &Service{}}
 		}
 		write(t, dir, tc.name+"/main.go", src+"var Root=app.Module{Providers:[]any{"+decl+"}}\nfunc main(){app.New(Root)}")
 	}
-	pkgs, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly"}}, "./...")
-	if err != nil {
-		t.Fatal(err)
-	}
-	byName := map[string]*packages.Package{}
-	for _, p := range pkgs {
-		byName[filepath.Base(p.PkgPath)] = p
-	}
+	byName := loadEntries(t, dir)
 	pos := regexp.MustCompile(`main\.go:\d+:\d+`)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

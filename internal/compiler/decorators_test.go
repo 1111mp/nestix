@@ -8,7 +8,6 @@ import (
 
 func TestDecoratorDiagnostics(t *testing.T) {
 	dir := fixture(t)
-	write(t, dir, "main.go", guardRoot)
 	const src = `package orders
 import ("context";app "github.com/1111mp/nestix";"github.com/1111mp/nestix/route")
 // @Decorator Roles
@@ -25,7 +24,7 @@ type Controller struct{}
 // @Public false
 func (*Controller) List(context.Context,struct{})(string,error){return "",nil}
 `
-	for _, tc := range []struct{ old, new, want string }{
+	cases := []struct{ old, new, want string }{
 		{"@Roles staff, manager", "@Roles staff,,manager", "expects comma-separated"},
 		{"@Roles staff, manager", "@Roles", "expects comma-separated"},
 		{"@Public false", "@Public maybe", "expects true or false"},
@@ -35,14 +34,19 @@ func (*Controller) List(context.Context,struct{})(string,error){return "",nil}
 		{"@Roles staff, manager", "@Roels staff", "unsupported annotation"},
 		{"@GET /list", "List", "requires HTTP annotation"},
 		{"var denied", "// @Decorator Level\nvar Level = route.ScalarKey[int](\"level\")\n\nvar denied", "requires ScalarKey"},
-	} {
+	}
+	for i, tc := range cases {
 		next := strings.Replace(src, tc.old, tc.new, 1)
+		writeOrderCase(t, dir, i, next)
+	}
+	entries := loadEntries(t, dir)
+	for i, tc := range cases {
 		line := strings.Count(src[:strings.Index(src, tc.old)], "\n") + 1
 		if tc.want == "duplicate decorator" || tc.want == "duplicate @Roles" || tc.want == "requires HTTP annotation" {
 			line++
 		}
-		write(t, dir, "orders/module.go", next)
-		g, err := Analyze(dir)
+
+		g, err := entries.analyzeCase(t, i)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -89,13 +89,14 @@ func TestScopePlan(t *testing.T) {
 }
 
 func TestScopeDiagnostics(t *testing.T) {
-	for _, tc := range []struct{ entries, want string }{
+	dir := fixture(t)
+	cases := []struct{ entries, want string }{
 		{"Controllers:[]any{app.Transient(C{})}", "Transient requires"},
 		{"Providers:[]any{app.Transient(app.RequestScoped(C{}))}", "expected package function"},
 		{"Providers:[]any{app.RequestScoped(A{}),B{}}", "dependency cycle"},
-	} {
-		dir := fixture(t)
-		write(t, dir, "main.go", `package main
+	}
+	for i, tc := range cases {
+		write(t, dir, caseName(i)+"/main.go", `package main
 import app "github.com/1111mp/nestix"
 type C struct{}
 type A struct{B *B `+"\x60inject:\"\"\x60"+`}
@@ -103,7 +104,10 @@ type B struct{A *A `+"\x60inject:\"\"\x60"+`}
 var Root=app.Module{`+tc.entries+`}
 func main(){app.New(Root)}
 `)
-		if _, err := Analyze(dir); err == nil || !strings.Contains(err.Error(), tc.want) {
+	}
+	entries := loadEntries(t, dir)
+	for i, tc := range cases {
+		if _, err := entries.analyzeCase(t, i); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s: %v", tc.entries, err)
 		}
 	}

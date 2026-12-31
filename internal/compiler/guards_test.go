@@ -39,8 +39,20 @@ func (*Orders) Write(context.Context,struct{})(string,error){return "",nil}
 `
 
 func guardFixture(t *testing.T) string {
-	dir := fixture(t)
+	dir := authFixture(t)
 	write(t, dir, "main.go", guardRoot)
+	return dir
+}
+
+func writeOrderCase(t *testing.T, dir string, i int, src string) {
+	t.Helper()
+	name := caseName(i)
+	write(t, dir, name+"/main.go", strings.Replace(guardRoot, "store/orders", "store/"+name+"/orders", 1))
+	write(t, dir, name+"/orders/module.go", src)
+}
+
+func authFixture(t *testing.T) string {
+	dir := fixture(t)
 	write(t, dir, "auth/auth.go", `package auth
 import (
  "context"
@@ -59,16 +71,20 @@ var Module=app.Module{Providers:[]any{Hidden{}},Exports:[]any{app.Export[Cookie]
 }
 
 func TestGuardDiagnostics(t *testing.T) {
-	dir := guardFixture(t)
-	for _, tc := range []struct{ name, want string }{
+	dir := authFixture(t)
+	cases := []struct{ name, want string }{
 		{"Missing", "missing or invisible"}, {"Hidden", "missing or invisible"}, {"Wrong", "does not implement"}, {"Other", "does not implement"}, {"Cookie", "ambiguous providers"}, {"Admin,", "invalid @UseGuards"}, {"", "invalid @UseGuards"},
-	} {
+	}
+	for i, tc := range cases {
 		src := strings.NewReplacer("COMMON", "// @UseGuards "+tc.name, "METHOD", "//").Replace(guardModule)
 		if tc.name == "Cookie" {
 			src = strings.Replace(src, "Wrong{}", "Wrong{},Cookie{}", 1)
 		}
-		write(t, dir, "orders/module.go", src)
-		g, err := Analyze(dir)
+		writeOrderCase(t, dir, i, src)
+	}
+	entries := loadEntries(t, dir)
+	for i, tc := range cases {
+		g, err := entries.analyzeCase(t, i)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +94,7 @@ func TestGuardDiagnostics(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "module.go:15:") || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "@UseGuards") {
 				t.Fatalf("%q: %v", tc.name, err)
 			}
-			if tc.name == "Cookie" && (!strings.Contains(err.Error(), "shop.test/store/auth.Cookie") || !strings.Contains(err.Error(), "shop.test/store/orders.Cookie")) {
+			if tc.name == "Cookie" && (!strings.Contains(err.Error(), "shop.test/store/auth.Cookie") || !strings.Contains(err.Error(), "shop.test/store/"+caseName(i)+"/orders.Cookie")) {
 				t.Fatal(err)
 			}
 			if tc.name == "Missing" && !strings.Contains(err.Error(), "type Missing = pkg.Missing") {

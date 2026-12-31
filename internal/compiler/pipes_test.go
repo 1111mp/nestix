@@ -128,8 +128,11 @@ func checkAnnotationCache(t *testing.T, setup func(*testing.T) string, old, repl
 				if (prior == key) != (edit == "main.go") {
 					t.Fatalf("unexpected digest after %q", edit)
 				}
-				if _, err = publishFiles(t.Context(), dir, files, os.DevNull, modular); err != nil {
-					t.Fatal(err)
+				// An unrelated edit must reuse the existing assembly without republishing.
+				if key != prior {
+					if _, err = publishFiles(t.Context(), dir, files, os.DevNull, modular); err != nil {
+						t.Fatal(err)
+					}
 				}
 				current := Snapshot{Digest: key, AssemblyVersion: assemblyVersion}
 				stale := Snapshot{Digest: key, AssemblyVersion: assemblyVersion - 1}

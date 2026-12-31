@@ -141,9 +141,9 @@ type Local struct{Tenant; Dep auth.Other `+"`inject:\"\"`"+`}`).Replace(guardMod
 }
 
 func TestGuardComponentDiagnostics(t *testing.T) {
-	dir := guardFixture(t)
+	dir := authFixture(t)
 	const tag = "`inject:\"\"`"
-	for _, tc := range []struct{ name, extra, providers, want string }{
+	cases := []struct{ name, extra, providers, want string }{
 		{"security.Cookie", "", "Cookie{},", ""},
 		{"Allowed", "type Allowed = security.Cookie", "", ""},
 		{"security.Hidden", "type Hidden struct{Tenant}", "Hidden{},", "missing or invisible"},
@@ -155,11 +155,15 @@ func TestGuardComponentDiagnostics(t *testing.T) {
 		{"Tenant", "", "app.GlobalGuard(Wrong{}),", "does not implement"},
 		{"Tenant", "type Policy struct{Tenant; Dep *Wrong " + tag + "}", "app.GlobalGuard(Policy{}),", "missing provider"},
 		{"Policy", "type Policy struct{Tenant; Dep *Cycle " + tag + "}; type Cycle struct{Back *Policy " + tag + "}", "Policy{},Cycle{},", "dependency cycle"},
-	} {
+	}
+	for i, tc := range cases {
+		src := strings.NewReplacer(`"shop.test/store/auth"`, `security "shop.test/store/auth"`, "auth.Module", "security.Module", "COMMON", "// @UseGuards "+tc.name, "METHOD", "//", "Wrong{}},Controllers", tc.providers+"},Controllers").Replace(guardModule)
+		writeOrderCase(t, dir, i, src+"\n"+tc.extra+"\n")
+	}
+	entries := loadEntries(t, dir)
+	for i, tc := range cases {
 		t.Run(tc.name+tc.want, func(t *testing.T) {
-			src := strings.NewReplacer(`"shop.test/store/auth"`, `security "shop.test/store/auth"`, "auth.Module", "security.Module", "COMMON", "// @UseGuards "+tc.name, "METHOD", "//", "Wrong{}},Controllers", tc.providers+"},Controllers").Replace(guardModule)
-			write(t, dir, "orders/module.go", src+"\n"+tc.extra+"\n")
-			g, err := Analyze(dir)
+			g, err := entries.analyzeCase(t, i)
 			for _, modular := range []bool{false, true} {
 				result := err
 				if result == nil {
