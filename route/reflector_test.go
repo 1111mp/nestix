@@ -3,10 +3,7 @@ package route_test
 import (
 	"context"
 	"maps"
-	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -137,58 +134,20 @@ func TestExecutionContext(t *testing.T) {
 	request.Header.Set("X-Test", "later")
 	request.URL.Path = "/later"
 	view := execution.Request()
-	if !execution.HasHandler() || view.Header.Get("X-Test") != "original" || view.URL.Path != "/orders/1" {
-		t.Fatal("snapshot changed after capture")
+	if !execution.HasHandler() || view != request || view.Header.Get("X-Test") != "later" || view.URL.Path != "/later" {
+		t.Fatal("request changes are not visible")
 	}
 	view.Header.Set("X-Test", "changed")
 	view.URL.Path = "/changed"
-	if view.Body != http.NoBody || view.GetBody != nil || execution.Request().Header.Get("X-Test") != "original" || execution.Request().URL.Path != "/orders/1" || request.URL.Path != "/later" {
-		t.Fatal("request view leaks mutable request data")
+	if view.Body != request.Body || execution.Request().Header.Get("X-Test") != "changed" || request.URL.Path != "/changed" {
+		t.Fatal("request is not shared")
 	}
 	want, _ := parent.Deadline()
-	if got, ok := view.Context().Deadline(); !ok || !got.Equal(want) || view.Context().Value(marker{}) != "child" {
-		t.Fatal("lost deadline or child value")
+	if got, ok := view.Context().Deadline(); !ok || !got.Equal(want) || child.Value(marker{}) != "child" || view.Context() != parent {
+		t.Fatal("lost deadline, child value or original request context")
 	}
 	cancel()
 	if view.Context().Err() != context.Canceled || child.Err() != context.Canceled {
 		t.Fatal("lost cancellation")
-	}
-}
-
-func TestExecutionRequestCopies(t *testing.T) {
-	for _, h := range []http.Header{nil, {}, {"X-Nil": nil, "X-Empty": {}, "X-Multi": {"first", "second"}, "X-Other": {"a"}}} {
-		req := &http.Request{Header: h}
-		if len(h) > 0 {
-			req.URL = &url.URL{User: url.UserPassword("original", "example"), Path: "/orders", RawQuery: "a=b"}
-		}
-		want := req.Clone(t.Context())
-		ctx := route.Route{}.RequestContext(req, "/orders")
-		ex, _ := route.ExecutionFrom(ctx)
-		if req.URL != nil {
-			*req.URL.User = *url.User("later")
-			h["X-Multi"][0] = "later"
-		}
-		check := func() *http.Request {
-			t.Helper()
-			r := ex.Request()
-			if !reflect.DeepEqual(r.Header, want.Header) || !reflect.DeepEqual(r.URL, want.URL) {
-				t.Fatal("snapshot differs from independent clone")
-			}
-			return r
-		}
-		r := check()
-		if r.URL != nil {
-			*r.URL.User = *url.User("changed")
-			r.Header["X-Multi"][1] = "changed"
-			if req.URL.User.Username() != "later" || h["X-Multi"][1] != "second" {
-				t.Fatal("mutation leaked into source")
-			}
-			for _, v := range r.Header {
-				if cap(v) != len(v) {
-					t.Fatal("header append could overwrite another field")
-				}
-			}
-		}
-		check()
 	}
 }

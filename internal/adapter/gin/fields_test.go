@@ -181,7 +181,7 @@ func TestEmptyInputPipeline(t *testing.T) {
 	}
 }
 
-func TestConcurrentEmptyInputSnapshots(t *testing.T) {
+func TestConcurrentEmptyInputRequests(t *testing.T) {
 	type key struct{}
 	r := route.Of("/items/:id", func(ctx context.Context, _ struct{}) (string, error) {
 		ex, ok := route.ExecutionFrom(ctx)
@@ -189,12 +189,14 @@ func TestConcurrentEmptyInputSnapshots(t *testing.T) {
 			return "", fmt.Errorf("no execution context")
 		}
 		first := ex.Request()
-		first.Header.Set("X-ID", "mutated")
-		first.URL.Path = "/mutated"
-		next := ex.Request()
-		id := next.Header.Get("X-ID")
-		if next.URL.Path != "/items/"+id || next.Context().Value(key{}) != id {
+		id := first.Header.Get("X-ID")
+		if first.URL.Path != "/items/"+id || ctx.Value(key{}) != id {
 			return "", fmt.Errorf("inconsistent request %q", id)
+		}
+		first.Header.Set("X-ID", "changed-"+id)
+		first.URL.Path = "/changed/" + id
+		if ex.Request() != first || ex.Request().Header.Get("X-ID") != "changed-"+id {
+			return "", fmt.Errorf("request is not shared")
 		}
 		return id, nil
 	})
@@ -210,7 +212,7 @@ func TestConcurrentEmptyInputSnapshots(t *testing.T) {
 			req.Header.Set("X-ID", id)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, req)
-			if w.Code != 200 || w.Body.String() != fmt.Sprintf("%q", id) || req.Header.Get("X-ID") != id || req.URL.Path != "/items/"+id {
+			if w.Code != 200 || w.Body.String() != fmt.Sprintf("%q", id) || req.Header.Get("X-ID") != "changed-"+id || req.URL.Path != "/changed/"+id {
 				t.Errorf("id=%s response=%d %s", id, w.Code, w.Body)
 			}
 		})

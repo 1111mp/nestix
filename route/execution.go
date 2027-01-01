@@ -3,7 +3,6 @@ package route
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"reflect"
 )
 
@@ -47,8 +46,7 @@ type ExecutionContext struct {
 	reflector *Reflector
 	handler   Target
 	pattern   string
-	request   *requestSnapshot
-	ctx       context.Context
+	request   *http.Request
 }
 
 type parentContext interface{ context.Context }
@@ -67,7 +65,7 @@ func (endpoint *Route) routeReflector() *Reflector {
 	return endpoint.metadata.reflector
 }
 
-func (endpoint *Route) snapshotMetadata() *endpointMetadata {
+func (endpoint *Route) executionMetadata() *endpointMetadata {
 	if endpoint.metadata != nil && endpoint.metadata.handler == endpoint.Handler {
 		return endpoint.metadata
 	}
@@ -79,198 +77,45 @@ func (endpoint *Route) snapshotMetadata() *endpointMetadata {
 
 var legacyMetadata endpointMetadata
 
-type protocol struct {
-	name         string
-	major, minor int
-}
-
-var standardProtocols = [...]protocol{
-	{"HTTP/1.0", 1, 0}, {"HTTP/1.1", 1, 1}, {"HTTP/2.0", 2, 0}, {"HTTP/3.0", 3, 0},
-}
-
-func snapshotProtocol(r *http.Request) *protocol {
-	for i := range standardProtocols {
-		p := &standardProtocols[i]
-		if r.ProtoMajor == p.major && r.ProtoMinor == p.minor && r.Proto == p.name {
-			return p
-		}
-	}
-	return &protocol{r.Proto, r.ProtoMajor, r.ProtoMinor}
-}
-
-// Store only the fields exposed by Request. The URL and headers must be
-// copied before guards run, even when no guard ends up reading them.
-type requestSnapshot struct {
+// requestContext attaches execution metadata without copying the HTTP request.
+// It embeds the parent so deadlines, cancellation and values keep their semantics.
+type requestContext struct {
 	parentContext
-	metadata                             *endpointMetadata
-	pattern                              string
-	method, host, remoteAddr, requestURI string
-	proto                                *protocol
-
-	// Ordinary origin-form URLs need only Path and RawQuery. Preserve
-	// every field of unusual URLs (including RawPath and ForceQuery).
-	path, query string
-	fullURL     *url.URL
-	hasURL      bool
-	smallHeader bool // Non-nil, empty or stored in pairs.
-	pairCount   uint8
-	counts      [mediumHeaders]uint8 // Values per field, in map iteration order.
-	headers     any                  // *[2]headerPair, *[4]headerPair or *packedHeaders
+	metadata *endpointMetadata
+	pattern  string
+	request  *http.Request
 }
 
-// Keep the context and its immutable metadata in one allocation.
-func (s *requestSnapshot) Value(key any) any {
+func (c *requestContext) Value(key any) any {
 	if _, ok := key.(executionKey); ok {
-		return s
+		return c
 	}
-	return s.parentContext.Value(key)
+	return c.parentContext.Value(key)
 }
 
-// Never format captured headers when logging a context.
-func (*requestSnapshot) String() string     { return "route.RequestContext" }
-func (s *requestSnapshot) GoString() string { return s.String() }
+// Do not expose request headers when formatting a context.
+func (*requestContext) String() string     { return "route.RequestContext" }
+func (c *requestContext) GoString() string { return c.String() }
 
-const (
-	inlineHeaders = 2
-	mediumHeaders = 4
-)
-
-type headerPair struct{ name, value string }
-
-type packedHeaders struct {
-	fields []headerField
-	values []string
-}
-
-type headerField struct {
-	name  string
-	count int // -1 preserves nil slices, distinct from empty slices.
-}
-
-// Copy Userinfo too: a caller can overwrite the value through its pointer.
-func snapshotURL(u url.URL) url.URL {
-	if u.User != nil {
-		user := *u.User
-		u.User = &user
-	}
-	return u
-}
-
-// Pack values in field order so each Request needs just one slice copy
-// and no map iteration over the original headers.
-func (s *packedHeaders) captureHeaders(h http.Header) {
-	n := 0
-	for _, values := range h {
-		n += len(values)
-	}
-	s.values = make([]string, 0, n)
-	s.fields = make([]headerField, 0, len(h))
-	for name, values := range h {
-		count := len(values)
-		if values == nil {
-			count = -1
-		}
-		s.fields = append(s.fields, headerField{name, count})
-		s.values = append(s.values, values...)
-	}
-}
-
-func (s *packedHeaders) headers() http.Header {
-	h := make(http.Header, len(s.fields))
-	values := make([]string, len(s.values))
-	copy(values, s.values)
-	for _, f := range s.fields {
-		n := f.count
-		if n < 0 {
-			h[f.name] = nil
-			continue
-		}
-		// Appending to one header must not overwrite the next header.
-		h[f.name] = values[:n:n]
-		values = values[n:]
-	}
-	return h
-}
-
-// Pack up to four values in one pass. A field name is stored only at
-// its first value. Nil and empty slices retain the general representation.
-func captureRequest(h http.Header) *requestSnapshot {
-	if len(h) == 0 {
-		return &requestSnapshot{smallHeader: h != nil}
-	}
-	if len(h) <= mediumHeaders {
-		var pairs [mediumHeaders]headerPair
-		var counts [mediumHeaders]uint8
-		n := 0
-		for name, values := range h {
-			if len(values) == 0 || len(values) > mediumHeaders-n {
-				return capturePacked(h)
-			}
-			counts[n] = uint8(len(values))
-			pairs[n].name = name
-			for _, value := range values {
-				pairs[n].value = value
-				n++
-			}
-		}
-		var snapshot *requestSnapshot
-		if n <= inlineHeaders {
-			s := &struct {
-				requestSnapshot
-				storage [inlineHeaders]headerPair
-			}{storage: [inlineHeaders]headerPair(pairs[:inlineHeaders])}
-			snapshot = &s.requestSnapshot
-			snapshot.headers = &s.storage
-		} else {
-			s := &struct {
-				requestSnapshot
-				storage [mediumHeaders]headerPair
-			}{storage: pairs}
-			snapshot = &s.requestSnapshot
-			snapshot.headers = &s.storage
-		}
-		snapshot.pairCount, snapshot.smallHeader, snapshot.counts = uint8(n), true, counts
-		return snapshot
-	}
-	return capturePacked(h)
-}
-
-func capturePacked(h http.Header) *requestSnapshot {
-	s := new(struct {
-		requestSnapshot
-		storage packedHeaders
-	})
-	s.headers = &s.storage
-	s.storage.captureHeaders(h)
-	return &s.requestSnapshot
-}
-
-// RequestContext captures request metadata before the first guard runs.
+// RequestContext attaches the current HTTP request and endpoint metadata before
+// guards run. The request is shared; its context is not replaced by this wrapper.
 func (endpoint Route) RequestContext(request *http.Request, pattern string) context.Context {
-	s := captureRequest(request.Header)
-	s.parentContext = request.Context()
-	s.metadata, s.pattern = endpoint.snapshotMetadata(), pattern
-	s.method, s.host, s.remoteAddr = request.Method, request.Host, request.RemoteAddr
-	s.requestURI, s.proto = request.RequestURI, snapshotProtocol(request)
-	if u := request.URL; u != nil {
-		s.hasURL = true
-		if *u == (url.URL{Path: u.Path, RawQuery: u.RawQuery}) {
-			s.path, s.query = u.Path, u.RawQuery
-		} else {
-			copyURL := snapshotURL(*u)
-			s.fullURL = &copyURL
-		}
+	request.Pattern = pattern
+	return &requestContext{
+		parentContext: request.Context(),
+		metadata:      endpoint.executionMetadata(),
+		pattern:       pattern,
+		request:       request,
 	}
-	return s
 }
 
 // ExecutionFrom also succeeds for legacy routes. Check HasHandler before authorization.
 func ExecutionFrom(ctx context.Context) (ExecutionContext, bool) {
-	s, ok := ctx.Value(executionKey{}).(*requestSnapshot)
+	s, ok := ctx.Value(executionKey{}).(*requestContext)
 	if !ok {
 		return ExecutionContext{}, false
 	}
-	return ExecutionContext{reflector: s.metadata.reflector, handler: s.metadata.handler, pattern: s.pattern, request: s, ctx: ctx}, true
+	return ExecutionContext{reflector: s.metadata.reflector, handler: s.metadata.handler, pattern: s.pattern, request: s.request}, true
 }
 
 // HasHandler reports whether the route supplied a controller and method.
@@ -288,66 +133,12 @@ func (execution ExecutionContext) Handler() Target { return execution.handler }
 
 func (execution ExecutionContext) Pattern() string { return execution.pattern }
 
-// Request returns an independent snapshot with the caller's context, no body
-// and no access to the response writer.
-func (execution ExecutionContext) Request() *http.Request {
-	var h http.Header
-	if execution.request.smallHeader {
-		h = make(http.Header)
-	}
-	r := execution.requestView(h)
-	return &r
-}
-
-// Keep Request small enough to inline. Returning by value lets the caller
-// keep both the request and its small header map on the stack for reads
-// such as Request().Header.Get(...). Escaping views still own their data.
-func (execution ExecutionContext) requestView(h http.Header) http.Request {
-	s := execution.request
-	r := *new(http.Request).WithContext(execution.ctx)
-	r.Header = h
-	r.Method, r.Host, r.RemoteAddr = s.method, s.host, s.remoteAddr
-	r.RequestURI, r.Proto = s.requestURI, s.proto.name
-	r.ProtoMajor, r.ProtoMinor = s.proto.major, s.proto.minor
-	r.Pattern, r.Body = s.pattern, http.NoBody
-	var pairs []headerPair
-	var values []string
-	switch headers := s.headers.(type) {
-	case *[inlineHeaders]headerPair:
-		view := new(struct {
-			uri    url.URL
-			values [inlineHeaders]string
-		})
-		r.URL, pairs, values = &view.uri, headers[:s.pairCount], view.values[:]
-	case *[mediumHeaders]headerPair:
-		view := new(struct {
-			uri    url.URL
-			values [mediumHeaders]string
-		})
-		r.URL, pairs, values = &view.uri, headers[:s.pairCount], view.values[:]
-	case *packedHeaders:
-		r.Header = headers.headers()
-	}
-	for i := 0; i < len(pairs); {
-		end := i + int(s.counts[i])
-		name := pairs[i].name
-		r.Header[name] = values[i:end:end]
-		for ; i < end; i++ {
-			values[i] = pairs[i].value
-		}
-	}
-	if !s.hasURL {
-		r.URL = nil
-	} else if r.URL == nil {
-		r.URL = new(url.URL)
-	}
-	if s.fullURL != nil {
-		*r.URL = snapshotURL(*s.fullURL)
-	} else if r.URL != nil {
-		r.URL.Path, r.URL.RawQuery = s.path, s.query
-	}
-	return r
-}
+// Request returns the original, shared HTTP request without allocating a copy.
+// Header, URL and body mutations are visible to binding and other components.
+// Use the component's ctx for guard-derived values and cancellation; the request
+// retains its own context. Do not read or mutate shared request data concurrently
+// without synchronization, or use the body after the request has completed.
+func (execution ExecutionContext) Request() *http.Request { return execution.request }
 
 // WithReflector attaches generated controller and handler metadata at startup.
 func (endpoint Route) WithReflector(r *Reflector) Route {

@@ -172,7 +172,7 @@ curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:8080/api/hello/Ada
 
 中间件在路由执行上下文创建前进入。要传递请求 ID，可在 `c.Next()` 前用 `c.Request = c.Request.WithContext(ctx)` 写回从请求派生的上下文。此时不要依赖控制器或方法信息。中间件自身的 panic 不进入路由的 Filter。
 
-进入 Guard 后，使用 [route.ExecutionFrom(ctx)](execution-context.md) 读取当前目标、Reflector 和请求快照。Guard 放行时返回原 `ctx` 或从它派生的子上下文。比如认证 Guard 验证身份后返回 `context.WithValue(ctx, userKey{}, user), nil`，授权 Guard 就能读取该用户。请勿用 `context.Background()` 替换请求上下文，否则会丢失目标、身份和取消信号。
+进入 Guard 后，使用 [route.ExecutionFrom(ctx)](execution-context.md) 读取当前目标、Reflector 和当前请求。Guard 放行时返回原 `ctx` 或从它派生的子上下文。比如认证 Guard 验证身份后返回 `context.WithValue(ctx, userKey{}, user), nil`，授权 Guard 就能读取该用户。请勿用 `context.Background()` 替换请求上下文，否则会丢失目标、身份和取消信号。
 
 ### 错误什么时候进入 Filter？
 

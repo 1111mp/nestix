@@ -8,7 +8,10 @@
 
 - `exec.Type()` 返回 `"http"`，`exec.Pattern()` 返回匹配到的路径模板，例如 `/orders/:id`。
 - `exec.Controller()` 用 Go 类型区分控制器，`exec.Handler()` 还包含方法名。`route.Controller[Orders]()` 与 `route.Controller[*Orders]()` 相等。
-- `exec.Request()` 每次返回独立的 HTTP 请求快照，保留方法、URL、请求头、Host、远端地址、请求 URI、协议和路径模板。数据在中间件之后、第一个 Guard 之前捕获，`Context()` 使用调用 `ExecutionFrom` 时的上下文。修改快照不会影响绑定或后续读取。请求体为 `http.NoBody`，没有 `GetBody` 或响应写入接口。请求头可能含凭据，请勿整份记录。
+- `exec.Request()` 直接返回进入端点时的原始 `*http.Request`，每次读取返回同一指针，不复制 Header、URL 或 Body，也不保存 `gin.Context`。修改请求会影响后续组件；修改查询参数或读取 Body 也会影响尚未执行的绑定。`Request().Pattern` 在进入端点时设置为匹配模板。
+- `Request().Context()` 保留原始请求上下文。Guard 返回的子上下文、身份信息和取消信号应从组件收到的 `ctx` 读取；调用 `ExecutionFrom(child)` 不会把 `child` 写回请求。
+
+**行为变更：请求访问不再提供隔离快照。** 多个组件共享当前请求，只在请求处理期间使用。不要在并发读写 Header、URL 时缺少同步，也不要在请求结束后继续使用 Body。若需要独立保存请求元数据，可在请求期间调用 `req.Clone(ctx)`；Clone 不复制 Body，异步任务优先只提取所需字段。请求头可能含凭据，请勿整份记录。
 
 **旧生成代码仍可编译运行。** 旧版 `route.Of` 未记录目标，此时 `ok` 可以为真，但 `exec.HasHandler()` 为假。依赖目标的授权应拒绝请求并检查 CLI 版本。重新生成后两种布局都会写入目标。开发模式会丢弃旧格式的生成快照。
 

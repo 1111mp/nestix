@@ -1,4 +1,4 @@
-# 读取请求快照
+# 读取当前请求
 
 [阅读教程](../../docs/guides/execution-context.md) · [完整入口](main.go)
 
