@@ -146,6 +146,8 @@ curl http://127.0.0.1:8080/api/users/u1
 ## 深入学习
 
 - [应用开发指南](docs/guides/README.md) 按场景选择组件，或沿着[请求生命周期](docs/guides/request-lifecycle.md)定位问题。
+- [应用初始化、测试与关闭](docs/guides/application-lifecycle.md) 使用公开 Handler 验证完整 HTTP 请求链，并管理资源生命周期。
+- [优雅停机](docs/guides/graceful-shutdown.md) 说明默认信号处理和项目统一管理信号时的 `ListenContext` 入口。
 
 - [上手指南](docs/guides/getting-started.md) 从安装开始，带你新增路由、编写测试并构建应用。
 - [24 个独立示例](examples/README.md) 从单个处理方法逐步展开到 [REST API](examples/07-rest-api/README.md) 和[多模块应用](examples/08-shop/README.md)。

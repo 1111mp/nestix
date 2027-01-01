@@ -15,180 +15,197 @@ import (
 	"go.uber.org/fx"
 )
 
-// Server runs one Fx graph. HTTP starts last and drains before services stop.
+// Server owns one graph. Initialization, direct HTTP use and listening share
+// the same resources and shutdown sequence.
 type Server struct {
-	app       *fx.App
-	used      atomic.Bool
-	hooks     lifecycle
-	served    chan error
-	listening chan net.Addr
+	mu       sync.Mutex
+	addr     string
+	build    func() (http.Handler, error)
+	options  []fx.Option
+	app      *fx.App
+	hooks    lifecycle
+	http     *http.Server
+	shutdown func(context.Context) error
+	dev      *launch.Development
+
+	initDone   chan struct{}
+	initErr    error
+	initCancel context.CancelFunc
+	started    bool
+	stopDone   chan struct{}
+	stopErr    error
+
+	used         atomic.Bool
+	listenDone   chan struct{}
+	listenCancel context.CancelFunc
+	serving      bool
+	served       chan struct{}
+	serveErr     error
+	listening    chan net.Addr
+	closed       chan struct{}
 }
 
-// Fx uses the same context for startup and automatic rollback. Give hooks
-// the earlier startup deadline and leave Fx a stop budget for cleanup.
+// The outer Fx context retains a rollback budget. Only individual start hooks
+// inherit startup cancellation and the earlier startup deadline.
 type lifecycle struct {
 	fx.Lifecycle
+	owner    *Server
+	start    context.Context
 	deadline time.Time
 }
+type startHookKey struct{}
+type stopHookKey struct{}
 
 func (l *lifecycle) Append(h fx.Hook) {
 	if start := h.OnStart; start != nil {
 		h.OnStart = func(ctx context.Context) error {
-			ctx, cancel := context.WithDeadline(ctx, l.deadline)
-			defer cancel()
-			if err := ctx.Err(); err != nil {
+			if err := l.start.Err(); err != nil {
 				return err
 			}
-			return start(ctx)
+			ctx, cancel := context.WithDeadline(ctx, l.deadline)
+			stop := context.AfterFunc(l.start, cancel)
+			defer stop()
+			defer cancel()
+			err := start(context.WithValue(ctx, startHookKey{}, l.owner))
+			// The cancellation bridge can win the child's deadline timer. Keep
+			// the caller's actual deadline error as well as any wrapped hook error.
+			if parentErr := l.start.Err(); parentErr != nil && errors.Is(err, context.Canceled) && !errors.Is(err, parentErr) {
+				return errors.Join(parentErr, err)
+			}
+			return err
+		}
+	}
+	if stop := h.OnStop; stop != nil {
+		h.OnStop = func(ctx context.Context) error {
+			return stop(context.WithValue(ctx, stopHookKey{}, l.owner))
 		}
 	}
 	l.Lifecycle.Append(h)
 }
 
-// New builds the graph without starting its resources.
+// New records the graph without running constructors or opening a socket.
 func New(addr string, handler http.Handler, options ...fx.Option) *Server {
 	return NewHTTP(addr, func() (http.Handler, error) { return handler, nil }, options...)
 }
 
-// NewHTTP binds routes after Fx has constructed all controllers.
+// NewHTTP builds the handler after Fx constructs all singleton controllers.
 func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Option) *Server {
-	s := &Server{served: make(chan error, 1), listening: make(chan net.Addr, 1)}
+	return &Server{addr: addr, build: build, options: append([]fx.Option(nil), options...),
+		served: make(chan struct{}), closed: make(chan struct{}), listening: make(chan net.Addr, 1)}
+}
+
+func (s *Server) initialize(ctx context.Context) error {
 	hooks := fx.Decorate(func(lc fx.Lifecycle) fx.Lifecycle {
 		s.hooks.Lifecycle = lc
+		s.hooks.owner = s
 		return &s.hooks
 	})
-	s.app = fx.New(fx.NopLogger, hooks, fx.Options(options...), fx.Invoke(func(lc fx.Lifecycle) error {
-		handler, err := build()
+	s.app = fx.New(fx.NopLogger, fx.RecoverFromPanics(), hooks, fx.Options(s.options...), fx.Invoke(func(lc fx.Lifecycle) error {
+		handler, err := s.build()
 		if err != nil {
 			return err
 		}
-		httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
-		var dev *launch.Development
+		if handler == nil {
+			return errors.New("nestix: nil HTTP handler")
+		}
+		s.http = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 		if h, ok := handler.(interface{ DevLog() *launch.Development }); ok {
-			dev = h.DevLog()
-			if dev != nil {
-				drainDevPreconnects(httpServer)
+			s.dev = h.DevLog()
+			if s.dev != nil {
+				drainDevPreconnects(s.http)
 			}
 		}
-		shutdown := trackHandlers(httpServer)
-		lc.Append(fx.Hook{
-			OnStart: func(ctx context.Context) error {
-				ln, err := launch.Listen(ctx, addr, dev)
-				if err != nil {
-					return fmt.Errorf("nestix: listen %s: %w", addr, err)
-				}
-				go func() {
-					defer close(s.served)
-					s.served <- httpServer.Serve(ln)
-				}()
-				s.listening <- ln.Addr()
-				return nil
-			},
-			OnStop: func(ctx context.Context) error {
-				defer dev.Close()
-				err := shutdown(ctx)
-				// Even if Shutdown preceded Serve, wait for the listener to close.
-				<-s.served
-				return err
-			},
-		})
+		s.shutdown = prepareHTTPShutdown(s.http)
+		// Check cancellation after the preceding successful hooks are recorded, so
+		// Fx also rolls back a hook which cancels startup and returns nil.
+		lc.Append(fx.StartHook(func(context.Context) error { return ctx.Err() }))
 		return nil
 	}))
-	return s
+	s.hooks.start = ctx
+	s.hooks.deadline = time.Now().Add(s.app.StartTimeout())
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(s.hooks.deadline) {
+		s.hooks.deadline = deadline
+	}
+	base := context.WithoutCancel(ctx)
+	start, cancel := context.WithDeadline(base, s.hooks.deadline.Add(s.app.StopTimeout()))
+	defer cancel()
+	return s.app.Start(start)
 }
 
-// Close interrupts I/O but does not wait for handlers. ConnState can lag
-// ServeHTTP (e.g. net/http delays closing a connection with an unread body).
-// Count handlers directly and block late dispatch once forced shutdown starts.
-func trackHandlers(s *http.Server) func(context.Context) error {
-	base, cancel := context.WithCancel(context.Background())
-	s.BaseContext = func(net.Listener) context.Context { return base }
-	handler := s.Handler
-	if handler == nil {
-		handler = http.DefaultServeMux
-	}
-	var mu sync.Mutex
-	var active int
-	var stopping bool
-	done := make(chan struct{})
-	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		if stopping {
-			mu.Unlock()
-			return
-		}
-		active++
-		mu.Unlock()
-		defer func() {
-			mu.Lock()
-			active--
-			if stopping && active == 0 {
-				close(done)
-			}
-			mu.Unlock()
-		}()
-		handler.ServeHTTP(w, r)
-	})
-	return func(ctx context.Context) error {
-		defer cancel()
-		// Fx checks the parent deadline before every subsequent OnStop.
-		// Reserve up to 1s: half for cancellation, half for resource hooks.
-		deadline, ok := ctx.Deadline()
-		if !ok {
-			return s.Shutdown(ctx)
-		}
-		reserve := min(max(time.Until(deadline), 0)/5, time.Second)
-		drain, finish := context.WithDeadline(ctx, deadline.Add(-reserve))
-		defer finish()
-		if err := s.Shutdown(drain); err != nil {
-			err = errors.Join(err, s.Close())
-			cancel() // also wake handlers with unread request bodies
-			mu.Lock()
-			stopping = true
-			if active == 0 {
-				close(done)
-			}
-			mu.Unlock()
-			wait, stop := context.WithDeadline(ctx, deadline.Add(-reserve/2))
-			defer stop()
-			select {
-			case <-done:
-			case <-wait.Done():
-				return errors.Join(err, errors.New("nestix: HTTP handlers still active after forced shutdown"))
-			}
-			return err
-		}
-		return nil
-	}
-}
+// Run initializes and listens at the address supplied to New.
+func (s *Server) Run(ctx context.Context) error { return s.RunAt(ctx, s.addr) }
 
-// Run handles cancellation after Start. Fx reuses the start context for
-// rollback, so a shutdown signal must not invalidate that context.
-func (s *Server) Run(ctx context.Context) error {
+// RunAt reuses an initialized graph and serves until cancellation or Close.
+func (s *Server) RunAt(ctx context.Context, addr string) error {
 	if !s.used.CompareAndSwap(false, true) {
 		return errors.New("nestix: server already run")
 	}
 	if err := ctx.Err(); err != nil {
+		return errors.Join(err, s.Close(context.WithoutCancel(ctx)))
+	}
+	if err := s.Init(ctx); err != nil {
+		if ctx.Err() == context.Canceled && errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
 	}
-	base := context.WithoutCancel(ctx)
-	s.hooks.deadline = time.Now().Add(s.app.StartTimeout())
-	start, cancel := context.WithDeadline(base, s.hooks.deadline.Add(s.app.StopTimeout()))
-	err := s.app.Start(start)
-	cancel()
-	if err != nil {
-		return err // Fx has already rolled back successful hooks.
+	if err := ctx.Err(); err != nil {
+		return s.Close(context.WithoutCancel(ctx))
+	}
+	if err := s.listen(ctx, addr); err != nil {
+		return errors.Join(err, s.Close(context.WithoutCancel(ctx)))
 	}
 	select {
 	case <-ctx.Done():
-	case err = <-s.served:
-		if errors.Is(err, http.ErrServerClosed) {
-			err = nil
-		}
+	case <-s.served:
+	case <-s.closed:
 	}
-	stop, cancel := context.WithTimeout(base, s.app.StopTimeout())
-	defer cancel()
-	return errors.Join(err, s.app.Stop(stop))
+	return errors.Join(s.serveResult(), s.Close(context.WithoutCancel(ctx)))
+}
+
+func (s *Server) listen(ctx context.Context, addr string) error {
+	s.mu.Lock()
+	if s.stopDone != nil {
+		s.mu.Unlock()
+		return ErrClosed
+	}
+	listen, cancel := context.WithCancel(ctx)
+	s.listenCancel = cancel
+	s.listenDone = make(chan struct{})
+	s.mu.Unlock()
+
+	ln, err := launch.Listen(listen, addr, s.dev)
+	cancel()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer close(s.listenDone)
+	s.listenCancel = nil
+	if err != nil {
+		return fmt.Errorf("nestix: listen %s: %w", addr, err)
+	}
+	if s.stopDone != nil {
+		_ = ln.Close()
+		return ErrClosed
+	}
+	s.serving = true
+	go func() {
+		err := s.http.Serve(ln)
+		s.mu.Lock()
+		s.serveErr = err
+		s.mu.Unlock()
+		close(s.served)
+	}()
+	s.listening <- ln.Addr()
+	return nil
+}
+
+func (s *Server) serveResult() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if errors.Is(s.serveErr, http.ErrServerClosed) {
+		return nil
+	}
+	return s.serveErr
 }
 
 // Browsers may open spare TCP connections without sending a request.

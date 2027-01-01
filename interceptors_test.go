@@ -148,6 +148,37 @@ func TestInterceptorRegistration(t *testing.T) {
 	}
 }
 
+func TestInterceptorPanicReplay(t *testing.T) {
+	failure := errors.New("private controller panic")
+	calls := 0
+	a := New(Module{})
+	a.UseInterceptors(func(_ context.Context, next route.Next) (any, error) {
+		for range 2 {
+			func() {
+				defer func() {
+					if got := recover(); got != failure {
+						t.Errorf("panic = %v, want original panic", got)
+					}
+				}()
+				_, _ = next()
+				t.Error("next did not replay panic")
+			}()
+		}
+		return "recovered", nil
+	})
+	h, err := a.handler([]route.Route{route.Of("/", func(context.Context, struct{}) (string, error) {
+		calls++
+		panic(failure)
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkResponse(t, h, "GET", "/", 200, `"recovered"`)
+	if calls != 1 {
+		t.Fatalf("controller executed %d times", calls)
+	}
+}
+
 func TestInterceptorInputBoundary(t *testing.T) {
 	type input struct {
 		Value int `json:"value" binding:"required"`

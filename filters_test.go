@@ -65,6 +65,7 @@ func TestExceptionFilterLifecycle(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	checkResponse(t, h, "GET", "/handled", 200, `"handled"`)
+	// Characterizes the current response-encoding boundary.
 	checkResponse(t, h, "GET", "/marshal", 500, `{"code":"INTERNAL"}`)
 	if calls != 6 {
 		t.Fatal(calls)
@@ -105,6 +106,8 @@ func TestFilterFailureIsTerminal(t *testing.T) {
 }
 
 func TestFilterBoundaries(t *testing.T) {
+	// The before/unknown cases characterize current exception coverage.
+	// Committed-response and invalid-filter checks are separate guarantees.
 	a := New(Module{})
 	a.UseGlobalFilters(route.Catch(func(context.Context, error) *route.Error { t.Fatal("unexpected dispatch"); return nil }))
 	a.Use(func(c *gin.Context) {

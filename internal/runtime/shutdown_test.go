@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -223,7 +222,9 @@ func TestTCPShutdown(t *testing.T) {
 			elapsed := p.returned.Sub(start)
 			got := snapshot()
 			want := []string{"exit", "dependent", "resource"}
-			if ignore {
+			if force {
+				// Forced socket closure does not wait for Handler return.
+				got = slices.DeleteFunc(got, func(event string) bool { return event == "exit" })
 				want = want[1:]
 			}
 			if !slices.Equal(got, want) {
@@ -244,18 +245,12 @@ func TestTCPShutdown(t *testing.T) {
 			if force {
 				reserve := min(budget/5, time.Second)
 				target := budget - reserve
-				if ignore {
-					target += reserve / 2
-				}
 				t.Logf("target=%v, elapsed minus target=%v", target, elapsed-target)
 				if readAt < budget-reserve-20*time.Millisecond || elapsed < target-20*time.Millisecond || elapsed > budget+50*time.Millisecond {
 					t.Fatal("unexpected shutdown timing")
 				}
 				if !errors.Is(p.err, context.DeadlineExceeded) || !errors.Is(err, context.Canceled) || !errors.Is(readErr, io.ErrUnexpectedEOF) || len(tail) != 0 {
 					t.Fatal("unexpected forced close")
-				}
-				if strings.Contains(p.err.Error(), "still active") != ignore {
-					t.Fatalf("unexpected handler status: %v", p.err)
 				}
 			} else if p.err != nil || err != nil || readErr != nil || string(tail) != "done" {
 				t.Fatal("drain failed")

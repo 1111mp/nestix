@@ -49,20 +49,20 @@ import (
 )
 
 func TestBatchedScopes(t *testing.T) {
-	app.New(Root).Listen("success")
+	h:=testHTTP(t,app.New(Root))
 	for i := range 10 {
 		id := fmt.Sprintf("request-%d", i)
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", fmt.Sprintf("/scope/extra%d", i), nil)
 		r.Header.Set("ID", id)
-		app.Probe.ServeHTTP(w, r)
+		h.ServeHTTP(w, r)
 		if w.Code != 201 || w.Header().Get("X-Result") != "batched" || w.Body.String() != strconv.Quote(id) {
 			t.Fatal(id, w.Code, w.Body.String())
 		}
 	}
 }
 `)
-	testGenerated(t, dir, true)
+	testGenerated(t, dir)
 }
 
 func TestScopePlan(t *testing.T) {

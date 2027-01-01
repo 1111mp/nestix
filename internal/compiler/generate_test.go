@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,14 +123,33 @@ var Module=app.Module{Providers:[]any{Open,Service{}}}`)
 }
 
 // Run the consumer's own tests against both generated layouts.
-func testGenerated(t *testing.T, dir string, httpProbe bool) {
+func testGenerated(t *testing.T, dir string) {
 	t.Helper()
+
+	write(t, dir, "http_helper_test.go", `package main
+import (
+ "context"
+ "net/http"
+ "testing"
+ "time"
+ nestix "github.com/1111mp/nestix"
+)
+func testHTTP(t *testing.T, a *nestix.App) http.Handler {
+ t.Helper()
+ if err:=a.Init(t.Context());err!=nil{t.Fatal(err)}
+ t.Cleanup(func(){
+  ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second)
+  defer cancel()
+  if err:=a.Close(ctx);err!=nil{t.Error(err)}
+ })
+ h,err:=a.Handler()
+ if err!=nil{t.Fatal(err)}
+ return h
+}
+`)
 	for _, layout := range []string{"single", "modular"} {
 		t.Run(layout, func(t *testing.T) {
 			err := WithAssembly(t.Context(), dir, layout == "modular", nil, func(dir, overlay string) error {
-				if httpProbe {
-					overlay = captureHandler(t, dir, overlay)
-				}
 				cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-count=1", "-timeout=30s", "-overlay="+overlay, "-mod=readonly", ".")
 				cmd.Dir = dir
 				if out, err := cmd.CombinedOutput(); err != nil {
@@ -144,27 +162,4 @@ func testGenerated(t *testing.T, dir string, httpProbe bool) {
 			}
 		})
 	}
-}
-
-// Expose the built handler to httptest in the child build only.
-func captureHandler(t *testing.T, dir, overlay string) string {
-	t.Helper()
-	var m manifest
-	if err := json.Unmarshal([]byte(readSource(t, overlay)), &m); err != nil {
-		t.Fatal(err)
-	}
-	app, err := filepath.Abs("../../app.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const hook = "return a.handler(routes)"
-	src := readSource(t, app)
-	if strings.Count(src, hook) != 1 {
-		t.Fatal("cannot locate handler construction in app.go")
-	}
-	src = strings.Replace(src, hook, "h,e:=a.handler(routes); Probe=h;return h,e", 1)
-	write(t, dir, ".probe/app.go", src+"\nvar Probe http.Handler\n")
-	m.Replace[app] = filepath.Join(dir, ".probe/app.go")
-	write(t, dir, "probe.json", string(m.bytes()))
-	return filepath.Join(dir, "probe.json")
 }

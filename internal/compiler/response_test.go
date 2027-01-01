@@ -78,15 +78,15 @@ func role(ctx context.Context) (string,error) {
 	write(t, dir, "main_test.go", `package main
 import("testing";"net/http/httptest"; app "github.com/1111mp/nestix")
 func TestRepeated(t *testing.T){
- app.New(Root).Listen("success")
+ h:=testHTTP(t,app.New(Root))
  w:=httptest.NewRecorder()
- app.Probe.ServeHTTP(w,httptest.NewRequest("GET","/r/old",nil))
+ h.ServeHTTP(w,httptest.NewRequest("GET","/r/old",nil))
  if w.Code!=307||w.Header().Get("Location")!="/r/new"{t.Fatal(w.Code,w.Header())}
  for name,role:=range map[string]string{"First":"admin","Second":"admin","Third":"guest"}{
  w:=httptest.NewRecorder()
- app.Probe.ServeHTTP(w,httptest.NewRequest("GET","/r/"+name,nil))
+ h.ServeHTTP(w,httptest.NewRequest("GET","/r/"+name,nil))
  if w.Code!=201||w.Header().Get("X-Result")!="repeated"||w.Body.String()!="\""+role+name+"\""{t.Fatalf("%s: %d %s",name,w.Code,w.Body)}
  }
 }`)
-	testGenerated(t, dir, true)
+	testGenerated(t, dir)
 }

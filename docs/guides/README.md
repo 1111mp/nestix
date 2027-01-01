@@ -12,6 +12,8 @@ Nestix 用控制器接收 HTTP 请求，用服务处理业务，再用模块把�
 
 如果已经下载源码，可以直接[运行仓库示例](../../examples/README.md)，快速对照结果。
 
+维护框架或准备修改请求链时，先看[框架设计](../design/README.md)，了解行为约束、设计取舍和验证方法。
+
 ## 概览 · Overview
 
 | 章节 | 学完你能做什么 | 示例 |
@@ -49,6 +51,8 @@ Nestix 用控制器接收 HTTP 请求，用服务处理业务，再用模块把�
 | 章节 | 学完你能做什么 | 示例 |
 | --- | --- | --- |
 | [应用配置](app-config.md) | 从 .env 加载并跨模块注入 | [14-app-config](../../examples/14-app-config/README.md) |
+| [初始化、测试与关闭](application-lifecycle.md) | 不监听端口测试完整请求链，管理应用资源 | 完整 HTTP 测试示例 |
+| [优雅停机](graceful-shutdown.md) | 处理关闭信号，用 ListenContext 接入项目统一的服务管理 | 入口与关闭顺序示例 |
 
 ## 命令行 · CLI
 

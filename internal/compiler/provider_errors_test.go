@@ -70,5 +70,5 @@ func TestStartup(t *testing.T) {
 		t.Fatalf("success: %v, calls %d", err, calls)
 	}
 }`)
-	testGenerated(t, dir, false)
+	testGenerated(t, dir)
 }

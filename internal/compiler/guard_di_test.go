@@ -68,8 +68,6 @@ func main(){app.New(Root)}
 	write(t, dir, "main_test.go", `package main
 import(
  "testing"
- "net"
- "errors"
  "net/http"
  "net/http/httptest"
  "strings"
@@ -82,9 +80,7 @@ func TestHandlers(t *testing.T){
   a.SetConfigLookup(func(k string)(string,bool){return label,k=="LABEL"})
   a.UseGlobalGuards(security.Mark("instance"))
   a.UseGuards(security.Mark("legacy"))
-  var addr *net.AddrError
-  if err:=a.Listen("success");!errors.As(err,&addr){t.Fatal(err)}
-  return app.Probe
+  return testHTTP(t,a)
  }
  x,y:=build("x"),build("y")
  check:=func(h http.Handler,path,want string){
@@ -99,7 +95,7 @@ func TestHandlers(t *testing.T){
  check(x,"/a","root x x2 shared instance legacy x3 factory x4")
 }
 `)
-	testGenerated(t, dir, true)
+	testGenerated(t, dir)
 }
 
 func TestGuardVisibilityReload(t *testing.T) {

@@ -71,5 +71,5 @@ func TestConfig(t *testing.T) {
 	}
 }
 `)
-	testGenerated(t, dir, false)
+	testGenerated(t, dir)
 }
