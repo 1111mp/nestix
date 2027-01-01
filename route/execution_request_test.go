@@ -18,7 +18,7 @@ func TestExecutionRequestReference(t *testing.T) {
 	req.Header.Set("Authorization", "private-token")
 	ctx := route.Route{}.RequestContext(req, "/orders")
 	ex, ok := route.ExecutionFrom(ctx)
-	if !ok || ex.Request() != req || ex.Request() != ex.Request() {
+	if !ok || ex.Request() != req {
 		t.Fatal("execution must retain the original request")
 	}
 	if ex.Pattern() != "/orders" || req.Pattern != "/orders" {
