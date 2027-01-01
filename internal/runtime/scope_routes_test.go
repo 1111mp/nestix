@@ -98,7 +98,7 @@ func TestScopeByRoute(t *testing.T) {
 						case "pipe":
 							err = r.Pipes[0].Transform(ctx, nil, route.ArgumentMetadata{})
 						case "interceptor":
-							_, err = interceptors[0](ctx, func() (any, error) { return nil, nil })
+							_, err = interceptors[0](ctx, func(...context.Context) (any, error) { return nil, nil })
 						case "filter":
 							filters[0].Catch(ctx, errors.New("probe"))
 						}

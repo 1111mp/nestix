@@ -59,11 +59,25 @@ GIN_MODE=release go test -tags=t50 ./internal/runtime -run TestTCPTimeouts
 
 ```sh
 GIN_MODE=release go test ./internal/adapter/gin ./internal/runtime -run '^$' \
-  -bench 'BenchmarkHTTPComparison|BenchmarkInterceptorChain|BenchmarkRequestScopeDepth|BenchmarkHTTPHandler' \
+  -bench 'BenchmarkHTTPComparison|BenchmarkInterceptorChain|BenchmarkContextInterceptorChain|BenchmarkRequestScopeDepth|BenchmarkHTTPHandler' \
   -benchmem -benchtime=300ms -count=3
 ```
 
 正确性检查和性能计时分开运行，避免编译/race 的同机负载干扰测量。需要定位原因时，再采集 CPU、alloc 或 mutex profile。
+
+Interceptor 基准中，原 BenchmarkInterceptorChain 测量 next()；BenchmarkContextInterceptorChain 的 Explicit 测量 next(ctx) 本身，Value 另包含业务 WithValue 分配，Filtered 对照启用 Filter 后的失败上下文记录成本。分别记录零层、1/4/8 层和串并行，正确性与计时分开执行。
+
+### 与直接使用 Gin 对照
+
+```sh
+GIN_MODE=release go test ./internal/adapter/gin -run '^$' \
+  -bench '^BenchmarkHTTPComparison$' \
+  -benchmem -cpu=1,10 -benchtime=200ms -count=3
+```
+
+现有基准比较简单响应、路由参数和查询读取，验证成功响应一致。它不涵盖请求级 DI、Interceptor 结果重放或完整异常契约，不能据此推断整个框架与 Gin 等价。此处是串行 Adapter 测量，改变 GOMAXPROCS 不等于并行压测。
+
+专项对照实验不作为每次改动必须维护的正式测试。需要追加 JSON 或真实 TCP 对照时，先固定输入、响应和关闭语义，避免仅为性能数字积累重复夹具。TCP 测量应说明是否包含客户端和连接池；B/op 不能直接当作纯服务端分配，平均耗时不能当作尾延迟或生产容量。
 
 ### 保持可比性
 

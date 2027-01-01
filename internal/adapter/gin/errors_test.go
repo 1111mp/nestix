@@ -1,6 +1,7 @@
 package gin
 
 import (
+	"context"
 	"errors"
 	"net/http/httptest"
 	"testing"
@@ -51,5 +52,33 @@ func TestSuccessRenderWriteFailure(t *testing.T) {
 	engine.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	if w.Code != 201 || w.Header().Get("Content-Length") != "4" || w.Header().Get("Content-Type") != "application/vnd.test+json" {
 		t.Fatalf("status %d, headers %v", w.Code, w.Header())
+	}
+}
+
+type diagnosticTestKey struct{}
+
+func TestContinuationReleasesDiagnosticContext(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		var saved context.Context
+		r := route.Of("/probe", func(context.Context, struct{}) (string, error) {
+			if fail {
+				return "", errors.New("failure")
+			}
+			return "ok", nil
+		})
+		r.Interceptors = []route.Interceptor{func(ctx context.Context, next route.Next) (any, error) {
+			saved = ctx
+			return next(context.WithValue(ctx, diagnosticTestKey{}, "child"))
+		}}
+		r.Filters = []route.ExceptionFilter{route.Catch[error](func(context.Context, error) *route.Error { return &route.Error{Status: 409, Code: "FILTERED"} })}
+		h, err := Build("", []route.Route{r})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/probe", nil))
+		state, ok := saved.Value(executionStateKey{}).(*executionState)
+		if !ok || state.ctx != nil {
+			t.Fatal("retained context keeps diagnostic child after dispatch")
+		}
 	}
 }

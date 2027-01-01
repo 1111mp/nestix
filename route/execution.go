@@ -135,7 +135,7 @@ func (execution ExecutionContext) Pattern() string { return execution.pattern }
 
 // Request returns the original, shared HTTP request without allocating a copy.
 // Header, URL and body mutations are visible to binding and other components.
-// Use the component's ctx for guard-derived values and cancellation; the request
+// Use the component's ctx for guard/interceptor-derived values and cancellation; the request
 // retains its own context. Do not read or mutate shared request data concurrently
 // without synchronization, or use the body after the request has completed.
 func (execution ExecutionContext) Request() *http.Request { return execution.request }
