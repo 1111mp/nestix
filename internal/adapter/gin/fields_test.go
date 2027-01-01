@@ -169,7 +169,7 @@ func TestEmptyInputPipeline(t *testing.T) {
 		body          string
 		status, calls int
 	}{
-		{"{", 400, 0}, {"{}", 200, 1},
+		{"{", 200, 1}, {"{}", 200, 2},
 	} {
 		req := httptest.NewRequest("PUT", "/items/7", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", "application/json")

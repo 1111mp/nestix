@@ -33,7 +33,7 @@ func TestStringPlanSources(t *testing.T) {
 	if err := plan.bind(c, &in); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.queryStrings) == 0 || len(plan.paths) == 0 || in != (input{"new", "a/b", "", "", "json", "", "json"}) {
+	if len(plan.queryStrings) == 0 || len(plan.paths) == 0 || in != (input{"new", "a/b", "", "", "json", "json", "json"}) {
 		t.Fatalf("unexpected result: %+v", in)
 	}
 	c.Request.URL.RawQuery = "q=%zz"
@@ -62,7 +62,7 @@ func TestStringPlanFallback(t *testing.T) {
 	c := &gin.Context{Request: httptest.NewRequest("GET", "/?q=x", nil), Params: gin.Params{{Key: "id", Value: "abc"}}}
 	var in input
 	var p fieldPlan
-	if err := p.bind(c, &in); err != nil || in.ID != "ABC" || in.Child.ID != "abc" || in.Q == nil || *in.Q != "x" {
+	if err := p.bind(c, &in); err != nil || in.ID != "ABC" || in.Child.ID != "" || in.Q == nil || *in.Q != "x" {
 		t.Fatalf("%+v %v", in, err)
 	}
 	for _, v := range []any{struct {

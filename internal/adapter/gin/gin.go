@@ -211,7 +211,8 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 	var fields fieldPlan
 	run := func(ctx context.Context, c *gin.Context) (any, error) {
 		in := r.NewInput()
-		if method == http.MethodPost || method == http.MethodPut {
+		fields.prepare(reflect.TypeOf(in).Elem())
+		if fields.hasJSON {
 			if err := bindJSON(c, in); err != nil {
 				return nil, err
 			}
@@ -373,6 +374,9 @@ var jsonScratch = sync.Pool{New: func() any { return new([smallJSON + bytes.MinR
 // Bind the body before URI parameters so validation runs once on the
 // complete DTO and the URL takes precedence over any JSON field.
 func bindJSON(c *gin.Context, in any) error {
+	if c.Request.Body == nil || c.Request.Body == http.NoBody {
+		return &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
+	}
 	if c.ContentType() != gin.MIMEJSON {
 		return &route.Error{Status: 415, Code: "UNSUPPORTED_MEDIA_TYPE"}
 	}

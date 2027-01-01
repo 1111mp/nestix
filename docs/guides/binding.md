@@ -131,9 +131,9 @@ curl -i -X PUT -H 'Content-Type: application/json' -d '{"title":"Read"}' 'http:/
 # 200 {"dryRun":false,"id":7,"title":"Read"}
 ~~~
 
-1. POST 和 PUT 先解码 JSON 对象，要求 `Content-Type: application/json`，最多 1 MiB（含）。GET 和 DELETE 跳过这一步。
+1. 输入类型存在显式有效的 `json` 标签时启用 JSON 对象解码，与 HTTP 方法无关，要求正文和 `Content-Type: application/json`，最多 1 MiB。没有 JSON 声明则完全不读取 Body，可通过执行上下文自行处理。JSON 启用后遵循标准 Go JSON 解码规则，无标签导出字段也可能被写入。仅声明自定义 UnmarshalJSON 方法不会自动启用正文绑定，需要显式 JSON 标签。匿名嵌入类型中的 JSON 声明也参与检测。
 2. 只有显式声明非空查询名的顶层导出字段接收查询参数。`query:"-"` 禁用查询绑定。`?Title=x` 无法替代正文中的标题。建议给查询字段加 `json:"-"`，以免 JSON 解码阶段因同名值类型不符而失败。
-3. 路径参数最后绑定，覆盖同字段的 JSON 值。建议给路径字段也加 `json:"-"`。同一字段不能同时设置有效的 `query` 和 `uri`，生成时会报告文件和行号，关闭警告也会失败。
+3. 路径参数仅绑定显式 uri 标签，不再回退到 Go 字段名。路径参数最后绑定，覆盖同字段的 JSON 值。建议给路径字段也加 `json:"-"`。同一字段不能同时设置有效的 `query` 和 `uri`，生成时会报告文件和行号，关闭警告也会失败。
 4. 全部绑定成功后，框架先执行已配置的 [Pipes](pipes.md)，再由 Gin 按 `binding` 标签校验一次。绑定或校验失败时不会调用控制器，默认响应见[错误处理](errors.md)。
 
 查询字段支持基础类型、指针和切片。省略 `dryRun` 时指针为 `nil`，显式传入 `false` 时指针指向 `false`。对于 `Tags []string`，声明 `query:"tag" json:"-"` 后，`?tag=a&tag=b` 按顺序得到 `[]string{"a", "b"}`。嵌套对象不在首版支持范围。

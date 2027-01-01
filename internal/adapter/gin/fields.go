@@ -15,6 +15,7 @@ import (
 // A route has one input type. Cache only its metadata, never request values.
 type fieldPlan struct {
 	once         sync.Once
+	hasJSON      bool
 	queryStrings []stringField
 	paths        []stringField
 	query, uri   projection
@@ -42,7 +43,7 @@ func (p *fieldPlan) planStrings(t reflect.Type) bool {
 				continue
 			}
 			if name == "" {
-				name = f.Name
+				continue
 			}
 		}
 		if strings.Contains(name, ",") {
@@ -117,6 +118,36 @@ type projection struct {
 	indices []int
 }
 
+func jsonInput(t reflect.Type, seen map[reflect.Type]bool) bool {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct || seen[t] {
+		return false
+	}
+	seen[t] = true
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "-" {
+			continue
+		}
+		if f.IsExported() {
+			if _, ok := f.Tag.Lookup("json"); ok {
+				return true
+			}
+		}
+		if f.Anonymous && jsonInput(f.Type, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *fieldPlan) prepare(t reflect.Type) {
+	p.once.Do(func() { p.hasJSON = jsonInput(t, make(map[reflect.Type]bool)); p.init(t) })
+}
+
 func (p *fieldPlan) init(t reflect.Type) {
 	if t.Kind() != reflect.Struct || p.planStrings(t) {
 		return
@@ -132,13 +163,15 @@ func (p *fieldPlan) init(t reflect.Type) {
 		if name != "" && name != "-" {
 			query = append(query, field)
 			p.query.indices = append(p.query.indices, i)
-		} else if f.Tag.Get("uri") != "-" {
+		} else if name, _, _ := strings.Cut(f.Tag.Get("uri"), ","); name != "" && name != "-" {
 			uri = append(uri, field)
 			p.uri.indices = append(p.uri.indices, i)
 		}
 	}
 	if len(query) != 0 {
 		p.query.typ = reflect.StructOf(query)
+	}
+	if len(uri) != 0 {
 		p.uri.typ = reflect.StructOf(uri)
 	}
 }
@@ -168,7 +201,7 @@ func (p *fieldPlan) bind(c *gin.Context, in any) error {
 	if dst.Kind() == reflect.Struct && dst.NumField() == 0 {
 		return nil
 	}
-	p.once.Do(func() { p.init(dst.Type()) })
+	p.prepare(dst.Type())
 	if len(p.queryStrings)+len(p.paths) > 0 {
 		return p.bindStrings(c, dst)
 	}
@@ -181,12 +214,12 @@ func (p *fieldPlan) bind(c *gin.Context, in any) error {
 			return err
 		}
 	}
+	if p.uri.typ == nil {
+		return nil
+	}
 	params := make(map[string][]string, len(c.Params))
 	for _, param := range c.Params {
 		params[param.Key] = []string{param.Value}
-	}
-	if p.query.typ == nil {
-		return binding.MapFormWithTag(in, params, "uri")
 	}
 	return p.uri.bind(dst, params, "uri")
 }

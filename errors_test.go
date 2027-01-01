@@ -109,7 +109,9 @@ func TestAppErrorMapper(t *testing.T) {
 		}
 		return nil, errors.New(in.ID)
 	}
-	h, err := app.handler([]route.Route{route.Of("/:id", invoke), route.Of("POST /:id", invoke)})
+	h, err := app.handler([]route.Route{route.Of("/:id", invoke), route.Of("POST /:id", func(context.Context, struct {
+		Name string `json:"name"`
+	}) (any, error) { t.Fatal("missing JSON reached controller"); return nil, nil })})
 	if err != nil {
 		t.Fatal(err)
 	}
