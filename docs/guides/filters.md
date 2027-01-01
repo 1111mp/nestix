@@ -158,7 +158,24 @@ type MethodFilter struct {
 
 只返回 400–599 和非空公开码，不要回传 err.Error()。框架统一写响应，已写入的内容不再覆盖。命中后返回 nil、非法响应或过滤器自身 panic 均直接返回 500 INTERNAL。端点 panic 只提供 PanicError，未匹配时直接返回 500 INTERNAL。
 
-与 [NestJS](https://docs.nestjs.com/exception-filters) 的异常类匹配不同，Go 使用错误链和类型匹配。这里保留 Gin 的未知路径 404。路由前中间件自行响应或 panic、序列化失败和启动错误均在过滤器范围之外。
+与 [NestJS](https://docs.nestjs.com/exception-filters) 的异常类匹配不同，Go 使用错误链和类型匹配。这里保留 Gin 的未知路径 404。路由前中间件自行响应或 panic、未知路径和启动错误仍在 endpoint Filter 范围之外。
+
+## 成功响应编码失败
+
+Controller 返回成功值后，如果 JSON 编码失败或自定义 `MarshalJSON` panic，响应尚未提交时会以 `*route.ResponseEncodingError` 进入同一 endpoint 的 Filter 链。注册方式不变，例如：
+
+```go
+app.UseGlobalFilters(route.Catch(func(ctx context.Context, err *route.ResponseEncodingError) *route.Error {
+    // err.Cause 仅供可信诊断，不直接返回给客户端。
+    return &route.Error{Status: 500, Code: "RESPONSE_ENCODING_FAILED"}
+}))
+```
+
+`Cause` 保存原始编码 error；编码器 panic 只提供 `route.PanicError`，不暴露原始 panic 值。该分类没有 `Unwrap`：编码器包装的业务错误不会意外命中 `Catch[*route.Error]`。需要诊断时显式检查 Cause。
+
+没有 Filter 接受时，保持 `500 INTERNAL`，绕过业务 SetErrorMapper。Filter 明确接受后仍可返回自己选择的安全状态码和公开码。已有 `Catch[error]` 现在会收到这类错误，升级时检查其是否把内部失败错误地映射成业务 4xx。
+
+分派前会移除旧内容类型、长度、压缩、下载、范围、传输及 Location 头，保留追踪等其他头；静态成功响应头在编码成功后才应用。Filter 自身失败不重新分派，已提交后的编码或写入失败不追加错误响应。编码阶段沿用执行链返回的 ctx，Scope 仍有效，但 Interceptor 创建的事务、span 或 deadline 可能已经结束。
 
 ## 运行完整示例
 

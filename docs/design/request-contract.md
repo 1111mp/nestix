@@ -44,7 +44,9 @@ Scope 负责缓存实例与解除引用，业务负责数据库事务、文件�
 
 ### 异常与提交边界
 
-当前 endpoint 的 Guard、Interceptor、绑定、校验、Controller 和请求级工厂错误可进入 Filter。middleware、未匹配路由和成功结果编码失败不在该 Filter 分派范围内；这是现有覆盖边界，不是扩展组件可以依赖的异常旁路保证。
+当前 endpoint 的 Guard、Interceptor、绑定、校验、Controller、请求级工厂错误及未提交的成功响应 JSON 编码失败可进入 Filter。middleware、未匹配路由仍不在该 Filter 分派范围内；这是现有覆盖边界，不是扩展组件可以依赖的异常旁路保证。
+
+响应编码 error 或 panic 使用独立的 route.ResponseEncodingError 分类；Cause 为显式可信诊断入口，不通过 Unwrap 自动参与业务错误匹配。编码 panic 只携带安全的 PanicError 分类。Filter decline 后默认 500，不使用业务 mapper；catch-all Filter 也可收到这类错误，明确接受时拥有最终安全响应。编码失败分派前清除旧内容与 Location 头，保留其他头；提交后不重新分派。编码阶段使用执行链返回的 context，Scope 仍有效，已结束的 Interceptor 资源不恢复。
 
 Filter decline 只决定是否继续匹配，不把 Filter 变成后置 middleware。Filter、mapper 或编码器自身失败时应避免递归处理。响应一旦提交，后续失败不能追加错误 JSON；诊断时需区分提交与完整发送，不能仅凭状态码判断响应完整。
 

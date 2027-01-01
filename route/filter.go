@@ -17,6 +17,14 @@ type PanicError struct{}
 
 func (PanicError) Error() string { return "endpoint panic" }
 
+// ResponseEncodingError identifies a failure preparing a successful JSON
+// response. Cause is for explicit trusted diagnostics; it is deliberately not
+// exposed through Unwrap, so embedded business errors cannot match by accident.
+// An encoder panic uses PanicError as Cause without exposing its panic value.
+type ResponseEncodingError struct{ Cause error }
+
+func (*ResponseEncodingError) Error() string { return "response encoding failed" }
+
 type typedFilter[T error] func(context.Context, T) *Error
 
 func (f typedFilter[T]) Catch(ctx context.Context, err error) (*Error, bool) {

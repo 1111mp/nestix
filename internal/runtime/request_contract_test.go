@@ -49,6 +49,43 @@ type contractWriter struct {
 	check func() error
 }
 
+func TestResponseEncodingFilterRetainsScope(t *testing.T) {
+	constructs := 0
+	g := requestGraph{nodes: []Node{{Request: true, New: func() *contractController { constructs++; return &contractController{} }}}}
+	ref := scopedRef{0}
+	var saved context.Context
+	var instance any
+	r := route.Of("/probe", func(ctx context.Context, _ struct{}) (any, error) {
+		saved = ctx
+		var err error
+		instance, err = ref.resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return contractOutput{check: func() error { return errors.New("encoding failed") }}, nil
+	})
+	r.BeginScope = g.begin
+	r.Filters = []route.ExceptionFilter{route.Catch[*route.ResponseEncodingError](func(ctx context.Context, _ *route.ResponseEncodingError) *route.Error {
+		got, err := ref.resolve(ctx)
+		if err != nil || got != instance || constructs != 1 {
+			t.Error("encoding Filter lost request instance", err, constructs)
+		}
+		return &route.Error{Status: 500, Code: "ENCODING_FAILED"}
+	})}
+	h, err := adapter.Build("", []route.Route{r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/probe", nil))
+	if w.Code != 500 || w.Body.String() != `{"code":"ENCODING_FAILED"}` {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if _, err := ref.resolve(saved); err == nil {
+		t.Fatal("scope survived encoding failure dispatch")
+	}
+}
+
 func (w contractWriter) Write(p []byte) (int, error) {
 	if err := w.check(); err != nil {
 		return 0, err

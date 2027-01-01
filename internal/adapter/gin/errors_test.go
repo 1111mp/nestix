@@ -82,3 +82,28 @@ func TestContinuationReleasesDiagnosticContext(t *testing.T) {
 		}
 	}
 }
+
+func TestEndpointWriteFailureDoesNotDispatchFilters(t *testing.T) {
+	failure := errors.New("connection failed")
+	r := route.Of("/probe", func(context.Context, struct{}) (string, error) { return "ok", nil })
+	r.Filters = []route.ExceptionFilter{route.Catch[error](func(context.Context, error) *route.Error {
+		t.Error("write failure entered encoding Filter")
+		return nil
+	})}
+	checked := false
+	h, err := BuildWithMapper("", []route.Route{r}, nil, Middleware{Global: gin.HandlersChain{func(c *gin.Context) {
+		c.Next()
+		checked = true
+		if !c.IsAborted() || len(c.Errors) != 1 || !errors.Is(c.Errors[0], failure) {
+			t.Error("write failure not recorded", c.Errors)
+		}
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := failedJSONWriter{httptest.NewRecorder(), failure}
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/probe", nil))
+	if !checked || w.Code != 200 || w.Body.Len() != 0 {
+		t.Fatal(checked, w.Code, w.Body.String())
+	}
+}

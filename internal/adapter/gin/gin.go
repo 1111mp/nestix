@@ -334,20 +334,17 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			return
 		}
 		if err != nil {
-			for _, filter := range slices.Backward(r.Filters) {
-				if public, ok := filter.Catch(ctx, err); ok {
-					writeError(c, public)
-					return
-				}
-			}
-			if panicked {
-				respondError(c, nil, nil)
-				return
-			}
-			respondError(c, mapper, err)
+			dispatchEndpointError(ctx, c, r.Filters, mapper, err, panicked)
 			return
 		}
-		writeSuccess(c, r.Response, out)
+		if encodingErr := writeSuccess(c, r.Response, out); encodingErr != nil {
+			if c.Writer.Written() {
+				c.Abort()
+				return
+			}
+			resetResponseContentHeaders(c)
+			dispatchEndpointError(ctx, c, r.Filters, nil, encodingErr, true)
+		}
 	}
 	group.Handle(method, path, append(slices.Clip(handlers), endpoint)...)
 	return nil
@@ -372,7 +369,7 @@ func marshalResponse(out any) ([]byte, error) {
 	return data, nil
 }
 
-func writeSuccess(c *gin.Context, v route.Response, out any) {
+func writeSuccess(c *gin.Context, v route.Response, out any) error {
 	status := v.Status
 	if status == 0 {
 		status = http.StatusOK
@@ -380,16 +377,14 @@ func writeSuccess(c *gin.Context, v route.Response, out any) {
 	var data []byte
 	var err error
 	if v.Redirect == "" && status != http.StatusNoContent && status != http.StatusResetContent {
-		data, err = marshalResponse(out)
+		data, err = encodeResponse(out)
 		if err != nil {
-			// A Marshaler may wrap a route.Error. It is never a business error.
-			respondError(c, nil, nil)
-			return
+			return err
 		}
 	}
 	if c.Writer.Written() {
 		c.Abort()
-		return
+		return nil
 	}
 	for _, h := range v.Headers {
 		c.Header(h[0], h[1])
@@ -410,10 +405,11 @@ func writeSuccess(c *gin.Context, v route.Response, out any) {
 			c.Abort()
 		}
 	}
+	return nil
 }
 
-// Recover only the endpoint chain. A panic in a filter, mapper or encoder
-// reaches the outer recovery directly and cannot trigger another dispatch.
+// Recover endpoint execution separately from response encoding. A panic in a
+// filter or mapper reaches outer recovery and cannot trigger another dispatch.
 func execute(initial context.Context, c *gin.Context, guards []route.Guard, run execution, filterPanics, trackContext bool) (ctx context.Context, out any, err error, panicked bool) {
 	ctx = initial
 	// Preserve existing middleware recovery when the route has no filters.

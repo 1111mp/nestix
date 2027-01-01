@@ -1,8 +1,10 @@
 package gin
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/1111mp/nestix/route"
 	"github.com/gin-gonic/gin"
@@ -44,4 +46,48 @@ func writeError(c *gin.Context, public *route.Error) {
 		public = &route.Error{Status: http.StatusInternalServerError, Code: "INTERNAL"}
 	}
 	c.JSON(public.Status, gin.H{"code": public.Code})
+}
+
+// Keep one dispatch attempt. A filter failure reaches recoverRequest and cannot
+// re-enter this chain. Internal failures bypass business error mapping.
+func dispatchEndpointError(ctx context.Context, c *gin.Context, filters []route.ExceptionFilter, mapper func(error) *route.Error, err error, internal bool) {
+	if c.Writer.Written() {
+		c.Abort()
+		return
+	}
+	for _, filter := range slices.Backward(filters) {
+		if public, ok := filter.Catch(ctx, err); ok {
+			writeError(c, public)
+			return
+		}
+	}
+	if internal {
+		respondError(c, nil, nil)
+		return
+	}
+	respondError(c, mapper, err)
+}
+
+func encodeResponse(out any) (data []byte, err error) {
+	defer func() {
+		if recover() != nil {
+			data = nil
+			err = &route.ResponseEncodingError{Cause: route.PanicError{}}
+		}
+	}()
+	data, cause := marshalResponse(out)
+	if cause != nil {
+		return nil, &route.ResponseEncodingError{Cause: cause}
+	}
+	return data, nil
+}
+
+func resetResponseContentHeaders(c *gin.Context) {
+	headers := c.Writer.Header()
+	for key := range headers {
+		switch http.CanonicalHeaderKey(key) {
+		case "Content-Type", "Content-Length", "Content-Disposition", "Content-Encoding", "Content-Language", "Content-Range", "Transfer-Encoding", "Trailer", "Location":
+			delete(headers, key)
+		}
+	}
 }
