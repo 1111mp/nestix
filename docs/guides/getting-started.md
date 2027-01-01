@@ -94,7 +94,7 @@ curl -i http://127.0.0.1:8080/api/users/self  # 200 {"id":"u1"}
 
 支持 `@GET`、`@POST`、`@PUT`、`@DELETE`。同一路径可按不同方法注册。注解紧贴导出方法，参数为 context.Context 和结构体，返回结果及 error。模板的 [getInput](../../examples/08-shop/internal/users/controller.go) 用 `uri:"id"` 绑定 `/:id`，用 `binding:"required"` 校验必填。方法和控制器路径都以 / 开头。
 
-输入 DTO 存在显式有效的 json 标签时才读取 JSON 正文，与 HTTP 方法无关。要求 Content-Type 为 application/json，正文为不超过 1 MiB 的 JSON 对象。没有 JSON 声明则保留正文供自行处理。先绑定正文、显式查询和路径字段，再执行 Pipes，按缓存计划执行标签校验，最后调用顶层 DTO 的 Validate() error（如有）。没有标签规则时跳过标签校验。查询和路径字段建议加 `json:"-"`。媒体类型错误返回 415，超限返回 413，格式和标签校验错误返回 400；自定义 Validate 返回的错误遵循[错误处理](errors.md)。成功时默认返回 200 和 JSON。完整请求见[任务 CRUD 示例](../../examples/07-rest-api/README.md)。
+输入 DTO 存在显式有效的 json 标签时才读取 JSON 正文，与 HTTP 方法无关。要求 Content-Type 为 application/json，正文默认为不超过 1 MiB 的 JSON 对象，可在 Listen 前通过 app.SetBodyLimit(10 << 20) 调整。显式 form 标签支持 URL 编码表单；同时声明两种格式时按 Content-Type 选择。没有 JSON 或 form 声明则保留正文供自行处理。先绑定正文、显式查询和路径字段，再执行 Pipes，按缓存计划执行标签校验，最后调用顶层 DTO 的 Validate() error（如有）。没有标签规则时跳过标签校验。查询和路径字段建议加 `json:"-"`。媒体类型错误返回 415，超限返回 413，格式和标签校验错误返回 400；自定义 Validate 返回的错误遵循[错误处理](errors.md)。成功时默认返回 200 和 JSON。完整请求见[任务 CRUD 示例](../../examples/07-rest-api/README.md)。
 
 ## 热更新与失败恢复
 

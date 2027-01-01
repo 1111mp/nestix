@@ -131,7 +131,7 @@ curl -i -X PUT -H 'Content-Type: application/json' -d '{"title":"Read"}' 'http:/
 # 200 {"dryRun":false,"id":7,"title":"Read"}
 ~~~
 
-1. 输入类型存在显式有效的 `json` 标签时启用 JSON 对象解码，与 HTTP 方法无关，要求正文和 `Content-Type: application/json`，最多 1 MiB。没有 JSON 声明则完全不读取 Body，可通过执行上下文自行处理。JSON 启用后遵循标准 Go JSON 解码规则，无标签导出字段也可能被写入。仅声明自定义 UnmarshalJSON 方法不会自动启用正文绑定，需要显式 JSON 标签。匿名嵌入类型中的 JSON 声明也参与检测。
+1. 输入类型存在显式有效的 `json` 标签时启用 JSON 对象解码，与 HTTP 方法无关，要求正文和 `Content-Type: application/json`，默认最多 1 MiB，可通过 app.SetBodyLimit 设置。没有 JSON 或 form 声明则完全不读取 Body，可通过执行上下文自行处理。JSON 启用后遵循标准 Go JSON 解码规则，无标签导出字段也可能被写入。仅声明自定义 UnmarshalJSON 方法不会自动启用正文绑定，需要显式 JSON 标签。匿名嵌入类型中的 JSON 声明也参与检测。
 2. 只有显式声明非空查询名的顶层导出字段接收查询参数。`query:"-"` 禁用查询绑定。`?Title=x` 无法替代正文中的标题。建议给查询字段加 `json:"-"`，以免 JSON 解码阶段因同名值类型不符而失败。
 3. 路径参数仅绑定显式 uri 标签，不再回退到 Go 字段名。路径参数最后绑定，覆盖同字段的 JSON 值。建议给路径字段也加 `json:"-"`。同一字段不能同时设置有效的 `query` 和 `uri`，生成时会报告文件和行号，关闭警告也会失败。
 4. 全部绑定成功后，框架先执行已配置的 [Pipes](pipes.md)，再由框架独立的校验器按 `binding` 标签校验一次，并调用顶层 DTO 的 `Validate() error`（如有）。绑定或校验失败时不会调用控制器，默认响应见[错误处理](errors.md)。
@@ -172,3 +172,48 @@ func (in *SearchInput) Validate() error {
 执行顺序为绑定、Pipes、标签校验、自定义 Validate、控制器。标签校验失败统一返回 400 INVALID_ARGUMENT。Validate 返回的错误沿拦截器、异常过滤器和应用错误映射处理，普通错误默认返回 500。只自动调用顶层输入的 Validate，嵌套对象的方法需要显式调用。方法可修改当前请求的 DTO，不应将它保存到共享组件中。数据库状态、权限等业务判断继续放在 Guard 或业务层。
 
 这项变更不再支持通过 Gin 全局 validator 替换校验器或注册结构体级规则，自定义结构体约束应迁移到 DTO 的 Validate 方法。
+
+
+## 配置请求体上限
+
+在 Listen 前通过应用 API 设置字节数。例如允许最多 10 MiB 的 JSON 或 URL 编码表单正文。
+
+```go
+app := nestix.New(AppModule)
+app.SetBodyLimit(10 << 20)
+if err := app.Listen(":8080"); err != nil {
+    log.Fatal(err)
+}
+```
+
+默认值为 1 MiB，传入 0 恢复默认值，负数会在构建 HTTP handler 时返回配置错误。限制包含整个正文的字节数，包括空白；恰好等于上限允许通过，超过上限返回 413 BODY_TOO_LARGE。未知 Content-Length 的请求也按实际读取字节限制。
+
+配置只作用于本应用的自动 JSON 和 URL 编码表单绑定，不限制没有正文来源声明的路由、自行读取的原始正文或上传。需要自定义读取时可使用 http.MaxBytesReader。配置在 handler 构建时固定，监听后修改不会影响现有 handler。
+
+
+## 接收 URL 编码表单
+
+使用显式 form 标签接收 application/x-www-form-urlencoded 正文，不需要额外注册解析器。只有顶层导出字段的非空 form 名称参与绑定，form:"-" 排除字段。正文表单不混入 URL 查询参数，也不使用 Gin 或中间件缓存的 Form、PostForm。
+
+```go
+type LoginInput struct {
+    Username string `form:"username" binding:"required"`
+    Password string `form:"password" binding:"required"`
+}
+```
+
+同一接口可同时接受 JSON 和表单，为字段同时声明 json 和 form 标签即可。
+
+```go
+type UpdateInput struct {
+    ID      int    `uri:"id" json:"-" form:"-"`
+    Preview bool   `query:"preview" json:"-" form:"-"`
+    Name    string `json:"name" form:"name" binding:"required"`
+}
+```
+
+框架依据 Content-Type 选择其中一种正文格式，仅绑定一次，与 HTTP 方法无关。只有 form 声明的输入拒绝 JSON；只有 JSON 声明的输入拒绝表单。不支持的媒体类型返回 415，multipart/form-data 暂不支持自动绑定。
+
+表单支持基础类型、指针和切片；重复键可绑定切片，标量取首个值。空表单产生零值，是否允许由后续校验决定。编码错误和类型转换失败返回 400 INVALID_ARGUMENT；超过 SetBodyLimit 的限制返回 413 BODY_TOO_LARGE。上限按完整编码后正文的字节数计算，包括百分号编码。绑定后继续执行 query、uri、Pipes、标签校验和顶层 Validate。
+
+没有 JSON 或 form 声明时不读取正文，也不检查 Content-Type，可以通过 ExecutionFrom(ctx).Request() 自行处理。自行读取不受 SetBodyLimit 限制。文件上传仍需自行处理。

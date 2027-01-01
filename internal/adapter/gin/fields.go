@@ -20,6 +20,7 @@ type fieldPlan struct {
 	queryStrings  []stringField
 	paths         []stringField
 	query, uri    projection
+	form          projection
 }
 
 // Only built-in strings without binding options can bypass Gin's parsers.
@@ -148,6 +149,20 @@ func jsonInput(t reflect.Type, seen map[reflect.Type]bool) bool {
 func (p *fieldPlan) prepare(t reflect.Type) {
 	p.once.Do(func() {
 		p.hasJSON = jsonInput(t, make(map[reflect.Type]bool))
+		if t.Kind() == reflect.Struct {
+			var fields []reflect.StructField
+			for i := 0; i < t.NumField(); i++ {
+				f := t.Field(i)
+				name, _, _ := strings.Cut(f.Tag.Get("form"), ",")
+				if f.IsExported() && name != "" && name != "-" {
+					fields = append(fields, reflect.StructField{Name: f.Name, Type: f.Type, Tag: f.Tag})
+					p.form.indices = append(p.form.indices, i)
+				}
+			}
+			if len(fields) > 0 {
+				p.form.typ = reflect.StructOf(fields)
+			}
+		}
 		p.hasValidation = hasValidation(t, make(map[reflect.Type]bool))
 		p.init(t)
 	})

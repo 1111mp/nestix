@@ -147,9 +147,9 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 | 默认场景 | HTTP 状态 | code |
 | --- | --- | --- |
-| JSON、查询参数、路径参数或标签校验失败 | 400 | INVALID_ARGUMENT |
-| 声明 JSON 输入的请求体超过 1 MiB | 413 | BODY_TOO_LARGE |
-| 声明 JSON 输入的请求未使用 application/json | 415 | UNSUPPORTED_MEDIA_TYPE |
+| JSON、表单、查询参数、路径参数或标签校验失败 | 400 | INVALID_ARGUMENT |
+| 声明 JSON 或表单输入的请求体超过配置上限（默认 1 MiB） | 413 | BODY_TOO_LARGE |
+| 正文 Content-Type 与输入声明的 JSON 或表单格式不匹配 | 415 | UNSUPPORTED_MEDIA_TYPE |
 | 业务错误 | 400–599 | 非空的公开错误码 |
 | 未识别的错误、状态越界或错误码为空 | 500 | INTERNAL |
 
