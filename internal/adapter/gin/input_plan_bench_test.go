@@ -20,21 +20,29 @@ func BenchmarkInputPlanHTTP(b *testing.B) {
 			case "URI":
 				r = route.Of("POST /items/:id", func(context.Context, struct {
 					ID string `uri:"id" json:"-"`
-				}) (string, error) { return "ok", nil })
+				}) (string, error) {
+					return "ok", nil
+				})
 			case "Query":
 				r = route.Of("POST /items/:id", func(context.Context, struct {
 					Q string `query:"q" json:"-"`
-				}) (string, error) { return "ok", nil })
+				}) (string, error) {
+					return "ok", nil
+				})
 			case "JSON":
 				r = route.Of("POST /items/:id", func(context.Context, struct {
 					Name string `json:"name"`
-				}) (string, error) { return "ok", nil })
+				}) (string, error) {
+					return "ok", nil
+				})
 			case "Mixed":
 				r = route.Of("POST /items/:id", func(context.Context, struct {
 					ID   string `uri:"id" json:"-"`
 					Q    string `query:"q" json:"-"`
 					Name string `json:"name"`
-				}) (string, error) { return "ok", nil })
+				}) (string, error) {
+					return "ok", nil
+				})
 			}
 			h, err := Build("", []route.Route{r})
 			if err != nil {
