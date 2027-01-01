@@ -35,3 +35,5 @@ curl -i -H 'Content-Type: application/json' -d '{"name":"Ada"}' http://127.0.0.1
 ## 接入已有项目
 
 把 `Input` 和 `Hello` 方法复制进自己的控制器文件，换成现有的接收者类型。给输入类型取业务名称，例如 `CreateGuestInput`，并同步修改方法参数。若已有同名 POST 路径，直接修改原方法。无需在 main 中安装额外的校验中间件。
+
+无标签规则的 DTO 会跳过标签校验。自定义跨字段检查可实现顶层 DTO 的 Validate() error，在 Pipes 和标签校验之后自动执行。详细示例见[自定义输入校验](../../docs/guides/binding.md#自定义输入校验)。

@@ -85,7 +85,7 @@ func TestMixedBinding(t *testing.T) {
 			if tc.status == 200 {
 				wantCalls = 1
 			}
-			if w.Code != tc.status || w.Body.String() != tc.want || calls != wantCalls || counter.count != tc.checks {
+			if w.Code != tc.status || w.Body.String() != tc.want || calls != wantCalls || counter.count != 0 {
 				t.Fatalf("HTTP %d %s calls=%d validations=%d", w.Code, w.Body, calls, counter.count)
 			}
 		})
@@ -175,7 +175,7 @@ func TestEmptyInputPipeline(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
-		if w.Code != tc.status || pipe.calls != tc.calls || counter.count != tc.calls || (tc.status == 200 && w.Body.String() != `"/items/7"`) {
+		if w.Code != tc.status || pipe.calls != tc.calls || counter.count != 0 || (tc.status == 200 && w.Body.String() != `"/items/7"`) {
 			t.Fatalf("response=%d %s pipe=%d validations=%d", w.Code, w.Body, pipe.calls, counter.count)
 		}
 	}

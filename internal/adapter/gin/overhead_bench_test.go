@@ -3,6 +3,7 @@ package gin
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/1111mp/nestix/route"
@@ -72,13 +73,16 @@ func BenchmarkFrameworkOverhead(b *testing.B) {
 			ID string `binding:"required"`
 		}{ID: "42"}},
 	} {
-		if err := validateInput(tc.in); err != nil {
+		var plan fieldPlan
+		plan.prepare(reflect.TypeOf(tc.in).Elem())
+		v := new(inputValidator)
+		if err := v.validate(tc.in, plan.hasValidation); err != nil {
 			b.Fatal(err)
 		}
 		b.Run("Validate/"+tc.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := validateInput(tc.in); err != nil {
+				if err := v.validate(tc.in, plan.hasValidation); err != nil {
 					b.Fatal(err)
 				}
 			}

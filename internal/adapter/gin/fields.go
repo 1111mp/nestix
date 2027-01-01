@@ -14,11 +14,12 @@ import (
 // structs so even an explicitly allowed key cannot write a second field.
 // A route has one input type. Cache only its metadata, never request values.
 type fieldPlan struct {
-	once         sync.Once
-	hasJSON      bool
-	queryStrings []stringField
-	paths        []stringField
-	query, uri   projection
+	once          sync.Once
+	hasJSON       bool
+	hasValidation bool
+	queryStrings  []stringField
+	paths         []stringField
+	query, uri    projection
 }
 
 // Only built-in strings without binding options can bypass Gin's parsers.
@@ -145,7 +146,11 @@ func jsonInput(t reflect.Type, seen map[reflect.Type]bool) bool {
 }
 
 func (p *fieldPlan) prepare(t reflect.Type) {
-	p.once.Do(func() { p.hasJSON = jsonInput(t, make(map[reflect.Type]bool)); p.init(t) })
+	p.once.Do(func() {
+		p.hasJSON = jsonInput(t, make(map[reflect.Type]bool))
+		p.hasValidation = hasValidation(t, make(map[reflect.Type]bool))
+		p.init(t)
+	})
 }
 
 func (p *fieldPlan) init(t reflect.Type) {
@@ -222,11 +227,4 @@ func (p *fieldPlan) bind(c *gin.Context, in any) error {
 		params[param.Key] = []string{param.Value}
 	}
 	return p.uri.bind(dst, params, "uri")
-}
-
-func validateInput(in any) error {
-	if binding.Validator == nil {
-		return nil
-	}
-	return binding.Validator.ValidateStruct(in)
 }

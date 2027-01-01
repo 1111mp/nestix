@@ -134,7 +134,7 @@ curl -i -X PUT -H 'Content-Type: application/json' -d '{"title":"Read"}' 'http:/
 1. 输入类型存在显式有效的 `json` 标签时启用 JSON 对象解码，与 HTTP 方法无关，要求正文和 `Content-Type: application/json`，最多 1 MiB。没有 JSON 声明则完全不读取 Body，可通过执行上下文自行处理。JSON 启用后遵循标准 Go JSON 解码规则，无标签导出字段也可能被写入。仅声明自定义 UnmarshalJSON 方法不会自动启用正文绑定，需要显式 JSON 标签。匿名嵌入类型中的 JSON 声明也参与检测。
 2. 只有显式声明非空查询名的顶层导出字段接收查询参数。`query:"-"` 禁用查询绑定。`?Title=x` 无法替代正文中的标题。建议给查询字段加 `json:"-"`，以免 JSON 解码阶段因同名值类型不符而失败。
 3. 路径参数仅绑定显式 uri 标签，不再回退到 Go 字段名。路径参数最后绑定，覆盖同字段的 JSON 值。建议给路径字段也加 `json:"-"`。同一字段不能同时设置有效的 `query` 和 `uri`，生成时会报告文件和行号，关闭警告也会失败。
-4. 全部绑定成功后，框架先执行已配置的 [Pipes](pipes.md)，再由 Gin 按 `binding` 标签校验一次。绑定或校验失败时不会调用控制器，默认响应见[错误处理](errors.md)。
+4. 全部绑定成功后，框架先执行已配置的 [Pipes](pipes.md)，再由框架独立的校验器按 `binding` 标签校验一次，并调用顶层 DTO 的 `Validate() error`（如有）。绑定或校验失败时不会调用控制器，默认响应见[错误处理](errors.md)。
 
 查询字段支持基础类型、指针和切片。省略 `dryRun` 时指针为 `nil`，显式传入 `false` 时指针指向 `false`。对于 `Tags []string`，声明 `query:"tag" json:"-"` 后，`?tag=a&tag=b` 按顺序得到 `[]string{"a", "b"}`。嵌套对象不在首版支持范围。
 
@@ -147,3 +147,28 @@ Nestix 在 DTO 上声明来源和约束，没有逐参数注册自定义 Pipe �
 ---
 
 [指南目录](README.md) · 上一篇 [异常处理](errors.md) · 下一篇 [守卫](guards.md)
+
+
+## 自定义输入校验
+
+框架按输入类型缓存校验计划。没有 binding 规则时跳过标签校验，嵌套结构中的规则也参与检测。每个应用使用独立的 go-playground validator 实例，继续识别 binding 标签，不读取 gin/binding.Validator，也不支持通过它注册规则。
+
+自定义跨字段约束可以直接实现 route.Validator，无需额外注册。
+
+```go
+type SearchInput struct {
+    Min int `query:"min" json:"-" binding:"gte=0"`
+    Max int `query:"max" json:"-" binding:"gte=0"`
+}
+
+func (in *SearchInput) Validate() error {
+    if in.Max < in.Min {
+        return &route.Error{Status: 400, Code: "INVALID_RANGE"}
+    }
+    return nil
+}
+```
+
+执行顺序为绑定、Pipes、标签校验、自定义 Validate、控制器。标签校验失败统一返回 400 INVALID_ARGUMENT。Validate 返回的错误沿拦截器、异常过滤器和应用错误映射处理，普通错误默认返回 500。只自动调用顶层输入的 Validate，嵌套对象的方法需要显式调用。方法可修改当前请求的 DTO，不应将它保存到共享组件中。数据库状态、权限等业务判断继续放在 Guard 或业务层。
+
+这项变更不再支持通过 Gin 全局 validator 替换校验器或注册结构体级规则，自定义结构体约束应迁移到 DTO 的 Validate 方法。

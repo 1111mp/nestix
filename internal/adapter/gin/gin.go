@@ -42,6 +42,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		return nil, fmt.Errorf("invalid global prefix %q: expected leading slash", prefix)
 	}
 	engine := gin.New()
+	validator := new(inputValidator)
 	engine.Use(recoverRequest)
 	var dev *development
 	if launch.Supervised() {
@@ -81,7 +82,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		key := Endpoint{method, path}
 		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
-		if err := register(group, method, path, r, mapper, pending[key], chain); err != nil {
+		if err := register(group, method, path, r, mapper, pending[key], chain, validator); err != nil {
 			return nil, err
 		}
 		delete(pending, key)
@@ -179,7 +180,7 @@ func nilComponent(component any) bool {
 	return false
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -228,8 +229,8 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 				}
 			}
 		}
-		if err := validateInput(in); err != nil {
-			return nil, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
+		if err := validator.validate(in, fields.hasValidation); err != nil {
+			return nil, err
 		}
 		return r.Invoke(ctx, in)
 	}
