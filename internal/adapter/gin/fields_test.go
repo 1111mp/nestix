@@ -85,7 +85,7 @@ func TestMixedBinding(t *testing.T) {
 			if tc.status == 200 {
 				wantCalls = 1
 			}
-			if w.Code != tc.status || w.Body.String() != tc.want || calls != wantCalls || counter.count != tc.checks {
+			if w.Code != tc.status || w.Body.String() != tc.want || calls != wantCalls || counter.count != 0 {
 				t.Fatalf("HTTP %d %s calls=%d validations=%d", w.Code, w.Body, calls, counter.count)
 			}
 		})
@@ -169,19 +169,19 @@ func TestEmptyInputPipeline(t *testing.T) {
 		body          string
 		status, calls int
 	}{
-		{"{", 400, 0}, {"{}", 200, 1},
+		{"{", 200, 1}, {"{}", 200, 2},
 	} {
 		req := httptest.NewRequest("PUT", "/items/7", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
-		if w.Code != tc.status || pipe.calls != tc.calls || counter.count != tc.calls || (tc.status == 200 && w.Body.String() != `"/items/7"`) {
+		if w.Code != tc.status || pipe.calls != tc.calls || counter.count != 0 || (tc.status == 200 && w.Body.String() != `"/items/7"`) {
 			t.Fatalf("response=%d %s pipe=%d validations=%d", w.Code, w.Body, pipe.calls, counter.count)
 		}
 	}
 }
 
-func TestConcurrentEmptyInputSnapshots(t *testing.T) {
+func TestConcurrentEmptyInputRequests(t *testing.T) {
 	type key struct{}
 	r := route.Of("/items/:id", func(ctx context.Context, _ struct{}) (string, error) {
 		ex, ok := route.ExecutionFrom(ctx)
@@ -189,12 +189,14 @@ func TestConcurrentEmptyInputSnapshots(t *testing.T) {
 			return "", fmt.Errorf("no execution context")
 		}
 		first := ex.Request()
-		first.Header.Set("X-ID", "mutated")
-		first.URL.Path = "/mutated"
-		next := ex.Request()
-		id := next.Header.Get("X-ID")
-		if next.URL.Path != "/items/"+id || next.Context().Value(key{}) != id {
+		id := first.Header.Get("X-ID")
+		if first.URL.Path != "/items/"+id || ctx.Value(key{}) != id {
 			return "", fmt.Errorf("inconsistent request %q", id)
+		}
+		first.Header.Set("X-ID", "changed-"+id)
+		first.URL.Path = "/changed/" + id
+		if ex.Request() != first || ex.Request().Header.Get("X-ID") != "changed-"+id {
+			return "", fmt.Errorf("request is not shared")
 		}
 		return id, nil
 	})
@@ -210,7 +212,7 @@ func TestConcurrentEmptyInputSnapshots(t *testing.T) {
 			req.Header.Set("X-ID", id)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, req)
-			if w.Code != 200 || w.Body.String() != fmt.Sprintf("%q", id) || req.Header.Get("X-ID") != id || req.URL.Path != "/items/"+id {
+			if w.Code != 200 || w.Body.String() != fmt.Sprintf("%q", id) || req.Header.Get("X-ID") != "changed-"+id || req.URL.Path != "/changed/"+id {
 				t.Errorf("id=%s response=%d %s", id, w.Code, w.Body)
 			}
 		})

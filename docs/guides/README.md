@@ -22,7 +22,7 @@ Nestix 用控制器接收 HTTP 请求，用服务处理业务，再用模块把�
 | [模块](modules.md) | 将控制器和服务组织成可导入的业务模块 | [05-module](../../examples/05-module/README.md) |
 | [动态模块](dynamic-modules.md) | 用固定参数或配置工厂注册共享客户端 | [17-dynamic-modules](../../examples/17-dynamic-modules/README.md) |
 | [异常过滤器](filters.md) | 按方法、控制器和全局策略处理错误 | [18-filters](../../examples/18-filters/README.md) |
-| [读取请求快照](execution-context.md) | 读取请求头中的追踪编号 | [19-execution-context](../../examples/19-execution-context/README.md) |
+| [读取当前请求](execution-context.md) | 读取请求头中的追踪编号 | [19-execution-context](../../examples/19-execution-context/README.md) |
 | [用方法策略覆盖控制器策略](metadata.md) | 在模块注册 Policy，注入 Reflector | [20-metadata](../../examples/20-metadata/README.md) |
 | [声明布尔注解](decorators.md) | 先用 @Decorator 声明键，再用 @Featured 标记方法 | [21-decorators](../../examples/21-decorators/README.md) |
 | [清理输入再校验](pipes.md) | 绑定 JSON 后，Trim 去掉首尾空格 | [22-pipes](../../examples/22-pipes/README.md) |

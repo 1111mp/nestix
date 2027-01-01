@@ -55,7 +55,7 @@ func (*Orders) Create(_ context.Context, in CreateInput) (string, error) {
 2. 控制器。把 `// @UsePipes Normalize` 写在 `@Controller` 所在的注释组中，作用于所有方法。
 3. 方法。把 `// @UsePipes TrimName, CheckName` 写在对应的 HTTP 注释组中，按书写顺序执行。
 
-三层逐层追加。全部通过后，框架对转换后的 DTO 执行一次标签校验，再将 DTO 值传入控制器。Guard 拒绝或拦截器未调用 `next()` 时，绑定、Pipe 和标签校验都会跳过。没有配置 Pipe 的项目沿用原有绑定和校验流程。
+三层逐层追加。全部通过后，框架按缓存计划执行标签校验，再调用顶层 DTO 的 `Validate() error`（如有），最后将 DTO 值传入控制器。无标签规则时跳过标签校验。Guard 拒绝或拦截器未调用 `next()` 时，绑定、Pipe、标签校验和自定义 Validate 都会跳过。没有配置 Pipe 的项目沿用原有绑定和校验流程。
 
 同包的局部 Pipe 可自动构造，支持通过 `inject:""` 字段注入宿主模块可见的依赖。也可以注册工厂。跨包引用如 `@UsePipes shared.Normalize` 使用当前文件的 Go 导入名。未注册的公开非泛型结构体可自动构造。也可以使用[本地类型别名](guards.md#跨包组件)。仅在注释里使用包名无法满足 Go 对导入的使用要求。
 
@@ -65,7 +65,7 @@ func (*Orders) Create(_ context.Context, in CreateInput) (string, error) {
 
 同一个 Pipe 实例会被并发请求共享。将请求数据保存在局部变量中，不要把 DTO 指针、用户身份或上下文存入实例字段。共享可变状态需要同步保护。全局 Pipe 应检查输入类型，跳过不适用的 DTO。可用 `route.ExecutionFrom(ctx)` 读取当前目标，向下游传递 `ctx` 以保留 Guard 身份和取消信号。
 
-返回错误会跳过后续 Pipe、标签校验和控制器。要向客户端说明输入问题，可返回 `&route.Error{Status: 400, Code: "BAD_ID"}`。错误经拦截器向外返回，最终未处理的错误进入[异常过滤器](filters.md)。普通错误默认返回 500 和 `INTERNAL`。有 Filter 时，未恢复的 panic 以 `route.PanicError{}` 交给 Filter，原始内容不会作为错误消息返回。
+返回错误会跳过后续 Pipe、标签校验、自定义 Validate 和控制器。要向客户端说明输入问题，可返回 `&route.Error{Status: 400, Code: "BAD_ID"}`。错误经拦截器向外返回，最终未处理的错误进入[异常过滤器](filters.md)。普通错误默认返回 500 和 `INTERNAL`。有 Filter 时，未恢复的 panic 以 `route.PanicError{}` 交给 Filter，原始内容不会作为错误消息返回。
 
 手写 `route.Route.Pipes` 中的空接口或带类型的空指针会使应用在监听前启动失败，错误会指出 HTTP 方法和路径。
 

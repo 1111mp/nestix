@@ -144,6 +144,11 @@ func (a *App) UseFor(method, path string, handlers ...gin.HandlerFunc) {
 // Passing nil removes the mapper.
 func (a *App) SetErrorMapper(fn func(error) *route.Error) { a.mapper = fn }
 
+// SetBodyLimit sets the maximum JSON and URL-encoded form body size in bytes before Listen.
+// Zero restores the default 1 MiB. Negative values fail handler construction.
+// This only limits framework JSON and form binding, not manually read request bodies.
+func (a *App) SetBodyLimit(bytes int64) { a.middleware.BodyLimit = bytes }
+
 // SetGlobalPrefix sets the common path prefix for all controllers.
 func (a *App) SetGlobalPrefix(prefix string) { a.prefix = prefix }
 

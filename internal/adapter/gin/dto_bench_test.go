@@ -26,7 +26,16 @@ func BenchmarkDTOBinding(b *testing.B) {
 			}
 		})
 	}
-	type paths struct{ A, B, C, D, E, F, G, H string }
+	type paths struct {
+		A string `uri:"A"`
+		B string `uri:"B"`
+		C string `uri:"C"`
+		D string `uri:"D"`
+		E string `uri:"E"`
+		F string `uri:"F"`
+		G string `uri:"G"`
+		H string `uri:"H"`
+	}
 	var v paths
 	for _, n := range []int{0, 1, 4, 8} {
 		c := &gin.Context{}

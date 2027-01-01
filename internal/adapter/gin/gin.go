@@ -28,6 +28,7 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 
 type Endpoint struct{ Method, Path string }
 type Middleware struct {
+	BodyLimit         int64
 	Interceptors      []route.Interceptor
 	RouteInterceptors map[Endpoint][]route.Interceptor
 	Guards            []route.Guard
@@ -41,7 +42,14 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	if prefix != "" && !strings.HasPrefix(prefix, "/") {
 		return nil, fmt.Errorf("invalid global prefix %q: expected leading slash", prefix)
 	}
+	if mw.BodyLimit < 0 {
+		return nil, errors.New("body limit must not be negative")
+	}
+	if mw.BodyLimit == 0 {
+		mw.BodyLimit = 1 << 20
+	}
 	engine := gin.New()
+	validator := new(inputValidator)
 	engine.Use(recoverRequest)
 	var dev *development
 	if launch.Supervised() {
@@ -81,7 +89,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		key := Endpoint{method, path}
 		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
-		if err := register(group, method, path, r, mapper, pending[key], chain); err != nil {
+		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit); err != nil {
 			return nil, err
 		}
 		delete(pending, key)
@@ -179,7 +187,7 @@ func nilComponent(component any) bool {
 	return false
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator, bodyLimit int64) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -211,10 +219,9 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 	var fields fieldPlan
 	run := func(ctx context.Context, c *gin.Context) (any, error) {
 		in := r.NewInput()
-		if method == http.MethodPost || method == http.MethodPut {
-			if err := bindJSON(c, in); err != nil {
-				return nil, err
-			}
+		fields.prepare(reflect.TypeOf(in).Elem())
+		if err := fields.bindBody(c, in, bodyLimit); err != nil {
+			return nil, err
 		}
 		if err := fields.bind(c, in); err != nil {
 			return nil, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
@@ -227,8 +234,8 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 				}
 			}
 		}
-		if err := validateInput(in); err != nil {
-			return nil, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
+		if err := validator.validate(in, fields.hasValidation); err != nil {
+			return nil, err
 		}
 		return r.Invoke(ctx, in)
 	}
@@ -372,11 +379,16 @@ var jsonScratch = sync.Pool{New: func() any { return new([smallJSON + bytes.MinR
 
 // Bind the body before URI parameters so validation runs once on the
 // complete DTO and the URL takes precedence over any JSON field.
-func bindJSON(c *gin.Context, in any) error {
+func bindJSON(c *gin.Context, in any) error { return bindJSONWithLimit(c, in, 1<<20) }
+
+func bindJSONWithLimit(c *gin.Context, in any, limit int64) error {
+	if c.Request.Body == nil || c.Request.Body == http.NoBody {
+		return &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}
+	}
 	if c.ContentType() != gin.MIMEJSON {
 		return &route.Error{Status: 415, Code: "UNSUPPORTED_MEDIA_TYPE"}
 	}
-	reader := http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	reader := http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	var body []byte
 	var err error
 	if n := c.Request.ContentLength; n > 0 && n <= smallJSON {
