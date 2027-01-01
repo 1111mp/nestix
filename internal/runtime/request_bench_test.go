@@ -1,10 +1,7 @@
 package runtime
 
 import (
-	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 )
 
@@ -43,36 +40,6 @@ func BenchmarkRequestScopeDepth(b *testing.B) {
 						b.Fatal(value, err)
 					}
 					release()
-				}
-			})
-		}
-	}
-}
-
-// Measures the production Server wrapper separately from direct adapter tests.
-func BenchmarkHandlerTracking(b *testing.B) {
-	for _, tracked := range []bool{false, true} {
-		for _, parallel := range []bool{false, true} {
-			b.Run(fmt.Sprintf("Tracked=%v/Parallel=%v", tracked, parallel), func(b *testing.B) {
-				s := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}
-				if tracked {
-					_ = trackHandlers(s)
-				}
-				b.ReportAllocs()
-				if parallel {
-					b.RunParallel(func(pb *testing.PB) {
-						req := httptest.NewRequest("GET", "/", nil)
-						w := httptest.NewRecorder()
-						for pb.Next() {
-							s.Handler.ServeHTTP(w, req)
-						}
-					})
-					return
-				}
-				req := httptest.NewRequestWithContext(context.Background(), "GET", "/", nil)
-				w := httptest.NewRecorder()
-				for b.Loop() {
-					s.Handler.ServeHTTP(w, req)
 				}
 			})
 		}

@@ -146,6 +146,8 @@ Use `nestix test` to run application tests and `nestix build` to build an execut
 ## Learn more
 
 - [Application guide](docs/guides/README.md) · [Request lifecycle](docs/guides/request-lifecycle.md) (Chinese)
+- [Initialize, test and close an application](docs/guides/application-lifecycle.md) covers public HTTP testing and lifecycle ownership (Chinese).
+- [Graceful shutdown](docs/guides/graceful-shutdown.md) explains signal handling and using `ListenContext` with an application-owned context (Chinese).
 
 - [Build your first API](docs/guides/getting-started.md) (Chinese) covers installation, adding routes and testing.
 - [24 runnable examples](examples/README.md) progress from a single handler to a [REST API](examples/07-rest-api/README.md) and a [multi-module application](examples/08-shop/README.md).

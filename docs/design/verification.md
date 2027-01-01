@@ -34,6 +34,8 @@ go vet ./...
 rg -n '^func (Test|Benchmark)' route internal/runtime internal/adapter/gin internal/compiler
 ```
 
+正常关闭验证完整响应结束后才清理资源；超时关闭验证连接中断、请求取消和错误返回，不要求忽略取消的 Handler 已退出。外部 Server 的所有者先排空，再关闭 App。
+
 网络测试使用可观察的同步点和明确 deadline。测试取消、连接关闭和资源释放顺序时，避免依赖固定 sleep 推断完成。
 
 慢网络探针使用 `t50` build tag，普通测试不包含它们。可单独执行：
@@ -49,8 +51,7 @@ GIN_MODE=release go test -tags=t50 ./internal/runtime -run TestTCPTimeouts
 | 层级 | 测量范围 | 解释边界 |
 | --- | --- | --- |
 | DI | 构造、缓存、解析与 release；深度、失败、Direct/反射路径 | 不含 HTTP、JSON 和业务 I/O；手工 Direct 场景不代替生成正确性测试 |
-| Adapter | 路由、绑定、校验、拦截器及输出 | 直接 ServeHTTP 不含 Server tracking 与网络 |
-| Server wrapper | 准入、handler tracking 等固定成本 | 空 handler 放大固定成本，不能推导真实 QPS 上限 |
+| Adapter | 路由、绑定、校验、拦截器及输出 | 直接 ServeHTTP 不含网络 |
 | 完整 Server | TCP、keep-alive、真实并发、取消与停机 | 结合负载模型解释吞吐和尾延迟 |
 | 长稳与过载 | 大小请求混合、慢客户端、资源压力及恢复 | 观察保留内存、GC、goroutine 和资源回落 |
 
@@ -58,12 +59,8 @@ GIN_MODE=release go test -tags=t50 ./internal/runtime -run TestTCPTimeouts
 
 ```sh
 GIN_MODE=release go test ./internal/adapter/gin ./internal/runtime -run '^$' \
-  -bench 'BenchmarkHTTPComparison|BenchmarkInterceptorChain|BenchmarkRequestScopeDepth' \
+  -bench 'BenchmarkHTTPComparison|BenchmarkInterceptorChain|BenchmarkRequestScopeDepth|BenchmarkHTTPHandler' \
   -benchmem -benchtime=300ms -count=3
-
-# 根据机器可用核数调整 cpu 列表
-GIN_MODE=release go test ./internal/runtime -run '^$' \
-  -bench BenchmarkHandlerTracking -benchmem -cpu=1,4,10 -benchtime=300ms -count=3
 ```
 
 正确性检查和性能计时分开运行，避免编译/race 的同机负载干扰测量。需要定位原因时，再采集 CPU、alloc 或 mutex profile。
@@ -73,6 +70,8 @@ GIN_MODE=release go test ./internal/runtime -run '^$' \
 记录 revision、Go 版本、GOOS/GOARCH、CPU/GOMAXPROCS、构建 tags、模式、命令与样本数。优化前后保持功能、输入和响应字节相同。多次采样比较，较小差异需考虑调度和测量噪声。
 
 明确测试工具是否计入：每次创建 ResponseRecorder、request 或 buffer 会增加分配；复用这些对象的基准则不代表完整生产请求的内存开销。并行 ns/op 是总耗时除以总操作数，不是单请求延迟。
+
+BenchmarkHTTPHandler 对照同一 endpoint 的 Adapter 和初始化后的应用 Handler，区分串行与并行，不含 TCP。运行层不包装 Handler 进行计数或取消桥接。历史 tracking 基准只适用于旧实现；比较时对齐入口与关闭契约，不能把空 Handler 的包装成本直接当成完整 HTTP 请求性能。
 
 ### 同时检查成本与资源
 

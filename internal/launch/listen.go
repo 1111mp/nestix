@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,22 +28,25 @@ type Access struct {
 // os.File serializes each complete JSON line across concurrent requests.
 type Development struct {
 	Routes map[string]string
-	pipe   *os.File
+	pipe   atomic.Pointer[os.File]
 }
 
 func (d *Development) Record(a Access) {
-	if d.pipe == nil {
+	pipe := d.pipe.Load()
+	if pipe == nil {
 		return
 	}
 	line, err := json.Marshal(a)
 	if err == nil {
-		_, _ = d.pipe.Write(append(line, '\n'))
+		_, _ = pipe.Write(append(line, '\n'))
 	}
 }
 
 func (d *Development) Close() {
-	if d != nil && d.pipe != nil {
-		d.pipe.Close()
+	if d != nil {
+		if pipe := d.pipe.Swap(nil); pipe != nil {
+			pipe.Close()
+		}
 	}
 }
 
@@ -68,7 +72,7 @@ func Listen(ctx context.Context, addr string, dev *Development) (net.Listener, e
 	os.Unsetenv(ReadyMarker)
 	ready := os.NewFile(uintptr(fd), "nestix-ready")
 	defer func() {
-		if dev == nil || dev.pipe == nil {
+		if dev == nil || dev.pipe.Load() != ready {
 			ready.Close()
 		}
 	}()
@@ -87,7 +91,7 @@ func Listen(ctx context.Context, addr string, dev *Development) (net.Listener, e
 		return nil, err
 	}
 	if dev != nil {
-		dev.pipe = ready
+		dev.pipe.Store(ready)
 	}
 	return ln, nil
 }

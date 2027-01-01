@@ -79,8 +79,6 @@ func main(){app.New(Root)}
 `)
 	write(t, dir, "main_test.go", `package main
 import (
- "errors"
- "net"
  "net/http"
  "net/http/httptest"
  "strings"
@@ -98,9 +96,7 @@ func TestFilters(t *testing.T){
  orders.Hits=append(orders.Hits,"mapper")
  return &route.Error{Status:422,Code:"mapper"}
  })
- var addr *net.AddrError
- if err:=a.Listen("success");!errors.As(err,&addr){t.Fatal(err)}
- return app.Probe
+ return testHTTP(t,a)
  }
  x,y:=build("x"),build("y")
  check:=func(h http.Handler,path,target,want string){
@@ -127,7 +123,7 @@ func TestFilters(t *testing.T){
  check(x,"one","mapper","x method controller last instance dynamic x-static mapper")
 }
 `)
-	testGenerated(t, dir, true)
+	testGenerated(t, dir)
 }
 
 func TestFilterDiagnostics(t *testing.T) {

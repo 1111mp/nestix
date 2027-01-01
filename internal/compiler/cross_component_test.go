@@ -69,15 +69,15 @@ import(
 )
 func TestHTTP(t *testing.T){
  a:=app.New(Root)
- if err:=a.Listen("success");err==nil||app.Probe==nil{t.Fatal(err)}
+ h:=testHTTP(t,a)
  for range 2{
  w:=httptest.NewRecorder()
- app.Probe.ServeHTTP(w,httptest.NewRequest("GET","/orders/check",nil))
+ h.ServeHTTP(w,httptest.NewRequest("GET","/orders/check",nil))
  if w.Code!=409||!strings.Contains(w.Body.String(),"GGIIPPF"){t.Fatal(w.Code,w.Body.String())}
  }
 }
 `)
-	testGenerated(t, dir, true)
+	testGenerated(t, dir)
 }
 
 func TestCrossComponentReload(t *testing.T) {
