@@ -1,0 +1,77 @@
+# ADR-001：请求执行与应用生命周期
+
+状态：已采纳。适用于当前 HTTP 同步请求模型。
+
+## 背景与决策
+
+Nestix 使用编译期模块图、生成的类型化调用和 Fx 单例生命周期组织应用。请求级实例采用惰性构造与独立缓存，请求组件按同步链路执行。
+
+这种方式把模块分析留在编译阶段，减少未使用依赖的请求开销，同时保持清晰的实例身份和释放时机。业务接入方式见 [请求生命周期指南](../guides/request-lifecycle.md) 和 [作用域指南](../guides/injection-scopes.md)；验证方式见 [验证方法](verification.md)。
+
+## 请求契约
+
+以下约束在内部重构和性能优化时持续保持。编号用于讨论和回归定位，不代表开发阶段。
+
+| ID | 契约 |
+| --- | --- |
+| RC-01 | Middleware→Guard→Interceptor 前置→输入绑定→Pipe→校验→Controller→Interceptor 后置。拒绝或短路后不运行剩余下游；外层已经进入的组件仍按正常栈返回。 |
+| RC-02 | 请求级 Provider/Controller 在首次使用时构造。Guard 拒绝、Interceptor 缓存短路、绑定或校验失败，可跳过尚未使用的 Controller 及其依赖。 |
+| RC-03 | 同一请求、同一注册节点共享一个实例，独立请求隔离。构造 error 缓存，panic 后不重试同一工厂。 |
+| RC-04 | Scope 覆盖 endpoint 同步执行、异常 Filter 和响应编码/写出。endpoint 返回时清理缓存引用；middleware 后置不解析 endpoint Scope。存储复用不能使旧 context 指向新请求。 |
+| RC-05 | Guard 从输入 context 派生放行 context；组件用自己的 ctx 读取派生值与取消信号。ExecutionContext 保留原始 HTTP request，request.Context() 不自动替换为 Guard context。 |
+| RC-06 | Next 同步、至多执行一次下游。重复调用重放首次结果、error 或同一个 panic，不重试 Controller；不支持并发 next 或返回后调用。 |
+| RC-07 | 每请求独立 DTO，Body→query/URI→Pipe→标签/自定义校验。绑定由声明的输入来源决定；无正文输入可跳过正文解析。字节限制覆盖框架 JSON/form 绑定。 |
+| RC-08 | endpoint Filter 从 Method→Controller→Global 倒序匹配。decline 继续匹配，接受即拥有响应；Filter 自身失败不重新进入同一匹配链。 |
+| RC-09 | 普通成功值完整 JSON 编码后写出，默认 200，字符串也是 JSON。提交后失败不追加第二份错误 JSON；默认错误响应不暴露原始内部细节。 |
+| RC-10 | 共享元数据只读，请求状态独立。默认单例组件由业务保证并发安全，请求级 resolver 按同步方式使用。 |
+| RC-11 | Transient 按消费实例隔离；同一消费者重复注入相同注册复用一个实例。依赖 RequestScoped 时传播请求作用域，仅注入 Transient 不改变消费者生命周期。 |
+
+### 惰性构造与 context
+
+“可跳过构造”取决于依赖是否已被其他组件使用。Guard、Pipe 或 Interceptor 依赖同一注册时，会在该组件首次使用它时触发构造。先构造的对象不会自动获得后续 Guard 才派生的值。
+
+使用原始 request 可以读取协议数据；使用组件 ctx 才能获得 Guard 派生的身份和取消信息。两者保留各自语义，避免为传递业务值而反复复制 HTTP request。
+
+当前 Next 不接受 context 参数，Interceptor 自行派生的 context 只影响显式使用它的调用。取消通过 ctx 合作传播，框架不强制终止忽略取消的业务代码，也不自动指定超时响应。
+
+### 实例和资源所有权
+
+Scope 负责缓存实例与解除引用，业务负责数据库事务、文件、连接等资源的关闭。Scope 有效不代表业务对象仍处于可用状态，例如事务可能已由调用方关闭。
+
+请求内 goroutine 由业务协调完成，并保证其持有对象并发安全；返回后不得继续访问请求对象、Scope 或 Next。默认单例字段不得保存当前用户或 DTO。
+
+### 异常与提交边界
+
+当前 endpoint 的 Guard、Interceptor、绑定、校验、Controller 和请求级工厂错误可进入 Filter。middleware、未匹配路由和成功结果编码失败不在该 Filter 分派范围内；这是现有覆盖边界，不是扩展组件可以依赖的异常旁路保证。
+
+Filter decline 只决定是否继续匹配，不把 Filter 变成后置 middleware。Filter、mapper 或编码器自身失败时应避免递归处理。响应一旦提交，后续失败不能追加错误 JSON；诊断时需区分提交与完整发送，不能仅凭状态码判断响应完整。
+
+## 应用生命周期契约
+
+| ID | 契约 |
+| --- | --- |
+| LC-01 | New 记录声明，构造/启动在运行阶段执行。相同生成图的不同应用拥有各自实例，Value 指针等业务主动共享的值除外。 |
+| LC-02 | App/Server 只运行一次。构造、路由安装或启动失败在监听前返回；成功启动的资源按 Fx 规则回滚。正常停止时先排空 HTTP，再停止业务资源。 |
+
+应用在运行前完成配置，运行中的配置变更不属于受支持用法。生成 assembly 是进程级声明图，不能通过传入任意 root 在运行时重新解析另一份模块图。公开生命周期入口及其签名以实际 API 为准。
+
+## 设计取舍
+
+| 选择 | 收益 | 边界 |
+| --- | --- | --- |
+| 编译期图与类型化调用 | 提前发现图错误，减少运行时扫描和调用开销 | 动态注册与替换必须符合已生成图的类型和可见性 |
+| 请求级惰性构造 | 拒绝、缓存短路或输入错误可跳过未使用依赖 | 构造时机取决于首次消费者 |
+| endpoint Scope | 缓存和清理边界明确，无关路由可避免局部组件的缓存成本 | middleware 后置和后台任务不能延续解析 |
+| 同步、单次 Next | 避免重复 Controller 副作用，便于保持身份和释放顺序 | 不提供隐式重试、异步 next 或并行 resolver |
+| 完整 JSON 编码后提交 | 编码失败前保留安全响应的机会 | 大响应需要完整编码缓冲 |
+
+## 与 NestJS 的关系
+
+语义参考固定在 NestJS v12.8.0 提交 `4c54628262b57b439b64f93efa6941e6eef45e20`，用于说明决策来源，不作为运行依赖或最新版本声明。
+
+- NestJS 的 [请求级代理](https://github.com/nestjs/nest/blob/4c54628262b57b439b64f93efa6941e6eef45e20/packages/core/router/router-explorer.ts#L501) 在 Guard 前加载请求树；Nestix 保留首次使用时构造。
+- NestJS 的 [默认 parser](https://github.com/nestjs/nest/blob/4c54628262b57b439b64f93efa6941e6eef45e20/packages/core/nest-application.ts#L284) 早于 route Guard；Nestix 的框架绑定位于 Guard/Interceptor 后。
+- NestJS 的 [Interceptor 实现](https://github.com/nestjs/nest/blob/4c54628262b57b439b64f93efa6941e6eef45e20/packages/core/interceptors/interceptors-consumer.ts) 使用 AsyncResource 和 Observable；Nestix 使用显式 Go context 和单次 Next。
+- NestJS 的 [实例存储](https://github.com/nestjs/nest/blob/4c54628262b57b439b64f93efa6941e6eef45e20/packages/core/injector/instance-wrapper.ts#L105) 使用 ContextId/WeakMap；Nestix 的缓存需要按 Go 的引用和复用规则显式清理。
+
+行为相似不代表运行机制相同。扩展并发、上下文或响应模型时，应重新确认实例、资源和提交边界，并以回归测试保护兼容性。

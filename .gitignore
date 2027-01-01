@@ -32,3 +32,5 @@ tempo-data/
 
 *.pprof
 /examples/*/.nestix/
+
+docs/reviews/

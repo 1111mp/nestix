@@ -1,0 +1,87 @@
+# 验证方法
+
+本文件说明修改请求链、生成图、生命周期和性能热点时的验证方式。行为约束见 [请求契约](request-contract.md)，具体用例以源码中的测试为准。
+
+## 按变更选择验证范围
+
+| 变更 | 需要验证的行为 |
+| --- | --- |
+| 请求链、Guard、Interceptor | 进入/返回顺序、拒绝与短路、结果/error/panic 重放、Controller 不重复执行 |
+| context、Scope、DI | 父取消与值、首次构造、实例身份、失败缓存、独立请求隔离、清理后不复活 |
+| 输入绑定与校验 | 来源优先级、缺失/非法值、正文限制、完整 DTO 上的校验顺序、并发请求不串数据 |
+| 异常和响应 | Filter 匹配、内部错误脱敏、响应提交状态、二次失败、编码和写出期间的资源有效性 |
+| 应用生命周期 | 构造一次、启动失败回滚、取消、停机排空、资源释放次序及运行入口竞争 |
+| 编译器和生成代码 | 实际生成与编译、跨包可见性、不同构造签名、nil/error、实例身份和诊断 |
+| 共享状态和池化 | race、跨请求污染、旧引用、GC 清池、偶发大请求及保留内存 |
+
+同时覆盖成功、失败和并发路径。优先补充跨组件边界或用户可观察的行为，避免仅重复实现细节的断言。编译器测试应实际编译生成结果，不能只用文本匹配证明正确。
+
+改变异常覆盖等行为时，同步更新原有现状刻画测试。测试通过只代表已覆盖行为得到验证，不能把未实现能力或被跳过的测试计为通过。
+
+## 执行正确性检查
+
+在仓库根目录运行：
+
+```sh
+GIN_MODE=release go test ./...
+GIN_MODE=release go test -race ./...
+go vet ./...
+```
+
+完整测试包含本地端口和子进程 fixture，需要相应环境权限。可先使用包路径和 `-run` 缩小反馈范围，之后执行受影响模块及全量检查。定位用例时搜索源码，避免另行维护重复的函数索引：
+
+```sh
+rg -n '^func (Test|Benchmark)' route internal/runtime internal/adapter/gin internal/compiler
+```
+
+网络测试使用可观察的同步点和明确 deadline。测试取消、连接关闭和资源释放顺序时，避免依赖固定 sleep 推断完成。
+
+慢网络探针使用 `t50` build tag，普通测试不包含它们。可单独执行：
+
+```sh
+GIN_MODE=release go test -tags=t50 ./internal/runtime -run TestTCPTimeouts
+```
+
+探针断言应随服务器配置和支持范围更新，不能把某个版本的超时默认值当作永久契约。
+
+## 分层测量性能
+
+| 层级 | 测量范围 | 解释边界 |
+| --- | --- | --- |
+| DI | 构造、缓存、解析与 release；深度、失败、Direct/反射路径 | 不含 HTTP、JSON 和业务 I/O；手工 Direct 场景不代替生成正确性测试 |
+| Adapter | 路由、绑定、校验、拦截器及输出 | 直接 ServeHTTP 不含 Server tracking 与网络 |
+| Server wrapper | 准入、handler tracking 等固定成本 | 空 handler 放大固定成本，不能推导真实 QPS 上限 |
+| 完整 Server | TCP、keep-alive、真实并发、取消与停机 | 结合负载模型解释吞吐和尾延迟 |
+| 长稳与过载 | 大小请求混合、慢客户端、资源压力及恢复 | 观察保留内存、GC、goroutine 和资源回落 |
+
+执行现有基准：
+
+```sh
+GIN_MODE=release go test ./internal/adapter/gin ./internal/runtime -run '^$' \
+  -bench 'BenchmarkHTTPComparison|BenchmarkInterceptorChain|BenchmarkRequestScopeDepth' \
+  -benchmem -benchtime=300ms -count=3
+
+# 根据机器可用核数调整 cpu 列表
+GIN_MODE=release go test ./internal/runtime -run '^$' \
+  -bench BenchmarkHandlerTracking -benchmem -cpu=1,4,10 -benchtime=300ms -count=3
+```
+
+正确性检查和性能计时分开运行，避免编译/race 的同机负载干扰测量。需要定位原因时，再采集 CPU、alloc 或 mutex profile。
+
+### 保持可比性
+
+记录 revision、Go 版本、GOOS/GOARCH、CPU/GOMAXPROCS、构建 tags、模式、命令与样本数。优化前后保持功能、输入和响应字节相同。多次采样比较，较小差异需考虑调度和测量噪声。
+
+明确测试工具是否计入：每次创建 ResponseRecorder、request 或 buffer 会增加分配；复用这些对象的基准则不代表完整生产请求的内存开销。并行 ns/op 是总耗时除以总操作数，不是单请求延迟。
+
+### 同时检查成本与资源
+
+除了 ns/op，还要检查 B/op、allocs/op、保留 heap、GC CPU 和不同核数的趋势。池化降低分配也可能增加常驻内存；测试 GC 清空池、偶发大请求及并发下的行为，保证清理引用和实例隔离。
+
+真实负载记录成功率、吞吐、p50/p95/p99、取消/停机耗时和资源回落。不要以容易抖动的单次纳秒值作为通用 CI 的唯一门槛，也不要把微基准外推为容量承诺。
+
+## 变更验收
+
+实现、回归测试、受影响文档和兼容说明一起审查。性能优化保持请求契约；行为修正明确迁移影响。测量报告独立保存环境、结果和限制，不把某台机器的数字写成框架保证。
+
+跨框架比较另行固定语言运行时、框架/adapter 版本及等价功能，并分别实测；源码阅读或单侧基准不能证明两端性能高低。

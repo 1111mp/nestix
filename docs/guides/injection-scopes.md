@@ -57,7 +57,9 @@ var Module = nestix.Module{
 
 ## 实现与边界
 
-编译期按消费者分配瞬态节点，跨模块可见性和循环依赖仍由现有模块图检查。单例交给 Fx，运行时按需调用请求级工厂，不创建 dig 子容器。未启用请求级依赖的应用没有请求缓存。启用后每个 HTTP 端点都会创建独立缓存。这里的传播和按消费者隔离参考 [NestJS 作用域](https://docs.nestjs.com/fundamentals/injection-scopes)、[InstanceWrapper](https://github.com/nestjs/nest/blob/master/packages/core/injector/instance-wrapper.ts) 和 [Injector](https://github.com/nestjs/nest/blob/master/packages/core/injector/injector.ts)。不提供跨请求复用的 durable scope 或 INQUIRER 令牌。
+编译期按消费者分配瞬态节点，跨模块可见性和循环依赖仍由现有模块图检查。单例交给 Fx，运行时按需调用请求级工厂，不创建 dig 子容器。只有依赖请求级 Controller 或组件的路由建立请求缓存；请求级全局组件会使所有已注册路由需要缓存，无关路由无需承担局部组件的缓存成本。这里的传播和按消费者隔离参考 NestJS v12.8.0 的 [InstanceWrapper](https://github.com/nestjs/nest/blob/4c54628262b57b439b64f93efa6941e6eef45e20/packages/core/injector/instance-wrapper.ts) 和 [Injector](https://github.com/nestjs/nest/blob/4c54628262b57b439b64f93efa6941e6eef45e20/packages/core/injector/injector.ts)。不提供跨请求复用的 durable scope 或 INQUIRER 令牌。
+
+Scope 覆盖端点执行、异常 Filter 与响应编码/写出，端点返回后清理；外层 Gin middleware 的后置逻辑不再解析该 Scope。默认单例中的可变状态需要业务保证并发安全，请勿保存当前请求的用户或 DTO。框架维护所依赖的准确边界见[请求契约](../design/request-contract.md)。
 
 ## 独立示例 · [24-injection-scopes](../../examples/24-injection-scopes/README.md)
 
