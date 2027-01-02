@@ -3,6 +3,8 @@ package nestix
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -135,6 +138,137 @@ func TestApplicationListenSignals(t *testing.T) {
 				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("Listen did not return after drain")
+			}
+		})
+	}
+}
+
+// Exercise the public option through ListenContext, including actual draining.
+func TestApplicationStopTimeout(t *testing.T) {
+	lifecycleAssembly(t, []NodeV1{})
+	for _, mode := range []string{"deadline", "waiter"} {
+		t.Run(mode, func(t *testing.T) {
+			release, canceled, exited := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			app := New(Module{})
+			budget := 200 * time.Millisecond
+			if mode == "waiter" {
+				budget = 1500 * time.Millisecond
+			}
+			if err := app.SetStopTimeout(budget); err != nil {
+				t.Fatal(err)
+			}
+			app.Use(func(c *gin.Context) {
+				if c.Request.URL.Path == "/ready" {
+					c.AbortWithStatus(204)
+					return
+				}
+				defer close(exited)
+				c.Status(200)
+				io.WriteString(c.Writer, "start")
+				c.Writer.Flush()
+				select {
+				case <-release:
+					io.WriteString(c.Writer, "done")
+				case <-c.Request.Context().Done():
+					close(canceled)
+					// Keep the response unfinished until forced connection closure
+					// is observed; cancellation alone must not complete the body.
+					<-release
+				}
+				c.Abort()
+			})
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := listener.Addr().String()
+			listener.Close()
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			var runErr error
+			go func() { runErr = app.ListenContext(ctx, addr); close(done) }()
+			t.Cleanup(func() {
+				cancel()
+				wait, finish := context.WithTimeout(context.Background(), 3*time.Second)
+				defer finish()
+				app.Close(wait)
+				select {
+				case <-done:
+					if runErr != nil && !errors.Is(runErr, context.DeadlineExceeded) {
+						t.Error(runErr)
+					}
+				case <-wait.Done():
+					t.Error("ListenContext did not stop")
+				}
+			})
+			client := http.Client{Timeout: 3 * time.Second}
+			defer client.CloseIdleConnections()
+			retry := time.NewTicker(5 * time.Millisecond)
+			defer retry.Stop()
+			ready := time.NewTimer(3 * time.Second)
+			defer ready.Stop()
+			for {
+				response, e := client.Get("http://" + addr + "/ready")
+				if e == nil {
+					response.Body.Close()
+					break
+				}
+				select {
+				case <-done:
+					t.Fatalf("startup: %v", runErr)
+				case <-ready.C:
+					t.Fatal("listen timeout")
+				case <-retry.C:
+				}
+			}
+			response, err := client.Get("http://" + addr + "/work")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			wait, finish := context.WithTimeout(t.Context(), 3*time.Second)
+			defer finish()
+			if mode == "waiter" {
+				short, stop := context.WithTimeout(t.Context(), 30*time.Millisecond)
+				err := app.Close(short)
+				stop()
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatal(err)
+				}
+				select {
+				case <-canceled:
+					t.Fatal("caller deadline canceled shared drain")
+				default:
+				}
+				unblock()
+				if err := app.Close(wait); err != nil {
+					t.Fatal(err)
+				}
+				body, err := io.ReadAll(response.Body)
+				if err != nil || string(body) != "startdone" {
+					t.Fatal(string(body), err)
+				}
+			} else {
+				if err := app.Close(wait); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatal("configured stop budget not applied", err)
+				}
+				select {
+				case <-canceled:
+				case <-wait.Done():
+					t.Fatal("forced shutdown did not cancel handler")
+				}
+				body, err := io.ReadAll(response.Body)
+				if err == nil || string(body) != "start" {
+					t.Fatal("unexpected forced-close response", string(body), err)
+				}
+			}
+			unblock()
+			select {
+			case <-exited:
+			case <-wait.Done():
+				t.Fatal("handler did not exit")
 			}
 		})
 	}

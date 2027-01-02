@@ -395,26 +395,35 @@ func TestInitThenRunSharesGraph(t *testing.T) {
 }
 
 func TestInitParentDeadlinePreservesRollbackBudget(t *testing.T) {
-	stopState := make(chan error, 1)
-	s := New("invalid", http.NotFoundHandler(), fx.Invoke(func(lc fx.Lifecycle) {
-		lc.Append(fx.Hook{
-			OnStart: func(context.Context) error { return nil },
-			OnStop:  func(ctx context.Context) error { stopState <- ctx.Err(); return nil },
+	for _, budget := range []time.Duration{fx.DefaultTimeout, 150 * time.Millisecond} {
+		t.Run(budget.String(), func(t *testing.T) {
+			stopState := make(chan error, 1)
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			parentDeadline, _ := ctx.Deadline()
+			s := New("invalid", http.NotFoundHandler(), fx.StopTimeout(budget), fx.Invoke(func(lc fx.Lifecycle) {
+				lc.Append(fx.Hook{OnStart: func(context.Context) error { return nil }, OnStop: func(ctx context.Context) error {
+					deadline, ok := ctx.Deadline()
+					if !ok || !deadline.Equal(parentDeadline.Add(budget)) {
+						t.Error("rollback reserve lost", deadline)
+					}
+					stopState <- ctx.Err()
+					return nil
+				}})
+				lc.Append(fx.StartHook(func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }))
+			}))
+			if err := s.Init(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-stopState:
+				if err != nil {
+					t.Fatal("rollback inherited an expired deadline", err)
+				}
+			default:
+				t.Fatal("Init returned before rollback")
+			}
 		})
-		lc.Append(fx.StartHook(func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }))
-	}))
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	if err := s.Init(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal(err)
-	}
-	select {
-	case err := <-stopState:
-		if err != nil {
-			t.Fatal("rollback inherited an expired deadline", err)
-		}
-	default:
-		t.Fatal("Init returned before rollback")
 	}
 }
 

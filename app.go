@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/1111mp/nestix/appconfig"
 	adapter "github.com/1111mp/nestix/internal/adapter/gin"
@@ -22,6 +23,7 @@ import (
 	"github.com/1111mp/nestix/internal/runtime"
 	"github.com/1111mp/nestix/route"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/fx"
 )
 
 // Module describes a package-level declaration consumed by the generator.
@@ -61,6 +63,9 @@ var ErrNotInitialized = runtime.ErrNotInitialized
 // ErrClosed is returned when an operation requires an open application.
 var ErrClosed = runtime.ErrClosed
 
+// ErrConfigurationFrozen is returned by fallible configuration setters after Init or Close.
+var ErrConfigurationFrozen = errors.New("nestix: application configuration is frozen after Init or Close")
+
 // InstallV1 installs the single entry graph at init time. Only declarations
 // are shared. Every application constructs its own instances and handlers.
 func InstallV1(nodes []NodeV1) {
@@ -72,22 +77,65 @@ func InstallV1(nodes []NodeV1) {
 
 // App owns one application. Configure it before calling Init or Listen.
 type App struct {
-	mu         sync.Mutex
-	frozen     bool
-	closed     bool
-	prepareErr error
-	server     *runtime.Server
-	lookup     appconfig.Lookup
-	middleware adapter.Middleware
-	mapper     func(error) *route.Error
-	root       Module
-	prefix     string
-	used       atomic.Bool
+	mu            sync.Mutex
+	frozen        bool
+	closed        bool
+	prepareErr    error
+	server        *runtime.Server
+	serverOptions ServerOptions
+	stopTimeout   time.Duration
+	lookup        appconfig.Lookup
+	middleware    adapter.Middleware
+	mapper        func(error) *route.Error
+	root          Module
+	prefix        string
+	used          atomic.Bool
 }
+
+// ServerOptions configures only the HTTP server owned by Listen/ListenContext.
+// External servers using Handler must configure their own transport limits.
+type ServerOptions = runtime.HTTPOptions
+
+// DefaultServerOptions returns a fresh copy of the existing defaults. Start
+// here when changing a subset of fields; SetServerOptions replaces the whole value.
+func DefaultServerOptions() ServerOptions { return runtime.DefaultHTTPOptions() }
 
 // New records the root declaration without running constructors or opening sockets.
 func New(root Module) *App {
-	return &App{root: root, middleware: adapter.Middleware{ErrorLogger: slog.Default()}}
+	return &App{root: root, serverOptions: DefaultServerOptions(), middleware: adapter.Middleware{ErrorLogger: slog.Default()}}
+}
+
+// SetServerOptions validates and copies all transport settings before Init or
+// Listen. Invalid/frozen configurations return errors without changing the app.
+// Zero/negative HTTP timeouts follow net/http.Server semantics, not defaults merging.
+func (a *App) SetServerOptions(options ServerOptions) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.frozen {
+		return ErrConfigurationFrozen
+	}
+	if err := options.Validate(); err != nil {
+		return err
+	}
+	a.serverOptions = options
+	return nil
+}
+
+// SetStopTimeout configures the shared HTTP drain/resource cleanup budget before
+// Init or Listen. Zero restores the default 15 seconds; negative values fail.
+// Close(ctx) still only bounds that caller's wait. The budget also supplies the
+// existing startup rollback reserve; it cannot interrupt blocked constructors.
+func (a *App) SetStopTimeout(timeout time.Duration) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.frozen {
+		return ErrConfigurationFrozen
+	}
+	if timeout < 0 {
+		return errors.New("nestix: stop timeout must not be negative")
+	}
+	a.stopTimeout = timeout
+	return nil
 }
 
 // SetErrorLogger configures HTTP fault diagnostics before Init or Listen.
@@ -295,9 +343,12 @@ func (a *App) prepare() (*runtime.Server, error) {
 		a.prepareErr = err
 		return nil, err
 	}
-	a.server = runtime.NewHTTP("", func() (http.Handler, error) {
+	if a.stopTimeout > 0 {
+		options = fx.Options(options, fx.StopTimeout(a.stopTimeout))
+	}
+	a.server = runtime.NewHTTPWithOptions("", func() (http.Handler, error) {
 		return adapter.BuildWithMapper(prefix, routes, mapper, mw)
-	}, options)
+	}, a.serverOptions, options)
 	return a.server, nil
 }
 

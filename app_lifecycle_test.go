@@ -3,6 +3,8 @@ package nestix
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/1111mp/nestix/appconfig"
+	"github.com/1111mp/nestix/internal/launch"
 	"github.com/1111mp/nestix/route"
 	"github.com/gin-gonic/gin"
 )
@@ -301,5 +304,175 @@ func TestApplicationConstructorPanicIsRetained(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatal("panicking constructor was retried")
+	}
+}
+
+func TestApplicationServerOptions(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	lifecycleAssembly(t, []NodeV1{{New: func() *struct{} { close(entered); <-release; return &struct{}{} }, Routes: func(any) []route.Route { return nil }}})
+	a, b := New(Module{}), New(Module{})
+	closeTestApp(t, a)
+	closeTestApp(t, b)
+	options := DefaultServerOptions()
+	if options.ReadHeaderTimeout != 5*time.Second || options.ReadTimeout != 0 || options.WriteTimeout != 0 || options.IdleTimeout != 0 || options.MaxHeaderBytes != 0 {
+		t.Fatal(options)
+	}
+	options.IdleTimeout = time.Minute
+	if err := a.SetServerOptions(options); err != nil {
+		t.Fatal(err)
+	}
+	options.IdleTimeout = time.Hour
+	if a.serverOptions.IdleTimeout != time.Minute || b.serverOptions != DefaultServerOptions() {
+		t.Fatal("configuration leaked")
+	}
+	invalid := ServerOptions{MaxHeaderBytes: -1}
+	if err := a.SetServerOptions(invalid); err == nil || a.serverOptions.IdleTimeout != time.Minute {
+		t.Fatal("invalid configuration changed app", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- a.Init(t.Context()) }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("constructor did not start")
+	}
+	if err := a.SetServerOptions(DefaultServerOptions()); !errors.Is(err, ErrConfigurationFrozen) {
+		t.Fatal("not frozen during Init", err)
+	}
+	if err := a.SetStopTimeout(time.Second); !errors.Is(err, ErrConfigurationFrozen) {
+		t.Fatal("stop budget not frozen during Init", err)
+	}
+	unblock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetServerOptions(DefaultServerOptions()); !errors.Is(err, ErrConfigurationFrozen) {
+		t.Fatal(err)
+	}
+	if err := b.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SetServerOptions(DefaultServerOptions()); !errors.Is(err, ErrConfigurationFrozen) {
+		t.Fatal(err)
+	}
+}
+
+func TestServerOptionsDoNotConfigureExternalServer(t *testing.T) {
+	lifecycleAssembly(t, []NodeV1{{New: func() *struct{} { return &struct{}{} }, Routes: func(any) []route.Route {
+		return []route.Route{route.Of("/probe", func(ctx context.Context, _ struct{}) (int, error) {
+			server, ok := ctx.Value(http.ServerContextKey).(*http.Server)
+			if !ok {
+				return 0, errors.New("missing external server")
+			}
+			return server.MaxHeaderBytes, nil
+		})}
+	}}})
+	a := New(Module{})
+	closeTestApp(t, a)
+	options := DefaultServerOptions()
+	options.MaxHeaderBytes = 128
+	if err := a.SetServerOptions(options); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Init(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := a.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(h)
+	server.Config.MaxHeaderBytes = 2048
+	server.Start()
+	defer server.Close()
+	resp, err := server.Client().Get(server.URL + "/probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || string(body) != "2048" || resp.StatusCode != 200 {
+		t.Fatal(string(body), err, resp.StatusCode)
+	}
+}
+
+func TestApplicationStopTimeoutConfiguration(t *testing.T) {
+	a, b := New(Module{}), New(Module{})
+	if err := a.SetStopTimeout(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetStopTimeout(-time.Second); err == nil || a.stopTimeout != time.Second {
+		t.Fatal("invalid budget changed configuration", err)
+	}
+	if b.stopTimeout != 0 {
+		t.Fatal("budget leaked between apps")
+	}
+	if err := a.SetStopTimeout(0); err != nil || a.stopTimeout != 0 {
+		t.Fatal("default not restored", err)
+	}
+	if err := a.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetStopTimeout(time.Second); !errors.Is(err, ErrConfigurationFrozen) {
+		t.Fatal(err)
+	}
+}
+
+type stopTimeoutBenchWriter struct{ header http.Header }
+
+func (w *stopTimeoutBenchWriter) Header() http.Header       { return w.header }
+func (*stopTimeoutBenchWriter) WriteHeader(int)             {}
+func (*stopTimeoutBenchWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+func BenchmarkApplicationStopTimeout(b *testing.B) {
+	b.Setenv(launch.Marker, "")
+	b.Setenv(launch.ReadyMarker, "")
+	old := assembly
+	b.Cleanup(func() { assembly = old })
+	assembly = []NodeV1{{New: func() *struct{} { return &struct{}{} }, Routes: func(any) []route.Route {
+		return []route.Route{route.Of("/probe", func(context.Context, struct{}) (string, error) { return "ok", nil })}
+	}}}
+	for _, mode := range []string{"Default", "Configured"} {
+		for _, parallel := range []bool{false, true} {
+			b.Run(fmt.Sprintf("%s/Parallel=%v", mode, parallel), func(b *testing.B) {
+				app := New(Module{})
+				if mode == "Configured" {
+					if err := app.SetStopTimeout(time.Minute); err != nil {
+						b.Fatal(err)
+					}
+				}
+				if err := app.Init(b.Context()); err != nil {
+					b.Fatal(err)
+				}
+				b.Cleanup(func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+					defer cancel()
+					if err := app.Close(ctx); err != nil {
+						b.Error(err)
+					}
+				})
+				handler, err := app.Handler()
+				if err != nil {
+					b.Fatal(err)
+				}
+				run := func(step func() bool) {
+					req := httptest.NewRequest("GET", "/probe", nil)
+					w := &stopTimeoutBenchWriter{header: make(http.Header)}
+					for step() {
+						clear(w.header)
+						handler.ServeHTTP(w, req)
+					}
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				if parallel {
+					b.RunParallel(func(pb *testing.PB) { run(pb.Next) })
+					return
+				}
+				run(b.Loop)
+			})
+		}
 	}
 }

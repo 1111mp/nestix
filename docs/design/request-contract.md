@@ -68,15 +68,23 @@ Filter decline 只决定是否继续匹配，不把 Filter 变成后置 middlewa
 | LC-02 | 应用图只初始化一次，监听最多一次。启动失败保留错误并回滚；正常停止先排空 HTTP，再停止业务资源。 |
 | LC-03 | 并发 Init 共享第一次尝试，其他等待者取消不改变该尝试。Handler 仅在初始化成功且尚未关闭时可取得。 |
 | LC-04 | 并发 Close 共享清理，当前等待者取消不会遗弃资源。关闭与初始化交错时取消启动、不再监听；关闭后不重启实例。 |
-| LC-05 | 初始化开始时冻结独立配置快照；之后修改配置明确 panic，不部分更新已注册的路由。 |
+| LC-05 | 初始化开始时冻结独立配置快照；旧 void 配置入口修改时明确 panic，可失败配置入口返回冻结错误，不部分更新已注册的路由。 |
 
 Listen 与公开 Init/Handler/Close 共用生命周期内核。自有 HTTP server 由 http.Server.Shutdown 停止监听、关闭空闲连接并等待活跃请求完成；框架不额外计数请求。Close 的 context 限制当前等待，共享清理使用应用停止预算；成功 Init 的 context 取消不等于应用被关闭。
+
+SetStopTimeout 在初始化前配置共享停止阶段预算；正数替换、零恢复默认15秒、负数拒绝，冻结后返回 ErrConfigurationFrozen。直接复用 Fx.StopTimeout，不改写运行时停机流程或请求处理链。预算从初始化/监听协调后开始用于 HTTP 排空和资源停止，现有清理预留和启动回滚预留保持原算法。它不是整个 Init/Close 的硬时限，也不发现任意 Provider.Close。调用者 Close(ctx) 的等待限制和外部 Server 所有权保持不变。
 
 正常排空后才执行已注册的资源停止 hooks。超时后取消自有服务的 BaseContext 并强制关闭连接，随后在剩余预算内尽力清理资源、返回错误；不保证业务 Handler 已退出。WebSocket 等被接管连接需要持有者单独管理。
 
 外部 HTTP server 的所有者须先停止接收并排空，再调用 App.Close；测试直接调用 ServeHTTP 时也须先等待返回。Handler 保留调用者原请求与 context，不关联应用取消。关闭后不能重新取得 Handler；此前取得的 Handler 不会被撤销，也不承诺自动返回 503，调用方必须停止使用。
 
 构造器和 hooks 不得同步关闭自身应用；hook context 的自重入会明确返回错误。生成 assembly 仍是进程级声明图，不能通过传入任意 root 在运行时重新解析另一份模块图。实际用法见[应用生命周期指南](../guides/application-lifecycle.md)。
+
+### 自有 HTTP Server 配置
+
+ServerOptions 仅配置 Listen/ListenContext 拥有的 net/http.Server，五个传输字段按值复制并在初始化开始时冻结。默认维持 ReadHeaderTimeout=5秒，其余字段为零。SetServerOptions 完整替换，不按零值合并；DefaultServerOptions 返回独立默认值。HTTP 超时的零值继承及负值禁用沿用标准库语义，MaxHeaderBytes 负值在配置入口拒绝；冻结后返回 ErrConfigurationFrozen，不改变已有配置。
+
+参数在构建 Server 时一次性赋值，不新增框架层请求 wrapper、Scope、timer、计数或锁；配置启用的连接 deadline 由 net/http 管理，不等于业务 context deadline。Handler、BaseContext 及关闭流程继续由框架管理。外部 Server 不受此配置影响。socket 层错误可能早于 Handler，不保证经过 Filter。实际用法见[HTTP Server 配置](../guides/http-server.md)。
 
 ## 设计取舍
 
