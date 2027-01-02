@@ -173,6 +173,9 @@ func TestApplicationStopTimeout(t *testing.T) {
 					io.WriteString(c.Writer, "done")
 				case <-c.Request.Context().Done():
 					close(canceled)
+					// Keep the response unfinished until forced connection closure
+					// is observed; cancellation alone must not complete the body.
+					<-release
 				}
 				c.Abort()
 			})
@@ -261,6 +264,7 @@ func TestApplicationStopTimeout(t *testing.T) {
 					t.Fatal("unexpected forced-close response", string(body), err)
 				}
 			}
+			unblock()
 			select {
 			case <-exited:
 			case <-wait.Done():
