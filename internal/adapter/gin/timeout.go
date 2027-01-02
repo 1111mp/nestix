@@ -134,7 +134,7 @@ func requestTimeoutEndpoint(r route.Route, chain []route.Interceptor, mapper fun
 			if r.BeginScope != nil {
 				res.ctx, binding.releaseScope = r.BeginScope(res.ctx)
 			}
-			res.ctx, res.out, res.err, res.panicked = execute(res.ctx, diagnostic, r.Guards, run, true, len(chain) != 0, logger)
+			res.ctx, res.out, res.err, res.panicked = execute(res.ctx, diagnostic, r.Guards, run, true, trackContext, logger)
 			return res
 		}()
 		select {
