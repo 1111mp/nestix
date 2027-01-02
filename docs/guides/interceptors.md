@@ -166,6 +166,8 @@ func deadline(ctx context.Context, next route.Next) (any, error) {
 
 在已有拦截器文件中导入 `time`，再通过 `app.UseInterceptorsFor("GET", "/hello/:name", deadline)` 注册。Controller 和 Service 继续使用接收的 ctx 调用支持取消的数据库或 HTTP 客户端。超时只通知取消，不强制中止业务，也不自动提前返回超时响应。
 
+如果需要到期后立即结束等待并返回完整的 408 响应，使用 [`SetRequestTimeout` 或 `SetRequestTimeoutFor`](request-timeout.md)。它们是框架请求执行配置；上面的普通 Interceptor 示例仍只提供协作式取消。
+
 追踪信息可以用私有 key 传递，后续组件读取同一 key：
 
 ```go

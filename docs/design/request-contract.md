@@ -1,6 +1,6 @@
 # ADR-001：请求执行与应用生命周期
 
-状态：已采纳。适用于当前 HTTP 同步请求模型。
+状态：已采纳。默认使用 HTTP 同步请求模型；可选请求超时的执行所有权见下文。
 
 ## 背景与决策
 
@@ -34,7 +34,19 @@ Nestix 使用编译期模块图、生成的类型化调用和 Fx 单例生命周
 
 Next 的可变参数只接受零或一个 context；nil（含 typed nil）或多个参数返回可由 errors.Is 判断的 route.ErrInvalidNextContext，不消耗下游执行机会。首次执行前还检查 context 是否保留当前 HTTP request 身份，拒绝 Background 或其他请求的 context；这不能证明自定义 context 保留了所有 Scope 和父取消关系。应始终从传入的 ctx 派生。后续合法调用只重放首次结果，不切换 context；参数数量与 nil 检查仍然执行。
 
-派生 context 传给后续 Interceptor、Pipe、Controller 和首次解析的请求工厂。原始 request.Context() 不变。下游错误或 panic 传播给 Filter 时保留诊断 context；成功下游返回后恢复当前层的诊断位置，因此外层自行失败使用外层 context。错误被重新包装时保留仍在传播的下游诊断位置，不尝试推断错误的业务来源。Filter 执行时其中的事务可能已完成、span 已结束，deadline 也可能已取消。诊断引用在响应处理结束时解除。取消通过 ctx 合作传播，框架不强制终止忽略取消的业务代码，也不自动指定超时响应。
+派生 context 传给后续 Interceptor、Pipe、Controller 和首次解析的请求工厂。原始 request.Context() 不变。下游错误或 panic 传播给 Filter 时保留诊断 context；成功下游返回后恢复当前层的诊断位置，因此外层自行失败使用外层 context。错误被重新包装时保留仍在传播的下游诊断位置，不尝试推断错误的业务来源。Filter 执行时其中的事务可能已完成、span 已结束，deadline 也可能已取消。诊断引用在响应处理结束时解除。单独通过 next(ctx) 派生的取消采用合作传播，框架不强制终止忽略取消的业务代码，也不自动指定超时响应；显式配置的请求超时见下节。
+
+### 可选业务请求超时
+
+SetRequestTimeout 设置默认业务预算，SetRequestTimeoutFor 按精确方法与无前缀模板覆盖；零禁用、负数拒绝、配置冻结后返回错误，未知模板在初始化时失败。只有实际启用的 endpoint 使用独立执行，未启用 endpoint 不增加 timer 或 goroutine；超时配置不添加 HTTP Handler wrapper。
+
+超时执行保留 RC-01/02/03/06 的顺序、惰性与单次 Next 语义。无正文输入的 URI/query 绑定在业务执行中使用私有快照；正文绑定在 HTTP goroutine 上按原位置完成，业务等待交接后再执行 Pipe/校验/Controller，网络正文读取不被业务 deadline 中断。正文请求与完成结果共享通道，正文回复通道按需分配；HTTP 绑定期间业务暂停，临时 Writer/Body 在回复前恢复，业务不能并发访问真实 Writer。业务使用请求快照（Header、URL 等独立复制），其 Body 在业务代码中为 NoBody，context 带有请求 deadline。这是启用超时时对 RC-05 的显式补充；默认请求身份保持不变。
+
+业务完成后把响应处理和 Scope 清理所有权交给 HTTP goroutine，Filter/mapper/编码保持既有策略，均不被业务预算中断。到期则取消业务 context，在 HTTP goroutine 上直接返回 408 REQUEST_TIMEOUT，不进入 Filter/mapper，不等待业务结束。父级 deadline 到期同样返回 408；父级取消结束等待而不写超时 JSON。未到框架 deadline 时的业务 error 不被重分类。
+
+响应提前结束后，RC-04 的 Scope 释放点延至业务退出；迟到返回值丢弃，panic 恢复并记录，普通迟到故障只作诊断。Next 在业务执行 goroutine 内仍同步，组件不得自行跨 goroutine 共享可变请求状态。正常请求的 Scope 仍覆盖 Filter/响应编码。
+
+不为分离的业务执行新增计数、关闭标记、登记锁或停机等待。Close 沿用 net/http 的 HTTP 排空与资源停止顺序，不等待已提前结束 HTTP 请求的业务；共享资源可能在其退出前关闭。业务负责响应取消、清理和共享资源的使用协调，Scope 缓存有效不等于所引用资源仍可用。没有针对旧 Handler 的额外关闭后 503 保证，调用方仍须先停止使用 Handler。
 
 ### 实例和资源所有权
 
@@ -57,6 +69,8 @@ Filter decline 只决定是否继续匹配，不把 Filter 变成后置 middlewa
 ### HTTP 故障诊断
 
 应用默认使用 New 时捕获的 slog.Default，SetErrorLogger 在配置冻结前替换或关闭。故障诊断与客户端安全错误分离：panic、编码/写出失败以及无人映射的内部错误保留内部原因，普通已处理业务错误和 404 不自动记录。panic 堆栈仅在 Error 级别启用后采集；不自动采集正文、凭据、headers 或完整 query。status_at_fault 表示捕获时状态，不承诺最终状态或客户端完成。
+
+超时业务执行不持有真实响应 Writer，其故障记录使用 status_at_fault=0、committed=false 表示该执行边界无法读取响应状态，不能据此推断客户端尚未收到 408。
 
 仅记录既有捕获边界，不为细分阶段新增请求状态或 Scope。日志同步执行，Handler 自身 panic 不改变响应且不递归报告。相同故障不跨边界重复报告；Filter/mapper 随后产生的独立故障可另记。该能力不引入统一 observer、请求完成事件或异步日志队列；开发监督访问日志独立，生产与开发使用相同故障语义。
 

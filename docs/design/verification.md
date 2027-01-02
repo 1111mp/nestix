@@ -110,3 +110,9 @@ HTTP Server 配置用 `TestHTTPOptions`、`TestServerTransportOptions` 和已配
 `BenchmarkHTTPServerOptions` 比较 Native/Nestix、Default/Configured 的真实 TCP 串行/并行；使用相同 Handler、BaseContext 和连接复用参数，Native 不使用 httptest.Server 的 ConnState 跟踪。`BenchmarkHTTPHandler` 继续检查真实框架 Handler 路径的前后分配。必须将默认配置的框架变化与主动启用 net/http deadline 的成本分开，TCP 客户端/服务端同机数据也不能视为生产 p99。
 
 停止预算配置以 `TestApplicationStopTimeout` 通过公开入口和真实 TCP 验证强制关闭、客户端截断与短 Close 等待后的正常排空；配置校验、实例隔离、恢复默认和初始化期间冻结补入既有测试。启动回滚另验证父 deadline 与默认/自定义 StopTimeout 组合，确保回滚预留没有继承过期的父 context。`BenchmarkApplicationStopTimeout` 比较默认/配置预算后的真实 App.Handler，基线与候选交替并反转顺序运行，不混入停机耗时。
+
+请求超时用 `BenchmarkRequestTimeout` 对比 Disabled、Enabled、Exempt 的串行/并行路径，Exempt 保留另一条已启用路由以覆盖全局超时与单路由豁免的混合配置。另用原 `BenchmarkInterceptorChain` 检查未启用路径前后分配。记录请求与 Writer 在计时外创建/复用，不包含 TCP、真实业务和 payload 分配。
+
+`BenchmarkRequestTimeoutBinding` 增加 URI/query、JSON、form 的开关对照，读入源和响应 Writer 在计时外创建，并在每次请求前重置读入位置。优化前源码通过临时 overlay 重放同一份基准，分别报告正常请求和启用超时的收益。不能仅凭空 DTO 的通道优化结果宣称正文接口有同等耗时收益。当前实现没有超时执行登记锁/计数，不能将其描述为仅用原子操作替换了锁。
+
+正确性使用真实 HTTP 客户端验证：业务被同步点阻塞时，客户端已经读到完整 408，而非只调用过写响应函数。覆盖 deadline 到达、客户端取消、较早父 deadline、业务自行返回 DeadlineExceeded、Interceptor 较短 deadline、迟到结果/panic、绑定 panic 重放、跨请求污染与 Scope 保留/释放。停机另验证 HTTP 提前返回后 Close 不等待业务、可以先停止资源，但不提前释放 Scope；业务退出后缓存才清理。并发过载、资源回落和长期 heap/GC 验证留到 P7，不将短时功能测试当作压力验收。

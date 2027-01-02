@@ -61,6 +61,8 @@ ReadHeaderTimeout 控制请求头读取；ReadTimeout 包含正文读取。Write
 
 这些限制由 net/http 执行。请求头过大或读取失败可能发生在进入 Handler 之前，不保证经过 Nestix Filter 或返回框架 JSON 格式。响应已经提交后的写失败也不能重写为另一份错误 JSON。
 
+需要业务执行到期后返回 408，并通过 context 通知 Controller/Service 取消时，另行使用 [`SetRequestTimeout` 和 `SetRequestTimeoutFor`](request-timeout.md)。它们适用于自有和外部 HTTP Server，不会替代正文读取和响应写出时限。
+
 MaxHeaderBytes 限制请求行和 headers，不限制正文；JSON/form 正文限制仍使用 [SetBodyLimit](binding.md)。
 
 ## 外部 HTTP Server

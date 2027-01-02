@@ -138,6 +138,43 @@ func (a *App) SetStopTimeout(timeout time.Duration) error {
 	return nil
 }
 
+// SetRequestTimeout limits matched endpoint execution before response handling.
+// Zero disables the default; negative values fail. Configure before Init/Listen.
+// Expiry sends 408 REQUEST_TIMEOUT and cancels the business context, but does
+// not forcibly stop business code. Middleware, body I/O and response handling
+// are not interrupted. Enabled routes use request snapshots and framework DTO
+// binding, not direct Request.Body access. See docs/guides/request-timeout.md.
+func (a *App) SetRequestTimeout(timeout time.Duration) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.frozen {
+		return ErrConfigurationFrozen
+	}
+	if timeout < 0 {
+		return errors.New("nestix: request timeout must not be negative")
+	}
+	a.middleware.RequestTimeout = timeout
+	return nil
+}
+
+// SetRequestTimeoutFor overrides the default for an exact method and template
+// without the global prefix. Zero exempts the route. Unknown routes fail Init.
+func (a *App) SetRequestTimeoutFor(method, path string, timeout time.Duration) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.frozen {
+		return ErrConfigurationFrozen
+	}
+	if timeout < 0 {
+		return errors.New("nestix: request timeout must not be negative")
+	}
+	if a.middleware.RouteTimeouts == nil {
+		a.middleware.RouteTimeouts = make(map[adapter.Endpoint]time.Duration)
+	}
+	a.middleware.RouteTimeouts[adapter.Endpoint{Method: method, Path: path}] = timeout
+	return nil
+}
+
 // SetErrorLogger configures HTTP fault diagnostics before Init or Listen.
 // New captures slog.Default(); nil disables diagnostics. Client responses and
 // Filter matching are unchanged. Handlers run synchronously and may be concurrent.
@@ -267,9 +304,10 @@ func (a *App) Handler() (http.Handler, error) {
 
 // Close drains the owned HTTP server and stops resources once. External servers
 // and direct Handler calls must finish first. ctx bounds this caller's
-// wait; shared cleanup continues under the application stop budget. Close
-// before Init prevents later initialization. Constructors/lifecycle hooks must
-// not synchronously close their own App; hooks using their supplied
+// wait; shared cleanup continues under the application stop budget. Close does
+// not wait for business executions that outlive their HTTP requests.
+// Close before Init prevents later initialization. Constructors/lifecycle hooks
+// must not synchronously close their own App; hooks using their supplied
 // context receive an error rather than waiting on themselves.
 func (a *App) Close(ctx context.Context) error {
 	a.mu.Lock()
@@ -371,6 +409,7 @@ func (a *App) configure(change func()) {
 }
 
 func cloneMiddleware(m adapter.Middleware) adapter.Middleware {
+	m.RouteTimeouts = maps.Clone(m.RouteTimeouts)
 	m.Guards = slices.Clone(m.Guards)
 	m.Filters = slices.Clone(m.Filters)
 	m.Interceptors = slices.Clone(m.Interceptors)

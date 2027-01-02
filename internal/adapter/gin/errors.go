@@ -44,12 +44,20 @@ func logFailure(logger *slog.Logger, c *gin.Context, boundary string, cause any,
 	if !logger.Enabled(ctx, slog.LevelError) {
 		return
 	}
+	status, committed, pattern := 0, false, c.FullPath()
+	if c.Writer != nil {
+		status, committed = c.Writer.Status(), c.Writer.Written()
+	} else {
+		// Timeout workers only own a request snapshot, never a live writer.
+		// Zero means the response status is unavailable at this boundary.
+		pattern = c.Request.Pattern
+	}
 	attrs := []slog.Attr{
 		slog.String("boundary", boundary),
 		slog.String("method", c.Request.Method),
-		slog.String("pattern", c.FullPath()),
-		slog.Int("status_at_fault", c.Writer.Status()),
-		slog.Bool("committed", c.Writer.Written()),
+		slog.String("pattern", pattern),
+		slog.Int("status_at_fault", status),
+		slog.Bool("committed", committed),
 		slog.Bool("panic", panicked),
 		slog.Any("cause", cause),
 	}

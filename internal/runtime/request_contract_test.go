@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	adapter "github.com/1111mp/nestix/internal/adapter/gin"
 	"github.com/1111mp/nestix/route"
@@ -96,6 +97,12 @@ func (w contractWriter) Write(p []byte) (int, error) {
 // Preserve lazy construction and the endpoint scope boundary while the
 // lifecycle and interceptor APIs evolve. See docs/design/request-contract.md.
 func TestRequestContractLazyConstructionAndRelease(t *testing.T) {
+	for _, timeout := range []time.Duration{0, time.Second} {
+		t.Run(timeout.String(), func(t *testing.T) { testRequestContractLazyConstructionAndRelease(t, timeout) })
+	}
+}
+
+func testRequestContractLazyConstructionAndRelease(t *testing.T, timeout time.Duration) {
 	for _, tc := range []struct {
 		name, body, response                string
 		status, inputs, constructs, filters int
@@ -199,7 +206,7 @@ func TestRequestContractLazyConstructionAndRelease(t *testing.T) {
 				t.Fatal("request factory ran during assembly")
 			}
 			postMiddleware := false
-			h, err := adapter.BuildWithMapper("", routes, nil, adapter.Middleware{Global: gin.HandlersChain{func(c *gin.Context) {
+			h, err := adapter.BuildWithMapper("", routes, nil, adapter.Middleware{RequestTimeout: timeout, Global: gin.HandlersChain{func(c *gin.Context) {
 				c.Next()
 				postMiddleware = true
 				if factoryContext != nil {

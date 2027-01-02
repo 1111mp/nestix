@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/1111mp/nestix/internal/launch"
 	"github.com/1111mp/nestix/route"
@@ -30,6 +31,8 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 
 type Endpoint struct{ Method, Path string }
 type Middleware struct {
+	RequestTimeout    time.Duration
+	RouteTimeouts     map[Endpoint]time.Duration
 	ErrorLogger       *slog.Logger
 	BodyLimit         int64
 	Interceptors      []route.Interceptor
@@ -50,6 +53,14 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	}
 	if mw.BodyLimit == 0 {
 		mw.BodyLimit = 1 << 20
+	}
+	if mw.RequestTimeout < 0 {
+		return nil, errors.New("request timeout must not be negative")
+	}
+	for _, timeout := range mw.RouteTimeouts {
+		if timeout < 0 {
+			return nil, errors.New("request timeout must not be negative")
+		}
 	}
 	hasMiddleware := len(mw.Global) > 0
 	if !hasMiddleware {
@@ -95,6 +106,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	engine.NoRoute(notFoundHandler(outerFilters, mw.ErrorLogger))
 	pending := maps.Clone(mw.Routes)
 	pendingInterceptors := maps.Clone(mw.RouteInterceptors)
+	pendingTimeouts := maps.Clone(mw.RouteTimeouts)
 	group := engine.Group(prefix)
 	for _, r := range routes {
 		method, path, ok := strings.Cut(r.Path, " ")
@@ -118,7 +130,12 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		key := Endpoint{method, path}
 		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
-		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit, hasMiddleware && len(outerFilters) > 0, mw.ErrorLogger); err != nil {
+		timeout := mw.RequestTimeout
+		if override, ok := pendingTimeouts[key]; ok {
+			timeout = override
+		}
+		delete(pendingTimeouts, key)
+		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit, hasMiddleware && len(outerFilters) > 0, mw.ErrorLogger, timeout); err != nil {
 			return nil, err
 		}
 		delete(pending, key)
@@ -130,6 +147,9 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		return nil, err
 	}
 	if err := checkRoutes("interceptor", pendingInterceptors); err != nil {
+		return nil, err
+	}
+	if err := checkRoutes("request timeout", pendingTimeouts); err != nil {
 		return nil, err
 	}
 	if skippedFilters > 0 {
@@ -276,7 +296,7 @@ func nilComponent(component any) bool {
 	return false
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator, bodyLimit int64, protectMiddleware bool, logger *slog.Logger) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator, bodyLimit int64, protectMiddleware bool, logger *slog.Logger, timeout time.Duration) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -380,6 +400,9 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			resetResponseContentHeaders(c)
 			dispatchEndpointError(ctx, c, r.Filters, nil, encodingErr, true, logger)
 		}
+	}
+	if timeout > 0 {
+		endpoint = requestTimeoutEndpoint(r, chain, mapper, validator, bodyLimit, logger, timeout)
 	}
 	if protectMiddleware {
 		body := endpoint
