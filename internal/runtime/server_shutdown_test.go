@@ -7,7 +7,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,7 +67,11 @@ func startParityServer(t *testing.T, kind string, h http.Handler, budget time.Du
 		return parityServer{ln.Addr().String(), shutting, closeServer, stopped, func() {}}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	s := New("127.0.0.1:0", h, fx.StopTimeout(budget), fx.Invoke(func(lc fx.Lifecycle) { lc.Append(fx.StopHook(func() { markStopped() })) }))
+	options := DefaultHTTPOptions()
+	if kind == "NestixConfigured" {
+		options = HTTPOptions{ReadHeaderTimeout: time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 100 * time.Millisecond, MaxHeaderBytes: 64 << 10}
+	}
+	s := NewHTTPWithOptions("127.0.0.1:0", func() (http.Handler, error) { return h, nil }, options, fx.StopTimeout(budget), fx.Invoke(func(lc fx.Lifecycle) { lc.Append(fx.StopHook(func() { markStopped() })) }))
 	if err := s.Init(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +117,7 @@ func parityAwait(t *testing.T, ch <-chan struct{}) {
 }
 
 func TestServerShutdownParity(t *testing.T) {
-	for _, kind := range []string{"Gin", "Nestix"} {
+	for _, kind := range []string{"Gin", "Nestix", "NestixConfigured"} {
 		for _, scenario := range []string{"Graceful", "Deadline", "UnreadBody"} {
 			force := scenario != "Graceful"
 			name := scenario
@@ -244,4 +250,187 @@ func TestServerShutdownParity(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestServerTransportOptions(t *testing.T) {
+	const limit = 80 * time.Millisecond
+	awaitError := func(t *testing.T, ch <-chan error) error {
+		t.Helper()
+		select {
+		case err := <-ch:
+			return err
+		case <-time.After(3 * time.Second):
+			t.Fatal("operation did not finish")
+			return nil
+		}
+	}
+	timeout := func(t *testing.T, err error) {
+		t.Helper()
+		var e net.Error
+		if !errors.As(err, &e) || !e.Timeout() {
+			t.Fatalf("expected timeout, got %v", err)
+		}
+	}
+	for _, inherit := range []bool{false, true} {
+		name := "header"
+		if inherit {
+			name = "header-inherit"
+		}
+		t.Run(name, func(t *testing.T) {
+			var hits atomic.Int32
+			options := DefaultHTTPOptions()
+			options.ReadHeaderTimeout = limit
+			if inherit {
+				options.ReadHeaderTimeout = 0
+				options.ReadTimeout = limit
+			}
+			p := startTCPWithOptions(t, func(w http.ResponseWriter, _ *http.Request) { hits.Add(1); w.WriteHeader(204) }, options)
+			c, r := p.dial(t)
+			c.SetReadDeadline(time.Now().Add(3 * time.Second))
+			sendTCP(t, c, "GET / HTTP/1.1\r\nHost: loc")
+			if _, err := r.ReadByte(); err == nil {
+				t.Fatal("header not terminated")
+			} else {
+				var e net.Error
+				if errors.As(err, &e) && e.Timeout() {
+					t.Fatal("client deadline instead of server timeout", err)
+				}
+			}
+			if hits.Load() != 0 {
+				t.Fatal("partial headers reached handler")
+			}
+		})
+	}
+	t.Run("header-disabled", func(t *testing.T) {
+		options := DefaultHTTPOptions()
+		options.ReadHeaderTimeout = -1
+		p := startTCPWithOptions(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }, options)
+		c, r := p.dial(t)
+		sendTCP(t, c, "GET / HTTP/1.1\r\nHost: loc")
+		c.SetReadDeadline(time.Now().Add(2 * limit))
+		_, err := r.ReadByte()
+		timeout(t, err)
+		c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		sendTCP(t, c, "al\r\n\r\n")
+		expectTCP(t, r, 204, "")
+	})
+	t.Run("body", func(t *testing.T) {
+		options := DefaultHTTPOptions()
+		options.ReadTimeout = limit
+		finished := make(chan error, 1)
+		p := startTCPWithOptions(t, func(w http.ResponseWriter, r *http.Request) {
+			_, err := io.Copy(io.Discard, r.Body)
+			finished <- err
+			w.WriteHeader(204)
+		}, options)
+		c, _ := p.dial(t)
+		sendTCP(t, c, "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 2\r\n\r\na")
+		timeout(t, awaitError(t, finished))
+	})
+	t.Run("body-not-header-deadline", func(t *testing.T) {
+		options := DefaultHTTPOptions()
+		options.ReadHeaderTimeout = limit
+		finished := make(chan error, 1)
+		p := startTCPWithOptions(t, func(w http.ResponseWriter, r *http.Request) {
+			_, err := io.Copy(io.Discard, r.Body)
+			finished <- err
+			w.WriteHeader(204)
+		}, options)
+		c, r := p.dial(t)
+		sendTCP(t, c, "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 2\r\n\r\na")
+		select {
+		case err := <-finished:
+			t.Fatalf("body inherited header timeout: %v", err)
+		case <-time.After(2 * limit):
+		}
+		sendTCP(t, c, "b")
+		if err := awaitError(t, finished); err != nil {
+			t.Fatal(err)
+		}
+		expectTCP(t, r, 204, "")
+	})
+	for _, mode := range []string{"idle", "idle-inherit", "idle-disabled"} {
+		t.Run(mode, func(t *testing.T) {
+			options := DefaultHTTPOptions()
+			options.IdleTimeout = limit
+			if mode == "idle-inherit" {
+				options.IdleTimeout = 0
+				options.ReadTimeout = limit
+			}
+			if mode == "idle-disabled" {
+				options.IdleTimeout = -1
+				options.ReadTimeout = limit
+			}
+			p := startTCPWithOptions(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }, options)
+			c, r := p.dial(t)
+			sendTCP(t, c, getTCP)
+			expectTCP(t, r, 204, "")
+			if mode == "idle-disabled" {
+				c.SetReadDeadline(time.Now().Add(2 * limit))
+				_, err := r.ReadByte()
+				timeout(t, err)
+				c.SetReadDeadline(time.Now().Add(3 * time.Second))
+				sendTCP(t, c, getTCP)
+				expectTCP(t, r, 204, "")
+				return
+			}
+			c.SetReadDeadline(time.Now().Add(3 * time.Second))
+			_, err := r.ReadByte()
+			if !errors.Is(err, io.EOF) {
+				t.Fatalf("idle connection stayed open: %v", err)
+			}
+		})
+	}
+	t.Run("header-size-not-body-size", func(t *testing.T) {
+		options := DefaultHTTPOptions()
+		options.MaxHeaderBytes = 128
+		var hits atomic.Int32
+		p := startTCPWithOptions(t, func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			_, err := io.Copy(io.Discard, r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(204)
+		}, options)
+		c, r := p.dial(t)
+		sendTCP(t, c, "GET / HTTP/1.1\r\nHost: local\r\nX-Large: "+strings.Repeat("a", 8192)+"\r\n\r\n")
+		body := responseTCP(t, r, 431)
+		io.Copy(io.Discard, body)
+		body.Close()
+		if hits.Load() != 0 {
+			t.Fatal("oversized headers entered handler")
+		}
+		c, r = p.dial(t)
+		sendTCP(t, c, "POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 8192\r\n\r\n"+strings.Repeat("a", 8192))
+		expectTCP(t, r, 204, "")
+		if hits.Load() != 1 {
+			t.Fatal("header limit affected body")
+		}
+	})
+	t.Run("write-is-not-business-deadline", func(t *testing.T) {
+		options := DefaultHTTPOptions()
+		options.WriteTimeout = limit
+		entered, release := make(chan struct{}), make(chan struct{})
+		finish := sync.OnceFunc(func() { close(release) })
+		defer finish()
+		finished := make(chan error, 1)
+		p := startTCPWithOptions(t, func(w http.ResponseWriter, r *http.Request) {
+			close(entered)
+			<-release
+			if err := r.Context().Err(); err != nil {
+				t.Error("write deadline canceled business", err)
+			}
+			_, err := io.WriteString(w, strings.Repeat("a", 64<<10))
+			finished <- err
+		}, options)
+		c, r := p.dial(t)
+		sendTCP(t, c, getTCP)
+		parityAwait(t, entered)
+		c.SetReadDeadline(time.Now().Add(2 * limit))
+		_, err := r.ReadByte()
+		timeout(t, err)
+		finish()
+		timeout(t, awaitError(t, finished))
+	})
 }

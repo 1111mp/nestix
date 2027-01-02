@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -223,5 +224,125 @@ func TestDevShutdownClosesPreconnectAndDrainsRequest(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("shutdown timeout")
+	}
+}
+
+func TestHTTPOptions(t *testing.T) {
+	for _, options := range []HTTPOptions{DefaultHTTPOptions(), {}, {ReadHeaderTimeout: -1, ReadTimeout: 2 * time.Second, WriteTimeout: -1, IdleTimeout: -1, MaxHeaderBytes: 2048}} {
+		s := NewHTTPWithOptions("", func() (http.Handler, error) { return http.NotFoundHandler(), nil }, options)
+		if err := s.Init(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if s.http.ReadHeaderTimeout != options.ReadHeaderTimeout || s.http.ReadTimeout != options.ReadTimeout || s.http.WriteTimeout != options.WriteTimeout || s.http.IdleTimeout != options.IdleTimeout || s.http.MaxHeaderBytes != options.MaxHeaderBytes {
+			t.Fatal("options not applied", options)
+		}
+		if s.http.Handler == nil || s.http.BaseContext == nil {
+			t.Fatal("framework ownership lost")
+		}
+		if err := s.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	built := false
+	s := NewHTTPWithOptions("", func() (http.Handler, error) { built = true; return http.NotFoundHandler(), nil }, HTTPOptions{MaxHeaderBytes: -1}, fx.Invoke(func() { t.Error("constructed invalid app") }))
+	if err := s.Init(t.Context()); err == nil || built {
+		t.Fatal("invalid options reached construction", err)
+	}
+	if err := s.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Compare identical transport settings without httptest.Server's ConnState
+// tracking. BenchmarkHTTPHandler separately measures the framework Handler.
+func BenchmarkHTTPServerOptions(b *testing.B) {
+	b.Setenv(launch.Marker, "")
+	b.Setenv(launch.ReadyMarker, "")
+	for _, mode := range []string{"Default", "Configured"} {
+		for _, kind := range []string{"Native", "Nestix"} {
+			for _, parallel := range []bool{false, true} {
+				b.Run(fmt.Sprintf("%s/%s/Parallel=%v", mode, kind, parallel), func(b *testing.B) {
+					options := DefaultHTTPOptions()
+					if mode == "Configured" {
+						options = HTTPOptions{ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 64 << 10}
+					}
+					handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+					address := ""
+					if kind == "Nestix" {
+						server := NewHTTPWithOptions("127.0.0.1:0", func() (http.Handler, error) { return handler, nil }, options)
+						done := make(chan error, 1)
+						go func() { done <- server.Run(b.Context()) }()
+						select {
+						case addr := <-server.listening:
+							address = addr.String()
+						case err := <-done:
+							b.Fatal(err)
+						case <-time.After(5 * time.Second):
+							b.Fatal("listen timeout")
+						}
+						b.Cleanup(func() {
+							ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+							defer cancel()
+							if err := server.Close(ctx); err != nil {
+								b.Error(err)
+							}
+							if err := <-done; err != nil {
+								b.Error(err)
+							}
+						})
+					} else {
+						base, cancel := context.WithCancel(context.Background())
+						server := &http.Server{Handler: handler, ReadHeaderTimeout: options.ReadHeaderTimeout, ReadTimeout: options.ReadTimeout, WriteTimeout: options.WriteTimeout, IdleTimeout: options.IdleTimeout, MaxHeaderBytes: options.MaxHeaderBytes, BaseContext: func(net.Listener) context.Context { return base }}
+						listener, err := net.Listen("tcp", "127.0.0.1:0")
+						if err != nil {
+							cancel()
+							b.Fatal(err)
+						}
+						address = listener.Addr().String()
+						done := make(chan error, 1)
+						go func() { done <- server.Serve(listener) }()
+						b.Cleanup(func() {
+							ctx, finish := context.WithTimeout(context.Background(), 3*time.Second)
+							defer finish()
+							defer cancel()
+							if err := server.Shutdown(ctx); err != nil {
+								server.Close()
+								b.Error(err)
+							}
+							if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
+								b.Error(err)
+							}
+						})
+					}
+					transport := &http.Transport{MaxIdleConns: 128, MaxIdleConnsPerHost: 128, DisableCompression: true}
+					b.Cleanup(transport.CloseIdleConnections)
+					client := &http.Client{Transport: transport}
+					run := func(step func() bool) {
+						request, err := http.NewRequest("GET", "http://"+address+"/probe", nil)
+						if err != nil {
+							b.Fatal(err)
+						}
+						for step() {
+							response, err := client.Do(request)
+							if err != nil {
+								b.Fatal(err)
+							}
+							io.Copy(io.Discard, response.Body)
+							response.Body.Close()
+							if response.StatusCode != 204 {
+								b.Fatal(response.StatusCode)
+							}
+						}
+					}
+					b.ReportAllocs()
+					b.ResetTimer()
+					if parallel {
+						b.RunParallel(func(pb *testing.PB) { run(pb.Next) })
+						return
+					}
+					run(b.Loop)
+				})
+			}
+		}
 	}
 }

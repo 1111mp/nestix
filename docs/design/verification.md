@@ -104,3 +104,7 @@ BenchmarkHTTPHandler 对照同一 endpoint 的 Adapter 和初始化后的应用 
 未知路径分派通过 `BenchmarkNotFound` 单独测量无 Filter 与普通全局 Filter、串行与并行场景；用 `BenchmarkMiddlewareRecovery` 同时检查匹配成功的请求不受 NoRoute 改动影响。对比默认纯文本与 JSON 404 时必须说明响应格式不同，不能把额外编码成本归因于路由查找。NoRoute 的默认响应、decline、Filter panic、已提交/Abort、倒序匹配与 scoped Filter 隔离纳入既有回归测试。错误响应编码优化还需对照既有 JSON 输出，覆盖特殊字符和非法 UTF-8，保持响应字节与 Content-Type。
 
 HTTP 故障日志用 `BenchmarkHTTPErrorLogging` 对比 Off、Disabled（Error 级别关闭）、Empty（空 Handler）、JSON/Text（编码后丢弃）和 File（同步文件输出，无 fsync/日志采集）。正常请求同时覆盖 Filter/Interceptor 和 middleware 恢复边界；故障覆盖普通错误、panic、编码与写出。计时清除开发监督标记，不将开发访问日志的额外成本算入生产路径。文件测试只代表本机输出成本，不能替代生产 sink 的背压评估。正确性验证另覆盖开发监督模式、原始原因、去重、无敏感请求数据自动采集、Handler 自身 panic、级别关闭、配置冻结和并发隔离。
+
+HTTP Server 配置用 `TestHTTPOptions`、`TestServerTransportOptions` 和已配置参数的 `TestServerShutdownParity` 验证实际字段、慢 header/body、idle、写超时、header 上限及排空；零值继承、负值禁用、header 限额与 body 限额分离、写超时不强杀业务分别验证。公共 API 覆盖初始化期间冻结、值复制、实例隔离及外部 Server 边界。
+
+`BenchmarkHTTPServerOptions` 比较 Native/Nestix、Default/Configured 的真实 TCP 串行/并行；使用相同 Handler、BaseContext 和连接复用参数，Native 不使用 httptest.Server 的 ConnState 跟踪。`BenchmarkHTTPHandler` 继续检查真实框架 Handler 路径的前后分配。必须将默认配置的框架变化与主动启用 net/http deadline 的成本分开，TCP 客户端/服务端同机数据也不能视为生产 p99。

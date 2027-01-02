@@ -52,6 +52,7 @@ Nestix 用控制器接收 HTTP 请求，用服务处理业务，再用模块把�
 | --- | --- | --- |
 | [应用配置](app-config.md) | 从 .env 加载并跨模块注入 | [14-app-config](../../examples/14-app-config/README.md) |
 | [初始化、测试与关闭](application-lifecycle.md) | 不监听端口测试完整请求链，管理应用资源 | 完整 HTTP 测试示例 |
+| [HTTP Server 配置](http-server.md) | 在入口调整连接超时与请求头限制 | 可选入口配置 |
 | [优雅停机](graceful-shutdown.md) | 处理关闭信号，用 ListenContext 接入项目统一的服务管理 | 入口与关闭顺序示例 |
 
 ## 命令行 · CLI

@@ -18,15 +18,16 @@ import (
 // Server owns one graph. Initialization, direct HTTP use and listening share
 // the same resources and shutdown sequence.
 type Server struct {
-	mu       sync.Mutex
-	addr     string
-	build    func() (http.Handler, error)
-	options  []fx.Option
-	app      *fx.App
-	hooks    lifecycle
-	http     *http.Server
-	shutdown func(context.Context) error
-	dev      *launch.Development
+	mu          sync.Mutex
+	addr        string
+	build       func() (http.Handler, error)
+	options     []fx.Option
+	app         *fx.App
+	hooks       lifecycle
+	http        *http.Server
+	httpOptions HTTPOptions
+	shutdown    func(context.Context) error
+	dev         *launch.Development
 
 	initDone   chan struct{}
 	initErr    error
@@ -90,11 +91,20 @@ func New(addr string, handler http.Handler, options ...fx.Option) *Server {
 
 // NewHTTP builds the handler after Fx constructs all singleton controllers.
 func NewHTTP(addr string, build func() (http.Handler, error), options ...fx.Option) *Server {
-	return &Server{addr: addr, build: build, options: append([]fx.Option(nil), options...),
+	return NewHTTPWithOptions(addr, build, DefaultHTTPOptions(), options...)
+}
+
+// NewHTTPWithOptions captures transport settings by value. Invalid settings
+// fail initialization before application constructors run.
+func NewHTTPWithOptions(addr string, build func() (http.Handler, error), httpOptions HTTPOptions, options ...fx.Option) *Server {
+	return &Server{addr: addr, build: build, httpOptions: httpOptions, options: append([]fx.Option(nil), options...),
 		served: make(chan struct{}), closed: make(chan struct{}), listening: make(chan net.Addr, 1)}
 }
 
 func (s *Server) initialize(ctx context.Context) error {
+	if err := s.httpOptions.Validate(); err != nil {
+		return err
+	}
 	hooks := fx.Decorate(func(lc fx.Lifecycle) fx.Lifecycle {
 		s.hooks.Lifecycle = lc
 		s.hooks.owner = s
@@ -108,7 +118,14 @@ func (s *Server) initialize(ctx context.Context) error {
 		if handler == nil {
 			return errors.New("nestix: nil HTTP handler")
 		}
-		s.http = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+		s.http = &http.Server{
+			Handler:           handler,
+			ReadHeaderTimeout: s.httpOptions.ReadHeaderTimeout,
+			ReadTimeout:       s.httpOptions.ReadTimeout,
+			WriteTimeout:      s.httpOptions.WriteTimeout,
+			IdleTimeout:       s.httpOptions.IdleTimeout,
+			MaxHeaderBytes:    s.httpOptions.MaxHeaderBytes,
+		}
 		if h, ok := handler.(interface{ DevLog() *launch.Development }); ok {
 			s.dev = h.DevLog()
 			if s.dev != nil {

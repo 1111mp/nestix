@@ -3,6 +3,7 @@ package nestix
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -301,5 +302,93 @@ func TestApplicationConstructorPanicIsRetained(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatal("panicking constructor was retried")
+	}
+}
+
+func TestApplicationServerOptions(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	lifecycleAssembly(t, []NodeV1{{New: func() *struct{} { close(entered); <-release; return &struct{}{} }, Routes: func(any) []route.Route { return nil }}})
+	a, b := New(Module{}), New(Module{})
+	closeTestApp(t, a)
+	closeTestApp(t, b)
+	options := DefaultServerOptions()
+	if options.ReadHeaderTimeout != 5*time.Second || options.ReadTimeout != 0 || options.WriteTimeout != 0 || options.IdleTimeout != 0 || options.MaxHeaderBytes != 0 {
+		t.Fatal(options)
+	}
+	options.IdleTimeout = time.Minute
+	if err := a.SetServerOptions(options); err != nil {
+		t.Fatal(err)
+	}
+	options.IdleTimeout = time.Hour
+	if a.serverOptions.IdleTimeout != time.Minute || b.serverOptions != DefaultServerOptions() {
+		t.Fatal("configuration leaked")
+	}
+	invalid := ServerOptions{MaxHeaderBytes: -1}
+	if err := a.SetServerOptions(invalid); err == nil || a.serverOptions.IdleTimeout != time.Minute {
+		t.Fatal("invalid configuration changed app", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- a.Init(t.Context()) }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("constructor did not start")
+	}
+	if err := a.SetServerOptions(DefaultServerOptions()); !errors.Is(err, ErrConfigurationFrozen) {
+		t.Fatal("not frozen during Init", err)
+	}
+	unblock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetServerOptions(DefaultServerOptions()); !errors.Is(err, ErrConfigurationFrozen) {
+		t.Fatal(err)
+	}
+	if err := b.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SetServerOptions(DefaultServerOptions()); !errors.Is(err, ErrConfigurationFrozen) {
+		t.Fatal(err)
+	}
+}
+
+func TestServerOptionsDoNotConfigureExternalServer(t *testing.T) {
+	lifecycleAssembly(t, []NodeV1{{New: func() *struct{} { return &struct{}{} }, Routes: func(any) []route.Route {
+		return []route.Route{route.Of("/probe", func(ctx context.Context, _ struct{}) (int, error) {
+			server, ok := ctx.Value(http.ServerContextKey).(*http.Server)
+			if !ok {
+				return 0, errors.New("missing external server")
+			}
+			return server.MaxHeaderBytes, nil
+		})}
+	}}})
+	a := New(Module{})
+	closeTestApp(t, a)
+	options := DefaultServerOptions()
+	options.MaxHeaderBytes = 128
+	if err := a.SetServerOptions(options); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Init(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := a.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(h)
+	server.Config.MaxHeaderBytes = 2048
+	server.Start()
+	defer server.Close()
+	resp, err := server.Client().Get(server.URL + "/probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || string(body) != "2048" || resp.StatusCode != 200 {
+		t.Fatal(string(body), err, resp.StatusCode)
 	}
 }

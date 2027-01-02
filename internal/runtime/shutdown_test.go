@@ -25,9 +25,14 @@ type tcpProbe struct {
 
 func startTCP(t *testing.T, handler http.HandlerFunc, opts ...fx.Option) *tcpProbe {
 	t.Helper()
+	return startTCPWithOptions(t, handler, DefaultHTTPOptions(), opts...)
+}
+
+func startTCPWithOptions(t *testing.T, handler http.HandlerFunc, options HTTPOptions, opts ...fx.Option) *tcpProbe {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	p := &tcpProbe{cancel: cancel, done: make(chan struct{})}
-	s := New("127.0.0.1:0", handler, opts...)
+	s := NewHTTPWithOptions("127.0.0.1:0", func() (http.Handler, error) { return handler, nil }, options, opts...)
 	go func() { p.err = s.Run(ctx); p.returned = time.Now(); close(p.done) }()
 	t.Cleanup(func() {
 		cancel()
