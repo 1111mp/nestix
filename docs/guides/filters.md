@@ -156,9 +156,26 @@ type MethodFilter struct {
 
 普通错误无人匹配时继续走 [SetErrorMapper](errors.md) 和默认响应。Guard 拒绝、绑定校验失败、拦截器和控制器返回的错误均可处理。拦截器已经消化的错误不会再次分派。
 
-只返回 400–599 和非空公开码，不要回传 err.Error()。框架统一写响应，已写入的内容不再覆盖。命中后返回 nil、非法响应或过滤器自身 panic 均直接返回 500 INTERNAL。端点 panic 只提供 PanicError，未匹配时直接返回 500 INTERNAL。
+只返回 400–599 和非空公开码，不要回传 err.Error()。框架统一写响应，已写入的内容不再覆盖。命中后返回 nil、非法响应或过滤器自身 panic 均直接返回 500 INTERNAL。请求 panic 只提供 PanicError，未匹配时直接返回 500 INTERNAL。
 
-与 [NestJS](https://docs.nestjs.com/exception-filters) 的异常类匹配不同，Go 使用错误链和类型匹配。这里保留 Gin 的未知路径 404。路由前中间件自行响应或 panic、序列化失败和启动错误均在过滤器范围之外。
+与 [NestJS](https://docs.nestjs.com/exception-filters) 的异常类匹配不同，Go 使用错误链和类型匹配。未知路径以 `route.NotFoundError` 进入普通全局 Filter，无人接受时返回 `404 {"code":"NOT_FOUND"}`。中间件 panic 仅尝试普通全局 Filter，不使用方法/控制器 Filter，也不创建 endpoint Scope。请求级全局 Filter 不参与 middleware 和未知路径处理，启动时会提示；启动错误不进入 Filter。详见[中间件异常边界](middleware.md#panic-与全局-filter)。
+
+## 成功响应编码失败
+
+Controller 返回成功值后，如果 JSON 编码失败或自定义 `MarshalJSON` panic，响应尚未提交时会以 `*route.ResponseEncodingError` 进入同一 endpoint 的 Filter 链。注册方式不变，例如：
+
+```go
+app.UseGlobalFilters(route.Catch(func(ctx context.Context, err *route.ResponseEncodingError) *route.Error {
+    // err.Cause 仅供可信诊断，不直接返回给客户端。
+    return &route.Error{Status: 500, Code: "RESPONSE_ENCODING_FAILED"}
+}))
+```
+
+`Cause` 保存原始编码 error；编码器 panic 只提供 `route.PanicError`，不暴露原始 panic 值。该分类没有 `Unwrap`：编码器包装的业务错误不会意外命中 `Catch[*route.Error]`。需要诊断时显式检查 Cause。
+
+没有 Filter 接受时，保持 `500 INTERNAL`，绕过业务 SetErrorMapper。Filter 明确接受后仍可返回自己选择的安全状态码和公开码。已有 `Catch[error]` 现在会收到这类错误，升级时检查其是否把内部失败错误地映射成业务 4xx。
+
+分派前会移除旧内容类型、长度、压缩、下载、范围、传输及 Location 头，保留追踪等其他头；静态成功响应头在编码成功后才应用。Filter 自身失败不重新分派，已提交后的编码或写入失败不追加错误响应。编码阶段沿用执行链返回的 ctx，Scope 仍有效，但 Interceptor 创建的事务、span 或 deadline 可能已经结束。
 
 ## 运行完整示例
 
@@ -189,3 +206,17 @@ done
 按输出顺序，六次请求分别验证成功响应、方法、控制器、模块全局、默认回退和入口全局处理。
 
 **验证同层顺序**时，请修改自己项目里的完整示例。为了观察两个过滤器同时匹配的效果，示例中的 `OrderFilter` 也接受 `duplicate`。把方法注解改成 `@UseFilters OrderFilter, MethodFilter`，重复订单返回 `DUPLICATE`。交换两个名字后再请求，结果变成 `ORDER_LOCKED`。实际业务中建议沿用前面只匹配锁定错误的写法。
+
+## 统一未知路径的响应
+
+在应用入口注册普通全局 Filter，即可统一未匹配 URL 的错误码：
+
+~~~go
+app.UseGlobalFilters(route.Catch[route.NotFoundError](
+    func(context.Context, route.NotFoundError) *route.Error {
+        return &route.Error{Status: 404, Code: "API_NOT_FOUND"}
+    },
+))
+~~~
+
+此时请求没有对应的控制器或方法，`ExecutionContext.HasHandler()` 为 false。只匹配普通全局 Filter，不构造请求级依赖，也不调用业务错误映射器。catch-all Filter 同样可以接管，应注意不要把所有未知路径改成 500。Filter 不接受时默认返回 404 NOT_FOUND；Filter 自身失败安全兜底为 500，不重复分派。全局 middleware 已 Abort 或提交响应时不再生成 404；路径范围与 Gin NoRoute 一致，包括全局前缀之外的未知路径。

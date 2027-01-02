@@ -59,11 +59,27 @@ GIN_MODE=release go test -tags=t50 ./internal/runtime -run TestTCPTimeouts
 
 ```sh
 GIN_MODE=release go test ./internal/adapter/gin ./internal/runtime -run '^$' \
-  -bench 'BenchmarkHTTPComparison|BenchmarkInterceptorChain|BenchmarkRequestScopeDepth|BenchmarkHTTPHandler' \
+  -bench 'BenchmarkHTTPComparison|BenchmarkInterceptorChain|BenchmarkContextInterceptorChain|BenchmarkRequestScopeDepth|BenchmarkHTTPHandler' \
   -benchmem -benchtime=300ms -count=3
 ```
 
 正确性检查和性能计时分开运行，避免编译/race 的同机负载干扰测量。需要定位原因时，再采集 CPU、alloc 或 mutex profile。
+
+Interceptor 基准中，原 BenchmarkInterceptorChain 测量 next()；BenchmarkContextInterceptorChain 的 Explicit 测量 next(ctx) 本身，Value 另包含业务 WithValue 分配，Filtered 对照启用 Filter 后的失败上下文记录成本。分别记录零层、1/4/8 层和串并行，正确性与计时分开执行。
+
+middleware 恢复单独使用 `BenchmarkMiddlewareRecovery`，对照普通全局 Filter 开关、0/1/4/8 层 middleware、串行和并行。0层验证未使用的 Filter 不激活新边界。记录是否包含真实请求级 DI，不能把恢复层基准当成完整 DI 成本。
+
+### 与直接使用 Gin 对照
+
+```sh
+GIN_MODE=release go test ./internal/adapter/gin -run '^$' \
+  -bench '^BenchmarkHTTPComparison$' \
+  -benchmem -cpu=1,10 -benchtime=200ms -count=3
+```
+
+现有基准比较简单响应、路由参数和查询读取，验证成功响应一致。它不涵盖请求级 DI、Interceptor 结果重放或完整异常契约，不能据此推断整个框架与 Gin 等价。此处是串行 Adapter 测量，改变 GOMAXPROCS 不等于并行压测。
+
+专项对照实验不作为每次改动必须维护的正式测试。需要追加 JSON 或真实 TCP 对照时，先固定输入、响应和关闭语义，避免仅为性能数字积累重复夹具。TCP 测量应说明是否包含客户端和连接池；B/op 不能直接当作纯服务端分配，平均耗时不能当作尾延迟或生产容量。
 
 ### 保持可比性
 
@@ -84,3 +100,7 @@ BenchmarkHTTPHandler 对照同一 endpoint 的 Adapter 和初始化后的应用 
 实现、回归测试、受影响文档和兼容说明一起审查。性能优化保持请求契约；行为修正明确迁移影响。测量报告独立保存环境、结果和限制，不把某台机器的数字写成框架保证。
 
 跨框架比较另行固定语言运行时、框架/adapter 版本及等价功能，并分别实测；源码阅读或单侧基准不能证明两端性能高低。
+
+未知路径分派通过 `BenchmarkNotFound` 单独测量无 Filter 与普通全局 Filter、串行与并行场景；用 `BenchmarkMiddlewareRecovery` 同时检查匹配成功的请求不受 NoRoute 改动影响。对比默认纯文本与 JSON 404 时必须说明响应格式不同，不能把额外编码成本归因于路由查找。NoRoute 的默认响应、decline、Filter panic、已提交/Abort、倒序匹配与 scoped Filter 隔离纳入既有回归测试。错误响应编码优化还需对照既有 JSON 输出，覆盖特殊字符和非法 UTF-8，保持响应字节与 Content-Type。
+
+HTTP 故障日志用 `BenchmarkHTTPErrorLogging` 对比 Off、Disabled（Error 级别关闭）、Empty（空 Handler）、JSON/Text（编码后丢弃）和 File（同步文件输出，无 fsync/日志采集）。正常请求同时覆盖 Filter/Interceptor 和 middleware 恢复边界；故障覆盖普通错误、panic、编码与写出。计时清除开发监督标记，不将开发访问日志的额外成本算入生产路径。文件测试只代表本机输出成本，不能替代生产 sink 的背压评估。正确性验证另覆盖开发监督模式、原始原因、去重、无敏感请求数据自动采集、Handler 自身 panic、级别关闭、配置冻结和并发隔离。

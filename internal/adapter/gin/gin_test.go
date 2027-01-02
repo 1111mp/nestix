@@ -62,7 +62,7 @@ func TestGET(t *testing.T) {
 		{"/api/users/denied", 403, `{"code":"FORBIDDEN"}`},
 		{"/api/users/typed-nil", 500, `{"code":"INTERNAL"}`},
 		{"/api/users/missing", 404, `{"code":"USER_NOT_FOUND"}`},
-		{"/users/u1", 404, "404 page not found"},
+		{"/users/u1", 404, `{"code":"NOT_FOUND"}`},
 		{"/api/no-id", 400, `{"code":"INVALID_ARGUMENT"}`},
 		{"/api/users/error", 500, `{"code":"INTERNAL"}`},
 		{"/api/users/invalid", 500, `{"code":"INTERNAL"}`},
@@ -77,9 +77,6 @@ func TestGET(t *testing.T) {
 			defer resp.Body.Close()
 			body, err := io.ReadAll(resp.Body)
 			contentType := "application/json; charset=utf-8"
-			if tc.path == "/users/u1" {
-				contentType = "text/plain"
-			}
 			if got := resp.Header.Get("Content-Type"); got != contentType {
 				t.Errorf("Content-Type = %q, want %q", got, contentType)
 			}

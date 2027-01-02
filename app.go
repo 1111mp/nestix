@@ -4,6 +4,7 @@ package nestix
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"os"
@@ -85,7 +86,16 @@ type App struct {
 }
 
 // New records the root declaration without running constructors or opening sockets.
-func New(root Module) *App { return &App{root: root} }
+func New(root Module) *App {
+	return &App{root: root, middleware: adapter.Middleware{ErrorLogger: slog.Default()}}
+}
+
+// SetErrorLogger configures HTTP fault diagnostics before Init or Listen.
+// New captures slog.Default(); nil disables diagnostics. Client responses and
+// Filter matching are unchanged. Handlers run synchronously and may be concurrent.
+func (a *App) SetErrorLogger(logger *slog.Logger) {
+	a.configure(func() { a.middleware.ErrorLogger = logger })
+}
 
 // SetConfigLookup sets the configuration source before Init or Listen.
 // Passing nil restores os.LookupEnv. A custom lookup replaces it completely.
@@ -103,6 +113,7 @@ func (a *App) UseGuards(guards ...route.Guard) { a.UseGlobalGuards(guards...) }
 
 // UseGlobalFilters registers instances after module filters. Matching runs
 // in reverse order, after method and controller filters have declined.
+// Middleware panics and unknown routes use only global instances which need no endpoint scope.
 func (a *App) UseGlobalFilters(filters ...route.ExceptionFilter) {
 	a.configure(func() { a.middleware.Filters = append(a.middleware.Filters, filters...) })
 }

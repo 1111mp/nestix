@@ -18,8 +18,8 @@ Nestix 使用编译期模块图、生成的类型化调用和 Fx 单例生命周
 | RC-02 | 请求级 Provider/Controller 在首次使用时构造。Guard 拒绝、Interceptor 缓存短路、绑定或校验失败，可跳过尚未使用的 Controller 及其依赖。 |
 | RC-03 | 同一请求、同一注册节点共享一个实例，独立请求隔离。构造 error 缓存，panic 后不重试同一工厂。 |
 | RC-04 | Scope 覆盖 endpoint 同步执行、异常 Filter 和响应编码/写出。endpoint 返回时清理缓存引用；middleware 后置不解析 endpoint Scope。存储复用不能使旧 context 指向新请求。 |
-| RC-05 | Guard 从输入 context 派生放行 context；组件用自己的 ctx 读取派生值与取消信号。ExecutionContext 保留原始 HTTP request，request.Context() 不自动替换为 Guard context。 |
-| RC-06 | Next 同步、至多执行一次下游。重复调用重放首次结果、error 或同一个 panic，不重试 Controller；不支持并发 next 或返回后调用。 |
+| RC-05 | Guard 从输入 context 派生放行 context；组件用自己的 ctx 读取派生值与取消信号。ExecutionContext 保留原始 HTTP request，request.Context() 不自动替换为 Guard/Interceptor context。 |
+| RC-06 | Next 支持 next() 沿用当前层 context 和 next(ctx) 显式派生；同步、至多执行一次下游。重复合法调用重放首次结果、error 或同一个 panic，不重试 Controller；不支持并发 next 或返回后调用。 |
 | RC-07 | 每请求独立 DTO，Body→query/URI→Pipe→标签/自定义校验。绑定由声明的输入来源决定；无正文输入可跳过正文解析。字节限制覆盖框架 JSON/form 绑定。 |
 | RC-08 | endpoint Filter 从 Method→Controller→Global 倒序匹配。decline 继续匹配，接受即拥有响应；Filter 自身失败不重新进入同一匹配链。 |
 | RC-09 | 普通成功值完整 JSON 编码后写出，默认 200，字符串也是 JSON。提交后失败不追加第二份错误 JSON；默认错误响应不暴露原始内部细节。 |
@@ -28,11 +28,13 @@ Nestix 使用编译期模块图、生成的类型化调用和 Fx 单例生命周
 
 ### 惰性构造与 context
 
-“可跳过构造”取决于依赖是否已被其他组件使用。Guard、Pipe 或 Interceptor 依赖同一注册时，会在该组件首次使用它时触发构造。先构造的对象不会自动获得后续 Guard 才派生的值。
+“可跳过构造”取决于依赖是否已被其他组件使用。Guard、Pipe 或 Interceptor 依赖同一注册时，会在该组件首次使用它时触发构造。先构造的对象不会自动获得后续 Guard 或 Interceptor 才派生的值；后续派生不重建已有实例。
 
 使用原始 request 可以读取协议数据；使用组件 ctx 才能获得 Guard 派生的身份和取消信息。两者保留各自语义，避免为传递业务值而反复复制 HTTP request。
 
-当前 Next 不接受 context 参数，Interceptor 自行派生的 context 只影响显式使用它的调用。取消通过 ctx 合作传播，框架不强制终止忽略取消的业务代码，也不自动指定超时响应。
+Next 的可变参数只接受零或一个 context；nil（含 typed nil）或多个参数返回可由 errors.Is 判断的 route.ErrInvalidNextContext，不消耗下游执行机会。首次执行前还检查 context 是否保留当前 HTTP request 身份，拒绝 Background 或其他请求的 context；这不能证明自定义 context 保留了所有 Scope 和父取消关系。应始终从传入的 ctx 派生。后续合法调用只重放首次结果，不切换 context；参数数量与 nil 检查仍然执行。
+
+派生 context 传给后续 Interceptor、Pipe、Controller 和首次解析的请求工厂。原始 request.Context() 不变。下游错误或 panic 传播给 Filter 时保留诊断 context；成功下游返回后恢复当前层的诊断位置，因此外层自行失败使用外层 context。错误被重新包装时保留仍在传播的下游诊断位置，不尝试推断错误的业务来源。Filter 执行时其中的事务可能已完成、span 已结束，deadline 也可能已取消。诊断引用在响应处理结束时解除。取消通过 ctx 合作传播，框架不强制终止忽略取消的业务代码，也不自动指定超时响应。
 
 ### 实例和资源所有权
 
@@ -42,9 +44,21 @@ Scope 负责缓存实例与解除引用，业务负责数据库事务、文件�
 
 ### 异常与提交边界
 
-当前 endpoint 的 Guard、Interceptor、绑定、校验、Controller 和请求级工厂错误可进入 Filter。middleware、未匹配路由和成功结果编码失败不在该 Filter 分派范围内；这是现有覆盖边界，不是扩展组件可以依赖的异常旁路保证。
+当前 endpoint 的 Guard、Interceptor、绑定、校验、Controller、请求级工厂错误及未提交的成功响应 JSON 编码失败可进入 Filter。middleware panic 使用独立的普通全局 Filter 列表，不使用 endpoint 的方法/控制器 Filter；未知路径以 `route.NotFoundError` 进入同一普通全局 Filter 列表，默认返回 JSON 404 NOT_FOUND，不调用业务 mapper。
+
+响应编码 error 或 panic 使用独立的 route.ResponseEncodingError 分类；Cause 为显式可信诊断入口，不通过 Unwrap 自动参与业务错误匹配。编码 panic 只携带安全的 PanicError 分类。Filter decline 后默认 500，不使用业务 mapper；catch-all Filter 也可收到这类错误，明确接受时拥有最终安全响应。编码失败分派前清除旧内容与 Location 头，保留其他头；提交后不重新分派。编码阶段使用执行链返回的 context，Scope 仍有效，已结束的 Interceptor 资源不恢复。
+
+普通全局 Filter 在启动时筛选，保留既有相对顺序和实例；需要 endpoint Scope 的 Filter 不参与 middleware 恢复或未知路径分派并提示一次。仅在同时有用户 middleware 和普通全局 Filter 时启用新边界，不为此增加请求级 Scope 或共享计数。middleware panic 转成安全 PanicError，无人接受时默认 500；c.Error 继续保持 Gin 的诊断语义。未知路径通过 Gin NoRoute 单独处理，不在匹配成功的 endpoint 上增加处理步骤；NoRoute 自身 Filter 失败独立兜底，不作为 middleware panic 二次分派。
+
+启用 middleware 恢复时，endpoint 内部 Filter/mapper 的失败先安全兜底再返回，外层 middleware 的 c.Next 后置逻辑可以继续执行；这些失败不重新作为 middleware panic 分派。middleware 自身 panic 按 Go 栈展开，清理应使用 defer。异常阶段可获取 HTTP 请求，不能假定存在控制器/方法元数据。PanicError 统一表示请求 panic，不暴露原始值。
 
 Filter decline 只决定是否继续匹配，不把 Filter 变成后置 middleware。Filter、mapper 或编码器自身失败时应避免递归处理。响应一旦提交，后续失败不能追加错误 JSON；诊断时需区分提交与完整发送，不能仅凭状态码判断响应完整。
+
+### HTTP 故障诊断
+
+应用默认使用 New 时捕获的 slog.Default，SetErrorLogger 在配置冻结前替换或关闭。故障诊断与客户端安全错误分离：panic、编码/写出失败以及无人映射的内部错误保留内部原因，普通已处理业务错误和 404 不自动记录。panic 堆栈仅在 Error 级别启用后采集；不自动采集正文、凭据、headers 或完整 query。status_at_fault 表示捕获时状态，不承诺最终状态或客户端完成。
+
+仅记录既有捕获边界，不为细分阶段新增请求状态或 Scope。日志同步执行，Handler 自身 panic 不改变响应且不递归报告。相同故障不跨边界重复报告；Filter/mapper 随后产生的独立故障可另记。该能力不引入统一 observer、请求完成事件或异步日志队列；开发监督访问日志独立，生产与开发使用相同故障语义。
 
 ## 应用生命周期契约
 

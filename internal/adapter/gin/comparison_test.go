@@ -46,12 +46,12 @@ func comparisonHandlers(t testing.TB, scenario string) (http.Handler, http.Handl
 		}
 		q, err := url.ParseQuery(c.Request.URL.RawQuery)
 		if err != nil {
-			writeError(c, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"})
+			writeError(c, &route.Error{Status: 400, Code: "INVALID_ARGUMENT"}, nil)
 			return
 		}
 		out, err := comparisonResult(c.Param("id"), q.Get("expand"), c.GetHeader("Accept"))
 		if err != nil {
-			respondError(c, nil, err)
+			respondError(c, nil, err, nil)
 			return
 		}
 		c.JSON(200, out)

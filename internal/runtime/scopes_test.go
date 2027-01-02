@@ -38,7 +38,7 @@ func TestScopedComponents(t *testing.T) {
 	if err := r.Transform(ctx, nil, route.ArgumentMetadata{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Intercept(ctx, func() (any, error) { return nil, nil }); err != nil {
+	if _, err := r.Intercept(ctx, func(...context.Context) (any, error) { return nil, nil }); err != nil {
 		t.Fatal(err)
 	}
 	r.Catch(ctx, nil)

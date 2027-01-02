@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"log/slog"
 	"maps"
 	"net/http"
 	"reflect"
@@ -28,6 +30,7 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 
 type Endpoint struct{ Method, Path string }
 type Middleware struct {
+	ErrorLogger       *slog.Logger
 	BodyLimit         int64
 	Interceptors      []route.Interceptor
 	RouteInterceptors map[Endpoint][]route.Interceptor
@@ -48,9 +51,34 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	if mw.BodyLimit == 0 {
 		mw.BodyLimit = 1 << 20
 	}
+	hasMiddleware := len(mw.Global) > 0
+	if !hasMiddleware {
+		for _, chain := range mw.Routes {
+			if len(chain) > 0 {
+				hasMiddleware = true
+				break
+			}
+		}
+	}
+	var outerFilters []route.ExceptionFilter
+	skippedFilters := 0
+	for _, filter := range mw.Filters {
+		if nilComponent(filter) {
+			return nil, errors.New("nil global filter")
+		}
+		if scoped, ok := filter.(interface{ NeedsEndpointScope() bool }); ok && scoped.NeedsEndpointScope() {
+			skippedFilters++
+			continue
+		}
+		outerFilters = append(outerFilters, filter)
+	}
 	engine := gin.New()
 	validator := new(inputValidator)
-	engine.Use(recoverRequest)
+	if hasMiddleware && len(outerFilters) > 0 {
+		engine.Use(recoverMiddlewareWithFilters(outerFilters, mw.ErrorLogger))
+	} else {
+		engine.Use(recoverRequestWithLogger(mw.ErrorLogger))
+	}
 	var dev *development
 	if launch.Supervised() {
 		dev = &development{engine: engine, log: launch.Development{Routes: map[string]string{}}}
@@ -64,6 +92,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			return nil, err
 		}
 	}
+	engine.NoRoute(notFoundHandler(outerFilters, mw.ErrorLogger))
 	pending := maps.Clone(mw.Routes)
 	pendingInterceptors := maps.Clone(mw.RouteInterceptors)
 	group := engine.Group(prefix)
@@ -89,7 +118,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		key := Endpoint{method, path}
 		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
-		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit); err != nil {
+		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit, hasMiddleware && len(outerFilters) > 0, mw.ErrorLogger); err != nil {
 			return nil, err
 		}
 		delete(pending, key)
@@ -102,6 +131,9 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	}
 	if err := checkRoutes("interceptor", pendingInterceptors); err != nil {
 		return nil, err
+	}
+	if skippedFilters > 0 {
+		log.Printf("nestix: %d request-scoped global filter(s) do not handle middleware panics or unknown routes; register an ordinary global filter for these failures", skippedFilters)
 	}
 	if dev != nil {
 		return dev, nil
@@ -124,28 +156,78 @@ func checkRoutes[T any](kind string, pending map[Endpoint]T) error {
 // Build the chain once per endpoint. Only the result cache is request-local.
 type execution func(context.Context, *gin.Context) (any, error)
 
+// Diagnostic context is request-local and only allocated for filtered chains.
+// It records the most recently entered downstream context.
+type executionStateKey struct{}
+type executionState struct {
+	context.Context
+	ctx context.Context
+}
+
+func (s *executionState) Value(key any) any {
+	if _, ok := key.(executionStateKey); ok {
+		return s
+	}
+	return s.Context.Value(key)
+}
+func (*executionState) String() string     { return "nestix.interceptorContext" }
+func (s *executionState) GoString() string { return s.String() }
+func rememberExecution(ctx, selected context.Context) {
+	if state, ok := ctx.Value(executionStateKey{}).(*executionState); ok {
+		state.ctx = selected
+	}
+}
+
 // interceptorCall keeps the downstream arguments and cached result together.
 // Like sync.OnceValues, Next replays the original panic on every call.
 type interceptorCall struct {
-	once      sync.Once
-	completed bool
-	run       execution
-	ctx       context.Context
-	c         *gin.Context
-	result    any // returned value when completed, otherwise the recovered panic
-	err       error
+	once         sync.Once
+	completed    bool
+	trackContext bool
+	run          execution
+	ctx          context.Context
+	c            *gin.Context
+	result       any // returned value when completed, otherwise the recovered panic
+	err          error
 }
 
-func (call *interceptorCall) next() (any, error) {
+func (call *interceptorCall) next(contexts ...context.Context) (any, error) {
+	if len(contexts) > 1 {
+		return nil, fmt.Errorf("%w: expected zero or one argument", route.ErrInvalidNextContext)
+	}
+	if len(contexts) == 1 {
+		if nilComponent(contexts[0]) {
+			return nil, fmt.Errorf("%w: nil context", route.ErrInvalidNextContext)
+		}
+		// Once execution completed, its context is released and new contexts have
+		// no effect. Before execution, reject an unrelated request identity.
+		if call.ctx != nil {
+			original, ok := route.ExecutionFrom(call.ctx)
+			selected, valid := route.ExecutionFrom(contexts[0])
+			if ok && (!valid || selected.Request() != original.Request()) {
+				return nil, fmt.Errorf("%w: context must retain the current request", route.ErrInvalidNextContext)
+			}
+		}
+	}
+
 	call.once.Do(func() {
 		defer func() {
+			// A successful downstream call returns to this layer's context;
+			// a propagated failure keeps the deepest entered context.
+			if call.completed && call.err == nil && call.trackContext {
+				rememberExecution(call.ctx, call.ctx)
+			}
 			call.run, call.ctx, call.c = nil, nil, nil
 			if !call.completed {
 				call.result = recover()
 				panic(call.result)
 			}
 		}()
-		call.result, call.err = call.run(call.ctx, call.c)
+		selected := call.ctx
+		if len(contexts) == 1 {
+			selected = contexts[0]
+		}
+		call.result, call.err = call.run(selected, call.c)
 		call.completed = true
 	})
 	if !call.completed {
@@ -154,10 +236,17 @@ func (call *interceptorCall) next() (any, error) {
 	return call.result, call.err
 }
 
-func wrapInterceptor(intercept route.Interceptor, run execution) execution {
+func wrapInterceptor(intercept route.Interceptor, run execution, trackContext bool) execution {
 	return func(ctx context.Context, c *gin.Context) (any, error) {
-		call := &interceptorCall{run: run, ctx: ctx, c: c}
-		return intercept(ctx, call.next)
+		if trackContext {
+			rememberExecution(ctx, ctx)
+		}
+		call := &interceptorCall{run: run, ctx: ctx, c: c, trackContext: trackContext}
+		out, err := intercept(ctx, call.next)
+		if err == nil && trackContext {
+			rememberExecution(ctx, ctx)
+		}
+		return out, err
 	}
 }
 
@@ -187,7 +276,7 @@ func nilComponent(component any) bool {
 	return false
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator, bodyLimit int64) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator, bodyLimit int64, protectMiddleware bool, logger *slog.Logger) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -217,7 +306,11 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 		return fmt.Errorf("nil middleware for %s %s", method, path)
 	}
 	var fields fieldPlan
+	trackContext := len(r.Filters) > 0 && len(chain) > 0
 	run := func(ctx context.Context, c *gin.Context) (any, error) {
+		if trackContext {
+			rememberExecution(ctx, ctx)
+		}
 		in := r.NewInput()
 		fields.prepare(reflect.TypeOf(in).Elem())
 		if err := fields.bindBody(c, in, bodyLimit); err != nil {
@@ -243,7 +336,7 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 		if chain[i] == nil {
 			return fmt.Errorf("nil interceptor for %s %s", method, path)
 		}
-		run = wrapInterceptor(chain[i], run)
+		run = wrapInterceptor(chain[i], run, trackContext)
 	}
 	endpoint := func(c *gin.Context) {
 		if c.Writer.Written() {
@@ -256,30 +349,41 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			defer release()
 			initial = scoped
 		}
-		ctx, out, err, panicked := execute(initial, c, r.Guards, run, len(r.Filters) != 0)
+		ctx, out, err, panicked := execute(initial, c, r.Guards, run, len(r.Filters) != 0, len(chain) != 0, logger)
+		if trackContext && ctx != nil {
+			if state, ok := ctx.Value(executionStateKey{}).(*executionState); ok {
+				// A retained component context must not keep a deeper transaction
+				// or span alive through this diagnostic reference after dispatch.
+				defer func() { state.ctx = nil }()
+			}
+		}
 		if c.Writer.Written() {
+			if err != nil && !panicked {
+				logFailure(logger, c, "endpoint", err, false)
+			}
 			c.Abort()
 			return
 		}
 		if ctx == nil {
-			respondError(c, nil, nil)
+			respondError(c, nil, nil, logger)
 			return
 		}
 		if err != nil {
-			for _, filter := range slices.Backward(r.Filters) {
-				if public, ok := filter.Catch(ctx, err); ok {
-					writeError(c, public)
-					return
-				}
-			}
-			if panicked {
-				respondError(c, nil, nil)
-				return
-			}
-			respondError(c, mapper, err)
+			dispatchEndpointError(ctx, c, r.Filters, mapper, err, panicked, logger)
 			return
 		}
-		writeSuccess(c, r.Response, out)
+		if encodingErr := writeSuccess(c, r.Response, out, logger); encodingErr != nil {
+			if c.Writer.Written() {
+				c.Abort()
+				return
+			}
+			resetResponseContentHeaders(c)
+			dispatchEndpointError(ctx, c, r.Filters, nil, encodingErr, true, logger)
+		}
+	}
+	if protectMiddleware {
+		body := endpoint
+		endpoint = func(c *gin.Context) { defer recoverEndpointBoundary(c, logger); body(c) }
 	}
 	group.Handle(method, path, append(slices.Clip(handlers), endpoint)...)
 	return nil
@@ -304,7 +408,7 @@ func marshalResponse(out any) ([]byte, error) {
 	return data, nil
 }
 
-func writeSuccess(c *gin.Context, v route.Response, out any) {
+func writeSuccess(c *gin.Context, v route.Response, out any, logger *slog.Logger) error {
 	status := v.Status
 	if status == 0 {
 		status = http.StatusOK
@@ -312,16 +416,14 @@ func writeSuccess(c *gin.Context, v route.Response, out any) {
 	var data []byte
 	var err error
 	if v.Redirect == "" && status != http.StatusNoContent && status != http.StatusResetContent {
-		data, err = marshalResponse(out)
+		data, err = encodeResponse(out, c, logger)
 		if err != nil {
-			// A Marshaler may wrap a route.Error. It is never a business error.
-			respondError(c, nil, nil)
-			return
+			return err
 		}
 	}
 	if c.Writer.Written() {
 		c.Abort()
-		return
+		return nil
 	}
 	for _, h := range v.Headers {
 		c.Header(h[0], h[1])
@@ -340,18 +442,21 @@ func writeSuccess(c *gin.Context, v route.Response, out any) {
 		if err := body.Render(c.Writer); err != nil {
 			_ = c.Error(err)
 			c.Abort()
+			logFailure(logger, c, "write", err, false)
 		}
 	}
+	return nil
 }
 
-// Recover only the endpoint chain. A panic in a filter, mapper or encoder
-// reaches the outer recovery directly and cannot trigger another dispatch.
-func execute(initial context.Context, c *gin.Context, guards []route.Guard, run execution, filterPanics bool) (ctx context.Context, out any, err error, panicked bool) {
+// Recover endpoint execution separately from response encoding. A panic in a
+// filter or mapper reaches outer recovery and cannot trigger another dispatch.
+func execute(initial context.Context, c *gin.Context, guards []route.Guard, run execution, filterPanics, trackContext bool, logger *slog.Logger) (ctx context.Context, out any, err error, panicked bool) {
 	ctx = initial
 	// Preserve existing middleware recovery when the route has no filters.
 	if filterPanics {
 		defer func() {
-			if recover() != nil {
+			if cause := recover(); cause != nil {
+				logFailure(logger, c, "endpoint", cause, true)
 				err = route.PanicError{}
 				panicked = true
 			}
@@ -366,6 +471,11 @@ func execute(initial context.Context, c *gin.Context, guards []route.Guard, run 
 			return nil, nil, nil, false
 		}
 		ctx = next
+	}
+	if filterPanics && trackContext {
+		state := &executionState{Context: ctx, ctx: ctx}
+		ctx = state
+		defer func() { ctx = state.ctx }()
 	}
 	out, err = run(ctx, c)
 	return

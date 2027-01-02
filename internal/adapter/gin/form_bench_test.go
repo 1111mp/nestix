@@ -26,7 +26,7 @@ func formBenchmarkHandler(t testing.TB, native bool) http.Handler {
 		h.POST("/", func(c *g.Context) {
 			values, err := readForm(c, 1<<20)
 			if err != nil {
-				respondError(c, nil, err)
+				respondError(c, nil, err, nil)
 				return
 			}
 			var in formBenchmarkInput

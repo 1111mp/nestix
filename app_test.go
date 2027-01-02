@@ -3,6 +3,8 @@ package nestix
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"testing"
@@ -39,5 +41,21 @@ func TestCanceledBeforeStart(t *testing.T) {
 	cancel()
 	if err := New(Module{}).run(ctx, "invalid"); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestApplicationErrorLogger(t *testing.T) {
+	a, b := New(Module{}), New(Module{})
+	if a.middleware.ErrorLogger != slog.Default() || b.middleware.ErrorLogger != slog.Default() {
+		t.Fatal("missing default logger")
+	}
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	a.SetErrorLogger(logger)
+	if a.middleware.ErrorLogger != logger || b.middleware.ErrorLogger != slog.Default() {
+		t.Fatal("logger leaked between apps")
+	}
+	a.SetErrorLogger(nil)
+	if a.middleware.ErrorLogger != nil {
+		t.Fatal("logger was not disabled")
 	}
 }

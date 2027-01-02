@@ -150,6 +150,69 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 
 [NestJS Interceptors](https://docs.nestjs.com/interceptors) 用 Observable 处理结果。Nestix 使用 Go 的返回值和 error。绑定或校验失败时，控制器不会执行，错误会从 `next()` 逆序传回。原样返回错误可保留默认的 400、413 或 415 响应。详见[请求生命周期](request-lifecycle.md)。
 
+## 向下游传递 context
+
+`next()` 沿用当前 Interceptor 收到的 ctx；`next(derivedCtx)` 将派生值、deadline 或取消传给后续组件。注册方式不变，函数与实现 `Intercept(context.Context, route.Next)` 的 Provider 都支持。
+
+例如在路由级 Interceptor 中设置业务 deadline：
+
+```go
+func deadline(ctx context.Context, next route.Next) (any, error) {
+    child, cancel := context.WithTimeout(ctx, time.Second)
+    defer cancel()
+    return next(child)
+}
+```
+
+在已有拦截器文件中导入 `time`，再通过 `app.UseInterceptorsFor("GET", "/hello/:name", deadline)` 注册。Controller 和 Service 继续使用接收的 ctx 调用支持取消的数据库或 HTTP 客户端。超时只通知取消，不强制中止业务，也不自动提前返回超时响应。
+
+追踪信息可以用私有 key 传递，后续组件读取同一 key：
+
+```go
+type traceKey struct{}
+
+func trace(ctx context.Context, next route.Next) (any, error) {
+    return next(context.WithValue(ctx, traceKey{}, "request-trace"))
+}
+```
+
+实际追踪 SDK 创建 span 时，将其返回的 ctx 传给 next，并在 Interceptor 返回时结束 span。事务同样可以按“开启事务 → 在 ctx 中传递 → 同步调用 next → 根据结果提交或回滚”的顺序包裹，但数据访问层必须明确从该 ctx 取得事务，框架不会自动把所有查询纳入事务。业务自行定义事务 key、提交失败处理和 panic 回滚策略。
+
+例如，已有 `*sql.DB` 时，可以用以下事务包装器（额外导入 `database/sql`）：
+
+```go
+type transactionKey struct{}
+
+func transactional(db *sql.DB) route.Interceptor {
+    return func(ctx context.Context, next route.Next) (any, error) {
+        tx, err := db.BeginTx(ctx, nil)
+        if err != nil {
+            return nil, err
+        }
+        defer tx.Rollback() // 成功提交后返回 ErrTxDone；发生 panic 时也会尝试回滚。
+
+        out, err := next(context.WithValue(ctx, transactionKey{}, tx))
+        if err != nil {
+            return nil, err
+        }
+        if err := tx.Commit(); err != nil {
+            return nil, err
+        }
+        return out, nil
+    }
+}
+```
+
+在入口注册 `app.UseInterceptorsFor("POST", "/orders", transactional(db))`。Service 使用同一私有 key 从 ctx 取得 `*sql.Tx`，通过它调用 `ExecContext`、`QueryContext` 等方法；如果继续使用原来的 db，查询不会自动加入事务。事务在 Controller 返回后、响应编码前提交，因此响应编码或网络发送失败不能撤销已经提交的事务。
+
+第一次合法调用决定唯一一次下游执行。再次调用 `next()` 或 `next(otherCtx)` 都只重放原结果、error 或 panic，不能切换 context 或重新执行业务。零参数调用继承的是当前层收到的 ctx；上游通过 next 派生的 ctx 会成为下游层的默认值。
+
+`next(nil)`（包括 typed nil）或多个参数返回 `route.ErrInvalidNextContext`，可以用 `errors.Is` 判断。首次执行前，传入 `context.Background()` 或其他请求的 context 也会被拒绝；不要通过它们丢弃请求的取消、Scope 或执行信息。检查不能完全验证自定义 context 的继承关系，必须从收到的 ctx 派生。参数错误不消耗首次执行机会。
+
+已构造的请求级实例不会因后续 ctx 派生而重新构造；只有之后首次解析的工厂能读取新值。原始 HTTP request 的 context 不会被替换。下游失败进入 Filter 时可读取其诊断 context，但 Interceptor 的 defer 已运行，事务、span 或 deadline 此时可能已关闭或取消。
+
+自己构造 `route.Next` 函数的代码需改为 `func(...context.Context) (any, error)`；已有 `next()` 调用和 Interceptor 方法签名保持不变。
+
 ## 用三个接口看作用范围
 
 保留 Hello，在 controller.go 末尾追加下面的代码。Ping 和 Hello 在同一个控制器，Live 在另一个控制器。两个新方法都不读取参数，用空结构体 EmptyInput 满足处理方法的输入要求。
