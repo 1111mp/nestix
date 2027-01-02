@@ -156,9 +156,9 @@ type MethodFilter struct {
 
 普通错误无人匹配时继续走 [SetErrorMapper](errors.md) 和默认响应。Guard 拒绝、绑定校验失败、拦截器和控制器返回的错误均可处理。拦截器已经消化的错误不会再次分派。
 
-只返回 400–599 和非空公开码，不要回传 err.Error()。框架统一写响应，已写入的内容不再覆盖。命中后返回 nil、非法响应或过滤器自身 panic 均直接返回 500 INTERNAL。端点 panic 只提供 PanicError，未匹配时直接返回 500 INTERNAL。
+只返回 400–599 和非空公开码，不要回传 err.Error()。框架统一写响应，已写入的内容不再覆盖。命中后返回 nil、非法响应或过滤器自身 panic 均直接返回 500 INTERNAL。请求 panic 只提供 PanicError，未匹配时直接返回 500 INTERNAL。
 
-与 [NestJS](https://docs.nestjs.com/exception-filters) 的异常类匹配不同，Go 使用错误链和类型匹配。这里保留 Gin 的未知路径 404。路由前中间件自行响应或 panic、未知路径和启动错误仍在 endpoint Filter 范围之外。
+与 [NestJS](https://docs.nestjs.com/exception-filters) 的异常类匹配不同，Go 使用错误链和类型匹配。这里保留 Gin 的未知路径 404。中间件 panic 仅尝试普通全局 Filter，不使用方法/控制器 Filter，也不创建 endpoint Scope。请求级全局 Filter 不参与 middleware 异常处理，启动时会提示；未知路径本身和启动错误仍不进入 Filter。详见[中间件异常边界](middleware.md#panic-与全局-filter)。
 
 ## 成功响应编码失败
 

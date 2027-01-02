@@ -1,9 +1,12 @@
 package gin
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/1111mp/nestix/route"
@@ -105,5 +108,153 @@ func TestEndpointWriteFailureDoesNotDispatchFilters(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/probe", nil))
 	if !checked || w.Code != 200 || w.Body.Len() != 0 {
 		t.Fatal(checked, w.Code, w.Body.String())
+	}
+}
+
+type middlewareTestFilter func(context.Context, error) (*route.Error, bool)
+
+func (f middlewareTestFilter) Catch(ctx context.Context, err error) (*route.Error, bool) {
+	return f(ctx, err)
+}
+
+type middlewareScopeFilter struct{ calls *int }
+
+func (f middlewareScopeFilter) Catch(context.Context, error) (*route.Error, bool) {
+	*f.calls++
+	return &route.Error{Status: 501, Code: "SCOPED"}, true
+}
+func (middlewareScopeFilter) NeedsEndpointScope() bool { return true }
+
+func TestMiddlewareFilterBoundaries(t *testing.T) {
+	for _, mode := range []string{"before", "route-before", "after-uncommitted", "after-committed", "endpoint-panic", "filter-panic", "middleware-filter-panic", "decline", "record-error", "unknown", "unknown-panic"} {
+		t.Run(mode, func(t *testing.T) {
+			globalCalls, localCalls, scopeCalls := 0, 0, 0
+			normal := middlewareTestFilter(func(ctx context.Context, err error) (*route.Error, bool) {
+				globalCalls++
+				if !errors.Is(err, route.PanicError{}) {
+					t.Error("raw panic value escaped", err)
+				}
+				ex, ok := route.ExecutionFrom(ctx)
+				if !ok || ex.HasHandler() {
+					t.Error("unexpected middleware metadata")
+				}
+				if mode == "middleware-filter-panic" {
+					panic("Filter failed")
+				}
+				if mode == "decline" {
+					return nil, false
+				}
+				return &route.Error{Status: 500, Code: "GLOBAL"}, true
+			})
+			r := route.Of("/probe", func(context.Context, struct{}) (string, error) {
+				if mode == "endpoint-panic" || mode == "filter-panic" {
+					panic("controller")
+				}
+				return "ok", nil
+			})
+			r.Filters = []route.ExceptionFilter{middlewareTestFilter(func(context.Context, error) (*route.Error, bool) {
+				localCalls++
+				if mode == "filter-panic" {
+					panic("local filter")
+				}
+				return &route.Error{Status: 500, Code: "LOCAL"}, true
+			})}
+			middleware := func(c *gin.Context) {
+				if mode == "before" || mode == "middleware-filter-panic" || mode == "decline" || mode == "unknown-panic" {
+					panic(&route.Error{Status: 403, Code: "private"})
+				}
+				if mode == "record-error" {
+					c.Error(errors.New("diagnostic only"))
+				}
+				c.Next()
+				if mode == "after-uncommitted" || mode == "after-committed" {
+					panic("middleware post")
+				}
+			}
+			routeMiddleware := func(c *gin.Context) {
+				if mode == "route-before" {
+					panic("route middleware")
+				}
+				if mode == "after-uncommitted" {
+					c.Abort()
+					return
+				}
+				c.Next()
+			}
+			h, err := BuildWithMapper("", []route.Route{r}, nil, Middleware{
+				Filters: []route.ExceptionFilter{normal, middlewareScopeFilter{&scopeCalls}},
+				Global:  gin.HandlersChain{middleware}, Routes: map[Endpoint]gin.HandlersChain{{Method: "GET", Path: "/probe"}: {routeMiddleware}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := "/probe"
+			if mode == "unknown" || mode == "unknown-panic" {
+				path = "/unknown"
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+			status, body, gc, lc := 500, `{"code":"GLOBAL"}`, 1, 0
+			switch mode {
+			case "after-committed", "record-error":
+				status, body, gc = 200, `"ok"`, 0
+			case "endpoint-panic":
+				body, gc, lc = `{"code":"LOCAL"}`, 0, 1
+			case "filter-panic":
+				body, gc, lc = `{"code":"INTERNAL"}`, 0, 1
+			case "middleware-filter-panic", "decline":
+				body = `{"code":"INTERNAL"}`
+			case "unknown":
+				status, body, gc = 404, "404 page not found", 0
+			}
+			if w.Code != status || w.Body.String() != body || globalCalls != gc || localCalls != lc || scopeCalls != 0 {
+				t.Fatalf("%d %s global=%d local=%d scoped=%d", w.Code, w.Body, globalCalls, localCalls, scopeCalls)
+			}
+		})
+	}
+}
+
+func TestMiddlewarePostResumesAfterEndpointFailure(t *testing.T) {
+	post := false
+	r := route.Of("/probe", func(context.Context, struct{}) (string, error) { return "", errors.New("controller") })
+	r.Filters = []route.ExceptionFilter{route.Catch[error](func(context.Context, error) *route.Error { panic("local Filter failed") })}
+	h, err := BuildWithMapper("", []route.Route{r}, nil, Middleware{
+		Filters: []route.ExceptionFilter{route.Catch[error](func(context.Context, error) *route.Error { t.Error("global Filter reentered"); return nil })},
+		Global:  gin.HandlersChain{func(c *gin.Context) { c.Next(); post = true }},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/probe", nil))
+	want := true
+	if post != want || w.Code != 500 || w.Body.String() != `{"code":"INTERNAL"}` {
+		t.Fatal(post, w.Code, w.Body.String())
+	}
+	t.Logf("middleware post executed: %v", post)
+}
+
+func TestMiddlewareScopedFilterWarningOnce(t *testing.T) {
+	var output bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	calls := 0
+	h, err := BuildWithMapper("", nil, nil, Middleware{
+		Filters: []route.ExceptionFilter{middlewareScopeFilter{&calls}},
+		Global:  gin.HandlersChain{func(*gin.Context) { panic("middleware") }},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/unknown", nil))
+		if w.Code != 500 || w.Body.String() != `{"code":"INTERNAL"}` {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if calls != 0 || strings.Count(output.String(), "request-scoped global filter(s)") != 1 {
+		t.Fatal(calls, output.String())
 	}
 }

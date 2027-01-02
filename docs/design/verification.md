@@ -67,6 +67,8 @@ GIN_MODE=release go test ./internal/adapter/gin ./internal/runtime -run '^$' \
 
 Interceptor 基准中，原 BenchmarkInterceptorChain 测量 next()；BenchmarkContextInterceptorChain 的 Explicit 测量 next(ctx) 本身，Value 另包含业务 WithValue 分配，Filtered 对照启用 Filter 后的失败上下文记录成本。分别记录零层、1/4/8 层和串并行，正确性与计时分开执行。
 
+middleware 恢复单独使用 `BenchmarkMiddlewareRecovery`，对照普通全局 Filter 开关、0/1/4/8 层 middleware、串行和并行。0层验证未使用的 Filter 不激活新边界。记录是否包含真实请求级 DI，不能把恢复层基准当成完整 DI 成本。
+
 ### 与直接使用 Gin 对照
 
 ```sh

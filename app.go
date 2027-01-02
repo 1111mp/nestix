@@ -103,6 +103,7 @@ func (a *App) UseGuards(guards ...route.Guard) { a.UseGlobalGuards(guards...) }
 
 // UseGlobalFilters registers instances after module filters. Matching runs
 // in reverse order, after method and controller filters have declined.
+// Middleware panics use only global instances which need no endpoint scope.
 func (a *App) UseGlobalFilters(filters ...route.ExceptionFilter) {
 	a.configure(func() { a.middleware.Filters = append(a.middleware.Filters, filters...) })
 }

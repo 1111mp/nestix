@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/1111mp/nestix/route"
+	g "github.com/gin-gonic/gin"
 )
 
 func BenchmarkInterceptorChain(b *testing.B) {
@@ -67,6 +68,49 @@ func BenchmarkContextInterceptorChain(b *testing.B) {
 						r.Filters = []route.ExceptionFilter{route.Catch[error](func(context.Context, error) *route.Error { return &route.Error{Status: 500, Code: "FILTERED"} })}
 					}
 					h, err := Build("", []route.Route{r})
+					if err != nil {
+						b.Fatal(err)
+					}
+					b.ReportAllocs()
+					b.ResetTimer()
+					if parallel {
+						b.RunParallel(func(pb *testing.PB) {
+							req := httptest.NewRequest("GET", "/probe", nil)
+							w := &discardResponse{header: make(http.Header)}
+							for pb.Next() {
+								clear(w.header)
+								h.ServeHTTP(w, req)
+							}
+						})
+						return
+					}
+					req := httptest.NewRequest("GET", "/probe", nil)
+					w := &discardResponse{header: make(http.Header)}
+					for b.Loop() {
+						clear(w.header)
+						h.ServeHTTP(w, req)
+					}
+				})
+			}
+		}
+	}
+}
+
+// Measure optional middleware recovery separately from Interceptor execution.
+// Layers=0 verifies that an unused global Filter does not activate the boundary.
+func BenchmarkMiddlewareRecovery(b *testing.B) {
+	for _, globalFilter := range []bool{false, true} {
+		for _, layers := range []int{0, 1, 4, 8} {
+			for _, parallel := range []bool{false, true} {
+				b.Run(fmt.Sprintf("GlobalFilter=%v/Layers=%d/Parallel=%v", globalFilter, layers, parallel), func(b *testing.B) {
+					mw := Middleware{}
+					if globalFilter {
+						mw.Filters = []route.ExceptionFilter{route.Catch[error](func(context.Context, error) *route.Error { return &route.Error{Status: 500, Code: "FAILED"} })}
+					}
+					for range layers {
+						mw.Global = append(mw.Global, func(c *g.Context) { c.Next() })
+					}
+					h, err := BuildWithMapper("", []route.Route{route.Of("/probe", func(context.Context, struct{}) (string, error) { return "ok", nil })}, nil, mw)
 					if err != nil {
 						b.Fatal(err)
 					}

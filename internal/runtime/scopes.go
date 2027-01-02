@@ -143,6 +143,11 @@ func (r scopedRef) resolve(ctx context.Context) (any, error) {
 	}
 	return got.value.Interface(), nil
 }
+
+// NeedsEndpointScope lets the adapter exclude this unresolved component from
+// middleware recovery without constructing request dependencies.
+func (scopedRef) NeedsEndpointScope() bool { return true }
+
 func (r scopedRef) CanActivate(ctx context.Context, h http.Header) (context.Context, error) {
 	v, err := r.resolve(ctx)
 	if err != nil {

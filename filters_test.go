@@ -106,10 +106,14 @@ func TestFilterFailureIsTerminal(t *testing.T) {
 }
 
 func TestFilterBoundaries(t *testing.T) {
-	// The before/unknown cases characterize current exception coverage.
+	// Middleware panics use ordinary global Filters; unknown routes stay unchanged.
 	// Committed-response and invalid-filter checks are separate guarantees.
 	a := New(Module{})
-	a.UseGlobalFilters(route.Catch(func(context.Context, error) *route.Error { t.Fatal("unexpected dispatch"); return nil }))
+	calls := 0
+	a.UseGlobalFilters(route.Catch(func(context.Context, error) *route.Error {
+		calls++
+		return &route.Error{Status: 500, Code: "MIDDLEWARE"}
+	}))
 	a.Use(func(c *gin.Context) {
 		switch c.Request.URL.Path {
 		case "/before":
@@ -124,13 +128,16 @@ func TestFilterBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkResponse(t, h, "GET", "/before", 500, `{"code":"INTERNAL"}`)
+	checkResponse(t, h, "GET", "/before", 500, `{"code":"MIDDLEWARE"}`)
 	for path, status := range map[string]int{"/unknown": 404, "/written": 202} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != status || status == 202 && w.Body.String() != "already written" {
 			t.Fatal(w.Code, w.Body.String())
 		}
+	}
+	if calls != 1 {
+		t.Fatal("unexpected global Filter dispatch", calls)
 	}
 	for _, f := range []route.ExceptionFilter{nil, route.Catch[error](nil)} {
 		bad := New(Module{})

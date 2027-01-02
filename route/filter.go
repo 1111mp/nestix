@@ -5,17 +5,17 @@ import (
 	"errors"
 )
 
-// ExceptionFilter handles errors escaping an HTTP endpoint. Return false to
+// ExceptionFilter handles HTTP errors within its registration boundary. Return false to
 // continue matching. Returning true owns the response, even for a nil or
 // invalid result (which becomes 500 INTERNAL). Instances may run concurrently.
 type ExceptionFilter interface {
 	Catch(context.Context, error) (*Error, bool)
 }
 
-// PanicError represents a recovered endpoint panic without exposing its value.
+// PanicError represents a recovered request panic without exposing its value.
 type PanicError struct{}
 
-func (PanicError) Error() string { return "endpoint panic" }
+func (PanicError) Error() string { return "request panic" }
 
 // ResponseEncodingError identifies a failure preparing a successful JSON
 // response. Cause is for explicit trusted diagnostics; it is deliberately not

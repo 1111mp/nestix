@@ -91,3 +91,31 @@ func resetResponseContentHeaders(c *gin.Context) {
 		}
 	}
 }
+
+// This final endpoint boundary prevents a failed Filter or mapper from being
+// dispatched again as a middleware panic. Middleware post-processing resumes
+// after the endpoint has produced its safe response.
+func recoverEndpointBoundary(c *gin.Context) {
+	if recover() != nil {
+		respondError(c, nil, nil)
+	}
+}
+
+func recoverMiddlewareWithFilters(filters []route.ExceptionFilter) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// If middleware error handling itself fails, never enter the Filter chain again.
+		defer recoverEndpointBoundary(c)
+		defer func() {
+			if recover() != nil {
+				if c.Writer.Written() {
+					c.Abort()
+					return
+				}
+				resetResponseContentHeaders(c)
+				ctx := (route.Route{}).RequestContext(c.Request, c.FullPath())
+				dispatchEndpointError(ctx, c, filters, nil, route.PanicError{}, true)
+			}
+		}()
+		c.Next()
+	}
+}

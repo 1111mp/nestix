@@ -274,3 +274,41 @@ func TestRequestContractConcurrentScopeIsolation(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+type middlewareRequestFilter struct{}
+
+func (*middlewareRequestFilter) Catch(context.Context, error) (*route.Error, bool) {
+	return &route.Error{Status: 501, Code: "SCOPED"}, true
+}
+
+func TestMiddlewareFilterDoesNotConstructScope(t *testing.T) {
+	constructs, normalCalls := 0, 0
+	var routes []route.Route
+	filters := []route.ExceptionFilter{route.Catch[error](func(context.Context, error) *route.Error {
+		normalCalls++
+		return &route.Error{Status: 500, Code: "GLOBAL"}
+	})}
+	options, err := Assembly([]Node{
+		{Request: true, GlobalFilter: true, New: func() *middlewareRequestFilter { constructs++; return &middlewareRequestFilter{} }},
+		{New: func() *struct{} { return &struct{}{} }, Routes: func(any) []route.Route {
+			return []route.Route{route.Of("/probe", func(context.Context, struct{}) (string, error) { return "ok", nil })}
+		}},
+	}, &routes, nil, nil, &filters, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.New(fx.NopLogger, options).Err(); err != nil {
+		t.Fatal(err)
+	}
+	// Put the scoped wrapper last so failing to partition it would swallow fallback.
+	filters[0], filters[1] = filters[1], filters[0]
+	h, err := adapter.BuildWithMapper("", routes, nil, adapter.Middleware{Filters: filters, Global: gin.HandlersChain{func(*gin.Context) { panic("middleware") }}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/probe", nil))
+	if constructs != 0 || normalCalls != 1 || w.Code != 500 || w.Body.String() != `{"code":"GLOBAL"}` {
+		t.Fatal(constructs, normalCalls, w.Code, w.Body.String())
+	}
+}

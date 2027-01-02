@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"net/http"
 	"reflect"
@@ -48,9 +49,36 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	if mw.BodyLimit == 0 {
 		mw.BodyLimit = 1 << 20
 	}
+	hasMiddleware := len(mw.Global) > 0
+	if !hasMiddleware {
+		for _, chain := range mw.Routes {
+			if len(chain) > 0 {
+				hasMiddleware = true
+				break
+			}
+		}
+	}
+	var outerFilters []route.ExceptionFilter
+	skippedFilters := 0
+	if hasMiddleware {
+		for _, filter := range mw.Filters {
+			if nilComponent(filter) {
+				return nil, errors.New("nil global filter")
+			}
+			if scoped, ok := filter.(interface{ NeedsEndpointScope() bool }); ok && scoped.NeedsEndpointScope() {
+				skippedFilters++
+				continue
+			}
+			outerFilters = append(outerFilters, filter)
+		}
+	}
 	engine := gin.New()
 	validator := new(inputValidator)
-	engine.Use(recoverRequest)
+	if len(outerFilters) > 0 {
+		engine.Use(recoverMiddlewareWithFilters(outerFilters))
+	} else {
+		engine.Use(recoverRequest)
+	}
 	var dev *development
 	if launch.Supervised() {
 		dev = &development{engine: engine, log: launch.Development{Routes: map[string]string{}}}
@@ -89,7 +117,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		key := Endpoint{method, path}
 		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
-		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit); err != nil {
+		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit, len(outerFilters) > 0); err != nil {
 			return nil, err
 		}
 		delete(pending, key)
@@ -102,6 +130,9 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	}
 	if err := checkRoutes("interceptor", pendingInterceptors); err != nil {
 		return nil, err
+	}
+	if skippedFilters > 0 {
+		log.Printf("nestix: %d request-scoped global filter(s) do not handle middleware panics; register an ordinary global filter for middleware failures", skippedFilters)
 	}
 	if dev != nil {
 		return dev, nil
@@ -244,7 +275,7 @@ func nilComponent(component any) bool {
 	return false
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator, bodyLimit int64) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator, bodyLimit int64, protectMiddleware bool) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -345,6 +376,10 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			resetResponseContentHeaders(c)
 			dispatchEndpointError(ctx, c, r.Filters, nil, encodingErr, true)
 		}
+	}
+	if protectMiddleware {
+		body := endpoint
+		endpoint = func(c *gin.Context) { defer recoverEndpointBoundary(c); body(c) }
 	}
 	group.Handle(method, path, append(slices.Clip(handlers), endpoint)...)
 	return nil

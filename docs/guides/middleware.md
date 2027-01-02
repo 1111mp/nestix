@@ -155,7 +155,23 @@ app.UseFor("GET", "/hello/:name", checkPreview)
 
 拒绝请求时调用 `c.AbortWithStatusJSON(...)` 并立即 `return`。单独返回仍可能由 Gin 继续执行下游。短路后不会绑定或调用控制器，外层中间件仍可执行退出逻辑。
 
-中间件 panic 时，框架在响应尚未提交时返回 500 和 `{"code":"INTERNAL"}`。已写出的响应保持原样。中间件自身不要在下游写出响应后追加正文。
+## panic 与全局 Filter
+
+中间件 panic 在响应尚未提交时转换为安全的 `route.PanicError`，依次尝试普通全局 Filter；无人接受时返回 500 和 `{"code":"INTERNAL"}`，不调用业务错误映射器。原始 panic 值不作为业务错误或客户端消息传递。
+
+沿用现有注册方式，在入口导入 `context` 和 `github.com/1111mp/nestix/route`：
+
+```go
+app.UseGlobalFilters(route.Catch[route.PanicError](func(ctx context.Context, _ route.PanicError) *route.Error {
+    return &route.Error{Status: 500, Code: "REQUEST_FAILED"}
+}))
+```
+
+模块中的普通 `nestix.GlobalFilter` 同样适用；控制器和方法 Filter 不参与。依赖请求级 Provider 的全局 Filter 在此阶段被跳过，应用启动时提示一次，不会为了处理 middleware panic 提前创建 endpoint Scope。Filter 可通过 `route.ExecutionFrom(ctx)` 获取原始请求，控制器/方法元数据不可用，先检查 `HasHandler()`。
+
+`c.Error(err)` 继续作为 Gin 错误记录，不自动转成失败响应；业务校验优先使用 Guard，或在 middleware 中显式 Abort 并返回。未知 URL 保留原有 404，已写出的响应保持原样。
+
+恢复边界仅在应用同时有用户 middleware 和普通全局 Filter 时启用。启用后，endpoint 的 Filter/mapper 失败会先安全兜底，再返回到外层 `c.Next()` 后置逻辑，避免异常被重复分派。middleware 自身 panic 仍按 Go 调用栈展开，不保证其后置语句继续执行；必须执行的清理使用 defer。后置逻辑不要在下游已写出响应后追加正文。
 
 ## 请求上下文
 
