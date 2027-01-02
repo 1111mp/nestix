@@ -138,3 +138,42 @@ func BenchmarkMiddlewareRecovery(b *testing.B) {
 		}
 	}
 }
+
+// Keep unknown-route overhead separate from matched endpoint performance.
+func BenchmarkNotFound(b *testing.B) {
+	for _, filtered := range []bool{false, true} {
+		for _, parallel := range []bool{false, true} {
+			b.Run(fmt.Sprintf("Filter=%v/Parallel=%v", filtered, parallel), func(b *testing.B) {
+				mw := Middleware{}
+				if filtered {
+					mw.Filters = []route.ExceptionFilter{route.Catch[route.NotFoundError](func(context.Context, route.NotFoundError) *route.Error {
+						return &route.Error{Status: 404, Code: "NOT_FOUND"}
+					})}
+				}
+				h, err := BuildWithMapper("", nil, nil, mw)
+				if err != nil {
+					b.Fatal(err)
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				if parallel {
+					b.RunParallel(func(pb *testing.PB) {
+						req := httptest.NewRequest("GET", "/missing", nil)
+						w := &discardResponse{header: make(http.Header)}
+						for pb.Next() {
+							clear(w.header)
+							h.ServeHTTP(w, req)
+						}
+					})
+					return
+				}
+				req := httptest.NewRequest("GET", "/missing", nil)
+				w := &discardResponse{header: make(http.Header)}
+				for b.Loop() {
+					clear(w.header)
+					h.ServeHTTP(w, req)
+				}
+			})
+		}
+	}
+}

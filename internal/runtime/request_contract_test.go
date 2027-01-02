@@ -311,4 +311,15 @@ func TestMiddlewareFilterDoesNotConstructScope(t *testing.T) {
 	if constructs != 0 || normalCalls != 1 || w.Code != 500 || w.Body.String() != `{"code":"GLOBAL"}` {
 		t.Fatal(constructs, normalCalls, w.Code, w.Body.String())
 	}
+	// Unknown routes must not construct the actual request-scoped filter either.
+	h, err = adapter.BuildWithMapper("", routes, nil, adapter.Middleware{Filters: filters})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/missing", nil))
+	if constructs != 0 || normalCalls != 2 || w.Code != 500 {
+		t.Fatal(constructs, normalCalls, w.Code)
+	}
+
 }

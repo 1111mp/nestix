@@ -153,7 +153,7 @@ curl -i http://127.0.0.1:8080/api/hello/Ada
 | 业务错误 | 400–599 | 非空的公开错误码 |
 | 未识别的错误、状态越界或错误码为空 | 500 | INTERNAL |
 
-成功响应编码失败先以 `route.ResponseEncodingError` 进入 endpoint Filter；无人接受时返回 500 INTERNAL，不调用业务映射器。映射器自身 panic 也返回 500 INTERNAL，不重试映射器。端点 panic 可由过滤器按 `route.PanicError` 处理；middleware panic 只尝试普通全局 Filter，不创建 endpoint Scope。无人接受时直接返回 500 INTERNAL，不调用业务 mapper。已经写出的响应保持原样。未匹配路由沿用 Gin 的 404 纯文本响应，不经过映射器。
+成功响应编码失败先以 `route.ResponseEncodingError` 进入 endpoint Filter；无人接受时返回 500 INTERNAL，不调用业务映射器。映射器自身 panic 也返回 500 INTERNAL，不重试映射器。端点 panic 可由过滤器按 `route.PanicError` 处理；middleware panic 只尝试普通全局 Filter，不创建 endpoint Scope。无人接受时直接返回 500 INTERNAL，不调用业务 mapper。已经写出的响应保持原样。未匹配路由以 `route.NotFoundError` 进入普通全局 Filter，无人接受时返回 `404 {"code":"NOT_FOUND"}`，不经过业务映射器。
 
 ## 与 [NestJS Exception Filters](https://docs.nestjs.com/exception-filters) 对照
 

@@ -131,7 +131,7 @@ func TestMiddlewareFilterBoundaries(t *testing.T) {
 			globalCalls, localCalls, scopeCalls := 0, 0, 0
 			normal := middlewareTestFilter(func(ctx context.Context, err error) (*route.Error, bool) {
 				globalCalls++
-				if !errors.Is(err, route.PanicError{}) {
+				if mode != "unknown" && !errors.Is(err, route.PanicError{}) {
 					t.Error("raw panic value escaped", err)
 				}
 				ex, ok := route.ExecutionFrom(ctx)
@@ -205,7 +205,7 @@ func TestMiddlewareFilterBoundaries(t *testing.T) {
 			case "middleware-filter-panic", "decline":
 				body = `{"code":"INTERNAL"}`
 			case "unknown":
-				status, body, gc = 404, "404 page not found", 0
+				status, body, gc = 500, `{"code":"GLOBAL"}`, 1
 			}
 			if w.Code != status || w.Body.String() != body || globalCalls != gc || localCalls != lc || scopeCalls != 0 {
 				t.Fatalf("%d %s global=%d local=%d scoped=%d", w.Code, w.Body, globalCalls, localCalls, scopeCalls)
@@ -256,5 +256,98 @@ func TestMiddlewareScopedFilterWarningOnce(t *testing.T) {
 	}
 	if calls != 0 || strings.Count(output.String(), "request-scoped global filter(s)") != 1 {
 		t.Fatal(calls, output.String())
+	}
+}
+
+func TestNotFoundFilters(t *testing.T) {
+	for _, mode := range []string{"default", "accept", "decline", "panic", "panic-no-middleware", "invalid", "committed", "abort", "order"} {
+		t.Run(mode, func(t *testing.T) {
+			calls, scoped, post := 0, 0, false
+			mw := Middleware{}
+			filter := middlewareTestFilter(func(ctx context.Context, err error) (*route.Error, bool) {
+				calls++
+				if !errors.Is(err, route.NotFoundError{}) {
+					t.Fatalf("unexpected error %v", err)
+				}
+				ex, ok := route.ExecutionFrom(ctx)
+				if !ok || ex.HasHandler() {
+					t.Fatal("unexpected handler metadata")
+				}
+				switch mode {
+				case "panic", "panic-no-middleware":
+					panic("secret")
+				case "decline":
+					return nil, false
+				case "invalid":
+					return nil, true
+				}
+				return &route.Error{Status: 404, Code: "CUSTOM_NOT_FOUND"}, true
+			})
+			if mode != "default" {
+				mw.Filters = []route.ExceptionFilter{filter, middlewareScopeFilter{&scoped}}
+			}
+			if mode == "order" {
+				mw.Filters = append([]route.ExceptionFilter{middlewareTestFilter(func(context.Context, error) (*route.Error, bool) { t.Fatal("wrong order"); return nil, false })}, mw.Filters...)
+			}
+			// Exercise recovery without enabling middleware recovery in the other cases.
+			if mode == "panic" || mode == "committed" || mode == "abort" {
+				mw.Global = gin.HandlersChain{func(c *gin.Context) {
+					c.Header("Location", "/old")
+					c.Header("X-Request-ID", "trace")
+					if mode == "committed" {
+						c.String(202, "written")
+					}
+					if mode == "abort" {
+						c.AbortWithStatus(204)
+						return
+					}
+					c.Next()
+					post = true
+				}}
+			}
+			h, err := BuildWithMapper("/api", nil, func(error) *route.Error { t.Fatal("business mapper invoked"); return nil }, mw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("GET", "/missing?secret=value", nil))
+			status, body, wantCalls := 404, `{"code":"CUSTOM_NOT_FOUND"}`, 1
+			switch mode {
+			case "default", "decline":
+				body = `{"code":"NOT_FOUND"}`
+			case "panic", "panic-no-middleware", "invalid":
+				status, body = 500, `{"code":"INTERNAL"}`
+			case "committed":
+				status, body, wantCalls = 202, "written", 0
+			case "abort":
+				status, body, wantCalls = 204, "", 0
+			}
+			if mode == "default" {
+				wantCalls = 0
+			}
+			if w.Code != status || w.Body.String() != body || calls != wantCalls || scoped != 0 {
+				t.Fatalf("%d %s calls=%d scoped=%d", w.Code, w.Body, calls, scoped)
+			}
+			if mode == "panic" && (!post || w.Header().Get("X-Request-ID") != "trace" || w.Header().Get("Location") != "") {
+				t.Fatal("lost post processing or unsafe headers", w.Header(), post)
+			}
+		})
+	}
+}
+
+// Preserve Gin's JSON encoding and Content-Type behavior when replacing the map
+// with a fixed response shape, including escaping and malformed UTF-8 handling.
+func TestErrorResponseEncodingParity(t *testing.T) {
+	for _, code := range []string{"NOT_FOUND", "中文", "<script>&", "quote\"\n\t\\", "\u2028\u2029", string([]byte{0xff, 'x'})} {
+		t.Run(code, func(t *testing.T) {
+			actual, reference := httptest.NewRecorder(), httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(actual)
+			writeError(ctx, &route.Error{Status: 404, Code: code})
+			ref, _ := gin.CreateTestContext(reference)
+			ref.JSON(404, gin.H{"code": code})
+			if actual.Code != reference.Code || actual.Body.String() != reference.Body.String() || actual.Header().Get("Content-Type") != reference.Header().Get("Content-Type") || !ctx.IsAborted() {
+				t.Fatalf("actual %d %q %v; reference %d %q %v", actual.Code, actual.Body, actual.Header(), reference.Code, reference.Body, reference.Header())
+			}
+		})
 	}
 }

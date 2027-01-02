@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 
 	"github.com/1111mp/nestix/route"
 	"github.com/gin-gonic/gin"
@@ -45,7 +44,9 @@ func writeError(c *gin.Context, public *route.Error) {
 	if public == nil || public.Status < 400 || public.Status > 599 || public.Code == "" {
 		public = &route.Error{Status: http.StatusInternalServerError, Code: "INTERNAL"}
 	}
-	c.JSON(public.Status, gin.H{"code": public.Code})
+	c.JSON(public.Status, struct {
+		Code string `json:"code"`
+	}{Code: public.Code})
 }
 
 // Keep one dispatch attempt. A filter failure reaches recoverRequest and cannot
@@ -55,8 +56,8 @@ func dispatchEndpointError(ctx context.Context, c *gin.Context, filters []route.
 		c.Abort()
 		return
 	}
-	for _, filter := range slices.Backward(filters) {
-		if public, ok := filter.Catch(ctx, err); ok {
+	for i := len(filters) - 1; i >= 0; i-- {
+		if public, ok := filters[i].Catch(ctx, err); ok {
 			writeError(c, public)
 			return
 		}
@@ -117,5 +118,34 @@ func recoverMiddlewareWithFilters(filters []route.ExceptionFilter) gin.HandlerFu
 			}
 		}()
 		c.Next()
+	}
+}
+
+var notFoundResponse = []byte(`{"code":"NOT_FOUND"}`)
+
+// NoRoute runs only after routing fails. Keep its own boundary so a failed
+// Filter cannot be dispatched again as a middleware panic.
+func notFoundHandler(filters []route.ExceptionFilter) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		defer recoverEndpointBoundary(c)
+		if c.Writer.Written() {
+			c.Abort()
+			return
+		}
+		resetResponseContentHeaders(c)
+		if len(filters) > 0 {
+			ctx := (route.Route{}).RequestContext(c.Request, "")
+			for i := len(filters) - 1; i >= 0; i-- {
+				if public, ok := filters[i].Catch(ctx, route.NotFoundError{}); ok {
+					writeError(c, public)
+					return
+				}
+			}
+		}
+		// The default body is constant; avoid a map and JSON encoding per miss.
+		c.Abort()
+		c.Header("Content-Type", "application/json; charset=utf-8")
+		c.Status(http.StatusNotFound)
+		_, _ = c.Writer.Write(notFoundResponse)
 	}
 }

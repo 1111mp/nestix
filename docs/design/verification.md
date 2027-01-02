@@ -100,3 +100,5 @@ BenchmarkHTTPHandler 对照同一 endpoint 的 Adapter 和初始化后的应用 
 实现、回归测试、受影响文档和兼容说明一起审查。性能优化保持请求契约；行为修正明确迁移影响。测量报告独立保存环境、结果和限制，不把某台机器的数字写成框架保证。
 
 跨框架比较另行固定语言运行时、框架/adapter 版本及等价功能，并分别实测；源码阅读或单侧基准不能证明两端性能高低。
+
+未知路径分派通过 `BenchmarkNotFound` 单独测量无 Filter 与普通全局 Filter、串行与并行场景；用 `BenchmarkMiddlewareRecovery` 同时检查匹配成功的请求不受 NoRoute 改动影响。对比默认纯文本与 JSON 404 时必须说明响应格式不同，不能把额外编码成本归因于路由查找。NoRoute 的默认响应、decline、Filter panic、已提交/Abort、倒序匹配与 scoped Filter 隔离纳入既有回归测试。错误响应编码优化还需对照既有 JSON 输出，覆盖特殊字符和非法 UTF-8，保持响应字节与 Content-Type。

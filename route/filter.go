@@ -17,6 +17,12 @@ type PanicError struct{}
 
 func (PanicError) Error() string { return "request panic" }
 
+// NotFoundError identifies a request that did not match an endpoint.
+// It carries no raw URL or query; inspect the request context when needed.
+type NotFoundError struct{}
+
+func (NotFoundError) Error() string { return "route not found" }
+
 // ResponseEncodingError identifies a failure preparing a successful JSON
 // response. Cause is for explicit trusted diagnostics; it is deliberately not
 // exposed through Unwrap, so embedded business errors cannot match by accident.

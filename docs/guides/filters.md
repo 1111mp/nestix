@@ -158,7 +158,7 @@ type MethodFilter struct {
 
 只返回 400–599 和非空公开码，不要回传 err.Error()。框架统一写响应，已写入的内容不再覆盖。命中后返回 nil、非法响应或过滤器自身 panic 均直接返回 500 INTERNAL。请求 panic 只提供 PanicError，未匹配时直接返回 500 INTERNAL。
 
-与 [NestJS](https://docs.nestjs.com/exception-filters) 的异常类匹配不同，Go 使用错误链和类型匹配。这里保留 Gin 的未知路径 404。中间件 panic 仅尝试普通全局 Filter，不使用方法/控制器 Filter，也不创建 endpoint Scope。请求级全局 Filter 不参与 middleware 异常处理，启动时会提示；未知路径本身和启动错误仍不进入 Filter。详见[中间件异常边界](middleware.md#panic-与全局-filter)。
+与 [NestJS](https://docs.nestjs.com/exception-filters) 的异常类匹配不同，Go 使用错误链和类型匹配。未知路径以 `route.NotFoundError` 进入普通全局 Filter，无人接受时返回 `404 {"code":"NOT_FOUND"}`。中间件 panic 仅尝试普通全局 Filter，不使用方法/控制器 Filter，也不创建 endpoint Scope。请求级全局 Filter 不参与 middleware 和未知路径处理，启动时会提示；启动错误不进入 Filter。详见[中间件异常边界](middleware.md#panic-与全局-filter)。
 
 ## 成功响应编码失败
 
@@ -206,3 +206,17 @@ done
 按输出顺序，六次请求分别验证成功响应、方法、控制器、模块全局、默认回退和入口全局处理。
 
 **验证同层顺序**时，请修改自己项目里的完整示例。为了观察两个过滤器同时匹配的效果，示例中的 `OrderFilter` 也接受 `duplicate`。把方法注解改成 `@UseFilters OrderFilter, MethodFilter`，重复订单返回 `DUPLICATE`。交换两个名字后再请求，结果变成 `ORDER_LOCKED`。实际业务中建议沿用前面只匹配锁定错误的写法。
+
+## 统一未知路径的响应
+
+在应用入口注册普通全局 Filter，即可统一未匹配 URL 的错误码：
+
+~~~go
+app.UseGlobalFilters(route.Catch[route.NotFoundError](
+    func(context.Context, route.NotFoundError) *route.Error {
+        return &route.Error{Status: 404, Code: "API_NOT_FOUND"}
+    },
+))
+~~~
+
+此时请求没有对应的控制器或方法，`ExecutionContext.HasHandler()` 为 false。只匹配普通全局 Filter，不构造请求级依赖，也不调用业务错误映射器。catch-all Filter 同样可以接管，应注意不要把所有未知路径改成 500。Filter 不接受时默认返回 404 NOT_FOUND；Filter 自身失败安全兜底为 500，不重复分派。全局 middleware 已 Abort 或提交响应时不再生成 404；路径范围与 Gin NoRoute 一致，包括全局前缀之外的未知路径。

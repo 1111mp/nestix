@@ -60,21 +60,19 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	}
 	var outerFilters []route.ExceptionFilter
 	skippedFilters := 0
-	if hasMiddleware {
-		for _, filter := range mw.Filters {
-			if nilComponent(filter) {
-				return nil, errors.New("nil global filter")
-			}
-			if scoped, ok := filter.(interface{ NeedsEndpointScope() bool }); ok && scoped.NeedsEndpointScope() {
-				skippedFilters++
-				continue
-			}
-			outerFilters = append(outerFilters, filter)
+	for _, filter := range mw.Filters {
+		if nilComponent(filter) {
+			return nil, errors.New("nil global filter")
 		}
+		if scoped, ok := filter.(interface{ NeedsEndpointScope() bool }); ok && scoped.NeedsEndpointScope() {
+			skippedFilters++
+			continue
+		}
+		outerFilters = append(outerFilters, filter)
 	}
 	engine := gin.New()
 	validator := new(inputValidator)
-	if len(outerFilters) > 0 {
+	if hasMiddleware && len(outerFilters) > 0 {
 		engine.Use(recoverMiddlewareWithFilters(outerFilters))
 	} else {
 		engine.Use(recoverRequest)
@@ -92,6 +90,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			return nil, err
 		}
 	}
+	engine.NoRoute(notFoundHandler(outerFilters))
 	pending := maps.Clone(mw.Routes)
 	pendingInterceptors := maps.Clone(mw.RouteInterceptors)
 	group := engine.Group(prefix)
@@ -117,7 +116,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		key := Endpoint{method, path}
 		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
-		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit, len(outerFilters) > 0); err != nil {
+		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit, hasMiddleware && len(outerFilters) > 0); err != nil {
 			return nil, err
 		}
 		delete(pending, key)
@@ -132,7 +131,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		return nil, err
 	}
 	if skippedFilters > 0 {
-		log.Printf("nestix: %d request-scoped global filter(s) do not handle middleware panics; register an ordinary global filter for middleware failures", skippedFilters)
+		log.Printf("nestix: %d request-scoped global filter(s) do not handle middleware panics or unknown routes; register an ordinary global filter for these failures", skippedFilters)
 	}
 	if dev != nil {
 		return dev, nil
