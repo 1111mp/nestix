@@ -102,3 +102,5 @@ BenchmarkHTTPHandler 对照同一 endpoint 的 Adapter 和初始化后的应用 
 跨框架比较另行固定语言运行时、框架/adapter 版本及等价功能，并分别实测；源码阅读或单侧基准不能证明两端性能高低。
 
 未知路径分派通过 `BenchmarkNotFound` 单独测量无 Filter 与普通全局 Filter、串行与并行场景；用 `BenchmarkMiddlewareRecovery` 同时检查匹配成功的请求不受 NoRoute 改动影响。对比默认纯文本与 JSON 404 时必须说明响应格式不同，不能把额外编码成本归因于路由查找。NoRoute 的默认响应、decline、Filter panic、已提交/Abort、倒序匹配与 scoped Filter 隔离纳入既有回归测试。错误响应编码优化还需对照既有 JSON 输出，覆盖特殊字符和非法 UTF-8，保持响应字节与 Content-Type。
+
+HTTP 故障日志用 `BenchmarkHTTPErrorLogging` 对比 Off、Disabled（Error 级别关闭）、Empty（空 Handler）、JSON/Text（编码后丢弃）和 File（同步文件输出，无 fsync/日志采集）。正常请求同时覆盖 Filter/Interceptor 和 middleware 恢复边界；故障覆盖普通错误、panic、编码与写出。计时清除开发监督标记，不将开发访问日志的额外成本算入生产路径。文件测试只代表本机输出成本，不能替代生产 sink 的背压评估。正确性验证另覆盖开发监督模式、原始原因、去重、无敏感请求数据自动采集、Handler 自身 panic、级别关闭、配置冻结和并发隔离。

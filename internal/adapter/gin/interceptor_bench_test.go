@@ -2,9 +2,15 @@ package gin
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/1111mp/nestix/internal/launch"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/1111mp/nestix/route"
@@ -177,3 +183,101 @@ func BenchmarkNotFound(b *testing.B) {
 		}
 	}
 }
+
+// Empty isolates the framework from formatting; JSON/Text include encoding but
+// discard output. File includes synchronous writes without fsync or log shipping.
+type benchmarkFaultHandler struct{ enabled bool }
+
+func (h benchmarkFaultHandler) Enabled(context.Context, slog.Level) bool { return h.enabled }
+func (benchmarkFaultHandler) Handle(context.Context, slog.Record) error  { return nil }
+func (h benchmarkFaultHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h benchmarkFaultHandler) WithGroup(string) slog.Handler            { return h }
+
+func BenchmarkHTTPErrorLogging(b *testing.B) {
+	b.Setenv(launch.Marker, "")
+	b.Setenv(launch.ReadyMarker, "")
+	for _, scenario := range []string{"Success", "SuccessFiltered", "SuccessMiddleware", "Unhandled", "Panic", "PanicFiltered", "Encode", "Write"} {
+		for _, mode := range []string{"Off", "Disabled", "Empty", "JSON", "Text", "File"} {
+			if (mode == "Text" || mode == "File") && scenario != "Unhandled" && scenario != "Panic" {
+				continue
+			}
+			for _, parallel := range []bool{false, true} {
+				b.Run(fmt.Sprintf("%s/%s/Parallel=%v", scenario, mode, parallel), func(b *testing.B) {
+					var logger *slog.Logger
+					switch mode {
+					case "Disabled":
+						logger = slog.New(benchmarkFaultHandler{false})
+					case "Empty":
+						logger = slog.New(benchmarkFaultHandler{true})
+					case "JSON":
+						logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+					case "Text":
+						logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+					case "File":
+						file, err := os.Create(filepath.Join(b.TempDir(), "faults.log"))
+						if err != nil {
+							b.Fatal(err)
+						}
+						b.Cleanup(func() { file.Close() })
+						logger = slog.New(slog.NewJSONHandler(file, nil))
+					}
+					failure := errors.New("benchmark fault")
+					r := route.Of("/probe", func(context.Context, struct{}) (any, error) {
+						switch scenario {
+						case "Unhandled":
+							return nil, failure
+						case "Panic", "PanicFiltered":
+							panic(failure)
+						case "Encode":
+							return func() {}, nil
+						}
+						return "ok", nil
+					})
+					if scenario == "SuccessFiltered" || scenario == "PanicFiltered" {
+						r.Filters = []route.ExceptionFilter{route.Catch[route.PanicError](func(context.Context, route.PanicError) *route.Error {
+							return &route.Error{Status: 500, Code: "FILTERED"}
+						})}
+						r.Interceptors = []route.Interceptor{func(ctx context.Context, next route.Next) (any, error) { return next(ctx) }}
+					}
+					mw := Middleware{ErrorLogger: logger}
+					if scenario == "SuccessMiddleware" {
+						mw.Global = g.HandlersChain{func(c *g.Context) { c.Next() }}
+						mw.Filters = []route.ExceptionFilter{route.Catch[route.PanicError](func(context.Context, route.PanicError) *route.Error {
+							return &route.Error{Status: 500, Code: "FILTERED"}
+						})}
+					}
+					h, err := BuildWithMapper("", []route.Route{r}, nil, mw)
+					if err != nil {
+						b.Fatal(err)
+					}
+					run := func(step func() bool) {
+						req := httptest.NewRequest("GET", "/probe", nil)
+						w := &discardResponse{header: make(http.Header)}
+						var writer http.ResponseWriter = w
+						if scenario == "Write" {
+							writer = benchmarkFailedWriter{w, failure}
+						}
+						for step() {
+							clear(w.header)
+							h.ServeHTTP(writer, req)
+						}
+					}
+					b.ReportAllocs()
+					b.ResetTimer()
+					if parallel {
+						b.RunParallel(func(pb *testing.PB) { run(pb.Next) })
+						return
+					}
+					run(b.Loop)
+				})
+			}
+		}
+	}
+}
+
+type benchmarkFailedWriter struct {
+	*discardResponse
+	failure error
+}
+
+func (w benchmarkFailedWriter) Write([]byte) (int, error) { return 0, w.failure }

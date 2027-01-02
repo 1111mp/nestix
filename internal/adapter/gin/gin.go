@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"maps"
 	"net/http"
 	"reflect"
@@ -29,6 +30,7 @@ func Build(prefix string, routes []route.Route) (http.Handler, error) {
 
 type Endpoint struct{ Method, Path string }
 type Middleware struct {
+	ErrorLogger       *slog.Logger
 	BodyLimit         int64
 	Interceptors      []route.Interceptor
 	RouteInterceptors map[Endpoint][]route.Interceptor
@@ -73,9 +75,9 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 	engine := gin.New()
 	validator := new(inputValidator)
 	if hasMiddleware && len(outerFilters) > 0 {
-		engine.Use(recoverMiddlewareWithFilters(outerFilters))
+		engine.Use(recoverMiddlewareWithFilters(outerFilters, mw.ErrorLogger))
 	} else {
-		engine.Use(recoverRequest)
+		engine.Use(recoverRequestWithLogger(mw.ErrorLogger))
 	}
 	var dev *development
 	if launch.Supervised() {
@@ -90,7 +92,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 			return nil, err
 		}
 	}
-	engine.NoRoute(notFoundHandler(outerFilters))
+	engine.NoRoute(notFoundHandler(outerFilters, mw.ErrorLogger))
 	pending := maps.Clone(mw.Routes)
 	pendingInterceptors := maps.Clone(mw.RouteInterceptors)
 	group := engine.Group(prefix)
@@ -116,7 +118,7 @@ func BuildWithMapper(prefix string, routes []route.Route, mapper func(error) *ro
 		key := Endpoint{method, path}
 		chain := slices.Concat(mw.Interceptors, r.Interceptors, pendingInterceptors[key])
 		delete(pendingInterceptors, key)
-		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit, hasMiddleware && len(outerFilters) > 0); err != nil {
+		if err := register(group, method, path, r, mapper, pending[key], chain, validator, mw.BodyLimit, hasMiddleware && len(outerFilters) > 0, mw.ErrorLogger); err != nil {
 			return nil, err
 		}
 		delete(pending, key)
@@ -274,7 +276,7 @@ func nilComponent(component any) bool {
 	return false
 }
 
-func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator, bodyLimit int64, protectMiddleware bool) (err error) {
+func register(group *gin.RouterGroup, method, path string, r route.Route, mapper func(error) *route.Error, handlers gin.HandlersChain, chain []route.Interceptor, validator *inputValidator, bodyLimit int64, protectMiddleware bool, logger *slog.Logger) (err error) {
 	// Gin panics on conflicts. Discard the partially built engine on error.
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -347,7 +349,7 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			defer release()
 			initial = scoped
 		}
-		ctx, out, err, panicked := execute(initial, c, r.Guards, run, len(r.Filters) != 0, len(chain) != 0)
+		ctx, out, err, panicked := execute(initial, c, r.Guards, run, len(r.Filters) != 0, len(chain) != 0, logger)
 		if trackContext && ctx != nil {
 			if state, ok := ctx.Value(executionStateKey{}).(*executionState); ok {
 				// A retained component context must not keep a deeper transaction
@@ -356,29 +358,32 @@ func register(group *gin.RouterGroup, method, path string, r route.Route, mapper
 			}
 		}
 		if c.Writer.Written() {
+			if err != nil && !panicked {
+				logFailure(logger, c, "endpoint", err, false)
+			}
 			c.Abort()
 			return
 		}
 		if ctx == nil {
-			respondError(c, nil, nil)
+			respondError(c, nil, nil, logger)
 			return
 		}
 		if err != nil {
-			dispatchEndpointError(ctx, c, r.Filters, mapper, err, panicked)
+			dispatchEndpointError(ctx, c, r.Filters, mapper, err, panicked, logger)
 			return
 		}
-		if encodingErr := writeSuccess(c, r.Response, out); encodingErr != nil {
+		if encodingErr := writeSuccess(c, r.Response, out, logger); encodingErr != nil {
 			if c.Writer.Written() {
 				c.Abort()
 				return
 			}
 			resetResponseContentHeaders(c)
-			dispatchEndpointError(ctx, c, r.Filters, nil, encodingErr, true)
+			dispatchEndpointError(ctx, c, r.Filters, nil, encodingErr, true, logger)
 		}
 	}
 	if protectMiddleware {
 		body := endpoint
-		endpoint = func(c *gin.Context) { defer recoverEndpointBoundary(c); body(c) }
+		endpoint = func(c *gin.Context) { defer recoverEndpointBoundary(c, logger); body(c) }
 	}
 	group.Handle(method, path, append(slices.Clip(handlers), endpoint)...)
 	return nil
@@ -403,7 +408,7 @@ func marshalResponse(out any) ([]byte, error) {
 	return data, nil
 }
 
-func writeSuccess(c *gin.Context, v route.Response, out any) error {
+func writeSuccess(c *gin.Context, v route.Response, out any, logger *slog.Logger) error {
 	status := v.Status
 	if status == 0 {
 		status = http.StatusOK
@@ -411,7 +416,7 @@ func writeSuccess(c *gin.Context, v route.Response, out any) error {
 	var data []byte
 	var err error
 	if v.Redirect == "" && status != http.StatusNoContent && status != http.StatusResetContent {
-		data, err = encodeResponse(out)
+		data, err = encodeResponse(out, c, logger)
 		if err != nil {
 			return err
 		}
@@ -437,6 +442,7 @@ func writeSuccess(c *gin.Context, v route.Response, out any) error {
 		if err := body.Render(c.Writer); err != nil {
 			_ = c.Error(err)
 			c.Abort()
+			logFailure(logger, c, "write", err, false)
 		}
 	}
 	return nil
@@ -444,12 +450,13 @@ func writeSuccess(c *gin.Context, v route.Response, out any) error {
 
 // Recover endpoint execution separately from response encoding. A panic in a
 // filter or mapper reaches outer recovery and cannot trigger another dispatch.
-func execute(initial context.Context, c *gin.Context, guards []route.Guard, run execution, filterPanics, trackContext bool) (ctx context.Context, out any, err error, panicked bool) {
+func execute(initial context.Context, c *gin.Context, guards []route.Guard, run execution, filterPanics, trackContext bool, logger *slog.Logger) (ctx context.Context, out any, err error, panicked bool) {
 	ctx = initial
 	// Preserve existing middleware recovery when the route has no filters.
 	if filterPanics {
 		defer func() {
-			if recover() != nil {
+			if cause := recover(); cause != nil {
+				logFailure(logger, c, "endpoint", cause, true)
 				err = route.PanicError{}
 				panicked = true
 			}

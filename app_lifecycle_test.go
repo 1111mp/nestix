@@ -191,6 +191,7 @@ func TestApplicationConfigurationFreezes(t *testing.T) {
 		"prefix":             func() { a.SetGlobalPrefix("/changed") },
 		"body":               func() { a.SetBodyLimit(2) },
 		"mapper":             func() { a.SetErrorMapper(nil) },
+		"error logger":       func() { a.SetErrorLogger(nil) },
 		"middleware":         func() { a.Use(func(*gin.Context) {}) },
 		"route middleware":   func() { a.UseFor("GET", "/", func(*gin.Context) {}) },
 		"guards":             func() { a.UseGlobalGuards(nil) },

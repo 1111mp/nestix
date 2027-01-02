@@ -23,7 +23,7 @@ func newResponseBenchmarkHandler(kind string) http.Handler {
 			c.JSON(http.StatusOK, out)
 			return
 		}
-		writeSuccess(c, route.Response{}, out)
+		writeSuccess(c, route.Response{}, out, nil)
 	})
 	return h
 }
