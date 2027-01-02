@@ -110,7 +110,7 @@ func TestHelloHTTP(t *testing.T) {
 | `Listen(addr)` / `ListenContext(ctx, addr)` | 可复用已经成功 Init 的图；每个 App 最多监听一次。 |
 | `Close(ctx)` | 排空自有 HTTP server、停止已注册资源；并发和重复调用共享同一次清理。 |
 
-初始化开始后配置被冻结。`SetGlobalPrefix`、`SetConfigLookup`、middleware/Guard/Filter/Interceptor 注册等配置方法保持原签名，冻结后继续修改会 panic。请把配置放在 Init/Listen 之前。新增的 `SetServerOptions` 为可失败入口，冻结后返回 `ErrConfigurationFrozen`；用法见 [HTTP Server 配置](http-server.md)。
+初始化开始后配置被冻结。`SetGlobalPrefix`、`SetConfigLookup`、middleware/Guard/Filter/Interceptor 注册等配置方法保持原签名，冻结后继续修改会 panic。请把配置放在 Init/Listen 之前。`SetServerOptions` 和 `SetStopTimeout` 为可失败入口，冻结后返回 `ErrConfigurationFrozen`；用法见 [HTTP Server 配置](http-server.md)和[停止预算](graceful-shutdown.md#调整停止预算)。
 
 `Handler()` 和 `Init()` 在关闭后返回 `ErrClosed`，可用 `errors.Is` 判断。此前取得的 Handler 不会被撤销，也不保证自动返回 503；调用方必须在关闭前停止使用并等待所有直接调用结束。已经开始的初始化失败会保留，不重跑构造器；失败或关闭后创建新的 App。
 

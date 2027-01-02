@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/1111mp/nestix/appconfig"
 	adapter "github.com/1111mp/nestix/internal/adapter/gin"
@@ -22,6 +23,7 @@ import (
 	"github.com/1111mp/nestix/internal/runtime"
 	"github.com/1111mp/nestix/route"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/fx"
 )
 
 // Module describes a package-level declaration consumed by the generator.
@@ -61,7 +63,7 @@ var ErrNotInitialized = runtime.ErrNotInitialized
 // ErrClosed is returned when an operation requires an open application.
 var ErrClosed = runtime.ErrClosed
 
-// ErrConfigurationFrozen is returned by SetServerOptions after Init or Close.
+// ErrConfigurationFrozen is returned by fallible configuration setters after Init or Close.
 var ErrConfigurationFrozen = errors.New("nestix: application configuration is frozen after Init or Close")
 
 // InstallV1 installs the single entry graph at init time. Only declarations
@@ -81,6 +83,7 @@ type App struct {
 	prepareErr    error
 	server        *runtime.Server
 	serverOptions ServerOptions
+	stopTimeout   time.Duration
 	lookup        appconfig.Lookup
 	middleware    adapter.Middleware
 	mapper        func(error) *route.Error
@@ -115,6 +118,23 @@ func (a *App) SetServerOptions(options ServerOptions) error {
 		return err
 	}
 	a.serverOptions = options
+	return nil
+}
+
+// SetStopTimeout configures the shared HTTP drain/resource cleanup budget before
+// Init or Listen. Zero restores the default 15 seconds; negative values fail.
+// Close(ctx) still only bounds that caller's wait. The budget also supplies the
+// existing startup rollback reserve; it cannot interrupt blocked constructors.
+func (a *App) SetStopTimeout(timeout time.Duration) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.frozen {
+		return ErrConfigurationFrozen
+	}
+	if timeout < 0 {
+		return errors.New("nestix: stop timeout must not be negative")
+	}
+	a.stopTimeout = timeout
 	return nil
 }
 
@@ -322,6 +342,9 @@ func (a *App) prepare() (*runtime.Server, error) {
 	if err != nil {
 		a.prepareErr = err
 		return nil, err
+	}
+	if a.stopTimeout > 0 {
+		options = fx.Options(options, fx.StopTimeout(a.stopTimeout))
 	}
 	a.server = runtime.NewHTTPWithOptions("", func() (http.Handler, error) {
 		return adapter.BuildWithMapper(prefix, routes, mapper, mw)

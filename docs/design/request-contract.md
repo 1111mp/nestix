@@ -72,6 +72,8 @@ Filter decline 只决定是否继续匹配，不把 Filter 变成后置 middlewa
 
 Listen 与公开 Init/Handler/Close 共用生命周期内核。自有 HTTP server 由 http.Server.Shutdown 停止监听、关闭空闲连接并等待活跃请求完成；框架不额外计数请求。Close 的 context 限制当前等待，共享清理使用应用停止预算；成功 Init 的 context 取消不等于应用被关闭。
 
+SetStopTimeout 在初始化前配置共享停止阶段预算；正数替换、零恢复默认15秒、负数拒绝，冻结后返回 ErrConfigurationFrozen。直接复用 Fx.StopTimeout，不改写运行时停机流程或请求处理链。预算从初始化/监听协调后开始用于 HTTP 排空和资源停止，现有清理预留和启动回滚预留保持原算法。它不是整个 Init/Close 的硬时限，也不发现任意 Provider.Close。调用者 Close(ctx) 的等待限制和外部 Server 所有权保持不变。
+
 正常排空后才执行已注册的资源停止 hooks。超时后取消自有服务的 BaseContext 并强制关闭连接，随后在剩余预算内尽力清理资源、返回错误；不保证业务 Handler 已退出。WebSocket 等被接管连接需要持有者单独管理。
 
 外部 HTTP server 的所有者须先停止接收并排空，再调用 App.Close；测试直接调用 ServeHTTP 时也须先等待返回。Handler 保留调用者原请求与 context，不关联应用取消。关闭后不能重新取得 Handler；此前取得的 Handler 不会被撤销，也不承诺自动返回 503，调用方必须停止使用。

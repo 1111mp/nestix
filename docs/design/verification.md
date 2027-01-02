@@ -108,3 +108,5 @@ HTTP 故障日志用 `BenchmarkHTTPErrorLogging` 对比 Off、Disabled（Error �
 HTTP Server 配置用 `TestHTTPOptions`、`TestServerTransportOptions` 和已配置参数的 `TestServerShutdownParity` 验证实际字段、慢 header/body、idle、写超时、header 上限及排空；零值继承、负值禁用、header 限额与 body 限额分离、写超时不强杀业务分别验证。公共 API 覆盖初始化期间冻结、值复制、实例隔离及外部 Server 边界。
 
 `BenchmarkHTTPServerOptions` 比较 Native/Nestix、Default/Configured 的真实 TCP 串行/并行；使用相同 Handler、BaseContext 和连接复用参数，Native 不使用 httptest.Server 的 ConnState 跟踪。`BenchmarkHTTPHandler` 继续检查真实框架 Handler 路径的前后分配。必须将默认配置的框架变化与主动启用 net/http deadline 的成本分开，TCP 客户端/服务端同机数据也不能视为生产 p99。
+
+停止预算配置以 `TestApplicationStopTimeout` 通过公开入口和真实 TCP 验证强制关闭、客户端截断与短 Close 等待后的正常排空；配置校验、实例隔离、恢复默认和初始化期间冻结补入既有测试。启动回滚另验证父 deadline 与默认/自定义 StopTimeout 组合，确保回滚预留没有继承过期的父 context。`BenchmarkApplicationStopTimeout` 比较默认/配置预算后的真实 App.Handler，基线与候选交替并反转顺序运行，不混入停机耗时。

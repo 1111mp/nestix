@@ -53,7 +53,7 @@ func main() {
 
 在 `Init` 或 `Listen` 开始前设置。设置失败不会改变此前配置；调用方之后修改传入的 options 变量，也不会改变应用。初始化开始时冻结配置，之后调用返回可由 `errors.Is(err, nestix.ErrConfigurationFrozen)` 判断的错误。`Close` 后同样不能修改。
 
-配置只包含值字段，不暴露可变的底层 Server、Handler、BaseContext 或关闭 hooks。启动/停止预算不由这组参数调整；`App.Close(ctx)` 的 context 仍只限制当前调用者等待，共享清理使用独立停止预算。参见[优雅停机](graceful-shutdown.md)。
+配置只包含值字段，不暴露可变的底层 Server、Handler、BaseContext 或关闭 hooks。启动/停止预算不由这组参数调整，停止预算可通过 `SetStopTimeout` 单独设置；`App.Close(ctx)` 的 context 仍只限制当前调用者等待，共享清理使用独立停止预算。参见[优雅停机](graceful-shutdown.md)。
 
 ## 超时不等于业务 deadline
 
